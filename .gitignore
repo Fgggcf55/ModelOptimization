@@ -1,0 +1,19 @@
+# 随包运行时（完整 Python 3.12 + PySide6 + OCCT + NumPy），334 MB。
+# 运行包由上级目录的 STP转换器_*.rar 分发；源码环境按 requirements.txt 重建。
+runtime/
+
+# 打包产物
+*.rar
+*.zip
+*.7z
+
+# Python 字节码
+__pycache__/
+*.py[cod]
+
+# 测试套件生成物
+tests/runs/
+*.log
+
+# 发布冻结工具的输出
+snapshots/

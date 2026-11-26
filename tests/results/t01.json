@@ -1,0 +1,367 @@
+{
+  "suite": "t01",
+  "title": "导入与场景树",
+  "checks": [
+    {
+      "check": "box.nodes",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "box.cad_faces",
+      "ok": true,
+      "detail": "got=6 want=6"
+    },
+    {
+      "check": "box.definition",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "box.import_only",
+      "ok": true,
+      "detail": "got=True want=True"
+    },
+    {
+      "check": "box.revision",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "box.triangles",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "box.base_triangles",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "box.draft_flag",
+      "ok": true,
+      "detail": "got=True want=True"
+    },
+    {
+      "check": "box.xbf_written",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "box.identity_file",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "box.no_glb_on_first_open",
+      "ok": true,
+      "detail": "got=[] want=[]"
+    },
+    {
+      "check": "box.reference_span_m",
+      "ok": true,
+      "detail": "got=0.12041594610349578 want=0.1204 +-0.002"
+    },
+    {
+      "check": "up_y.recorded",
+      "ok": true,
+      "detail": "got='y' want='y'"
+    },
+    {
+      "check": "up_y.tree_identical",
+      "ok": true,
+      "detail": "got=[{'id': 0, 'parent': None, 'name': 'Open CASCADE STEP translator 7.8 1', 'definition': 0, 'cad_faces': 6, 'span': 0.12041594610349578, 'color': None}] want=[{'id': 0, 'parent': None, 'name': 'Open CASCADE STEP translator 7.8 1', 'definition': 0, 'cad_faces': 6, 'span': 0.12041594610349578, 'color': None}]"
+    },
+    {
+      "check": "faces.cylinder",
+      "ok": true,
+      "detail": "cylinder: 3 CAD faces"
+    },
+    {
+      "check": "faces.sphere",
+      "ok": true,
+      "detail": "sphere: 1 CAD faces"
+    },
+    {
+      "check": "faces.cone",
+      "ok": true,
+      "detail": "cone: 2 CAD faces"
+    },
+    {
+      "check": "faces.torus",
+      "ok": true,
+      "detail": "torus: 1 CAD faces"
+    },
+    {
+      "check": "faces.slot",
+      "ok": true,
+      "detail": "slot: 6 CAD faces"
+    },
+    {
+      "check": "faces.loft",
+      "ok": true,
+      "detail": "loft: 5 CAD faces"
+    },
+    {
+      "check": "faces.plate_holes",
+      "ok": true,
+      "detail": "plate_holes: 12 CAD faces"
+    },
+    {
+      "check": "faces.shell_box",
+      "ok": true,
+      "detail": "shell_box: 11 CAD faces"
+    },
+    {
+      "check": "faces.fillet_box",
+      "ok": true,
+      "detail": "fillet_box: 18 CAD faces"
+    },
+    {
+      "check": "faces.cylinder",
+      "ok": true,
+      "detail": "got=3 want=3"
+    },
+    {
+      "check": "faces.sphere",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "faces.torus",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "assembly.nodes",
+      "ok": true,
+      "detail": "got=5 want=5"
+    },
+    {
+      "check": "assembly.parent_links",
+      "ok": true,
+      "detail": "got=[None, 0, 1, 1, 0] want=[None, 0, 1, 1, 0]"
+    },
+    {
+      "check": "assembly.has_assembly_nodes",
+      "ok": true,
+      "detail": "got=[False, True] want=[False, True]"
+    },
+    {
+      "check": "assembly.shared_definition",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "assembly.xbf_count",
+      "ok": true,
+      "detail": "got=2 want=2"
+    },
+    {
+      "check": "assembly.local_transforms",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "assembly.translated_instances",
+      "ok": true,
+      "detail": "3 instances with translation"
+    },
+    {
+      "check": "zh.names_decoded",
+      "ok": true,
+      "detail": "['总成', '子组件', '销', '板', '销']"
+    },
+    {
+      "check": "zh.names_contain_cjk",
+      "ok": true,
+      "detail": "['总成', '子组件', '销', '板', '销']"
+    },
+    {
+      "check": "many.nodes",
+      "ok": true,
+      "detail": "got=122 want=122"
+    },
+    {
+      "check": "many.leaf_count",
+      "ok": true,
+      "detail": "got=120 want=120"
+    },
+    {
+      "check": "many.single_definition",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "many.single_xbf",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "many.distinct_positions",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "dirty.empty.failed",
+      "ok": true,
+      "detail": "STEP 读取失败，文件可能损坏或格式不受支持。"
+    },
+    {
+      "check": "dirty.empty.cleanup",
+      "ok": true,
+      "detail": "draft dir exists=False"
+    },
+    {
+      "check": "dirty.empty.message",
+      "ok": true,
+      "detail": "STEP 读取失败，文件可能损坏或格式不受支持。"
+    },
+    {
+      "check": "dirty.truncated.failed",
+      "ok": true,
+      "detail": "STEP 读取失败，文件可能损坏或格式不受支持。"
+    },
+    {
+      "check": "dirty.truncated.cleanup",
+      "ok": true,
+      "detail": "draft dir exists=False"
+    },
+    {
+      "check": "dirty.truncated.message",
+      "ok": true,
+      "detail": "STEP 读取失败，文件可能损坏或格式不受支持。"
+    },
+    {
+      "check": "dirty.text.failed",
+      "ok": true,
+      "detail": "STEP 读取失败，文件可能损坏或格式不受支持。"
+    },
+    {
+      "check": "dirty.text.cleanup",
+      "ok": true,
+      "detail": "draft dir exists=False"
+    },
+    {
+      "check": "dirty.text.message",
+      "ok": true,
+      "detail": "STEP 读取失败，文件可能损坏或格式不受支持。"
+    },
+    {
+      "check": "dirty.missing.failed",
+      "ok": true,
+      "detail": "请选择有效的 STEP 或 STP 模型。"
+    },
+    {
+      "check": "dirty.missing.cleanup",
+      "ok": true,
+      "detail": "draft dir exists=False"
+    },
+    {
+      "check": "dirty.missing.message",
+      "ok": true,
+      "detail": "请选择有效的 STEP 或 STP 模型。"
+    },
+    {
+      "check": "reject_wrong_extension",
+      "ok": true,
+      "detail": "请选择有效的 STEP 或 STP 模型。"
+    },
+    {
+      "check": "wrong_ext_no_dir",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "reject_existing_folder",
+      "ok": true,
+      "detail": "[WinError 183] 当文件已存在时，无法创建该文件。: 'D:\\\\三库\\\\开发库\\\\Moi控制\\\\_fbtest\\\\runs\\\\t01-existing\\\\draft'"
+    }
+  ],
+  "data": {
+    "box_tree": [
+      {
+        "id": 0,
+        "parent": null,
+        "name": "Open CASCADE STEP translator 7.8 1",
+        "definition": 0,
+        "cad_faces": 6,
+        "span": 0.12041594610349578,
+        "color": null
+      }
+    ],
+    "cad_faces": {
+      "cylinder": 3,
+      "sphere": 1,
+      "cone": 2,
+      "torus": 1,
+      "slot": 6,
+      "loft": 5,
+      "plate_holes": 12,
+      "shell_box": 11,
+      "fillet_box": 18
+    },
+    "assembly_tree": [
+      {
+        "id": 0,
+        "parent": null,
+        "name": "NAME_TOP_",
+        "definition": null,
+        "cad_faces": 0,
+        "span": null,
+        "color": null
+      },
+      {
+        "id": 1,
+        "parent": 0,
+        "name": "NAME_SUB_",
+        "definition": null,
+        "cad_faces": 0,
+        "span": null,
+        "color": null
+      },
+      {
+        "id": 2,
+        "parent": 1,
+        "name": "NAME_PIN_",
+        "definition": 0,
+        "cad_faces": 3,
+        "span": 0.022912878780284248,
+        "color": null
+      },
+      {
+        "id": 3,
+        "parent": 1,
+        "name": "NAME_PLATE_",
+        "definition": 1,
+        "cad_faces": 6,
+        "span": 0.022912878780284248,
+        "color": null
+      },
+      {
+        "id": 4,
+        "parent": 0,
+        "name": "NAME_PIN_",
+        "definition": 0,
+        "cad_faces": 3,
+        "span": 0.022912878780284248,
+        "color": null
+      }
+    ],
+    "zh_names": [
+      "总成",
+      "子组件",
+      "销",
+      "板",
+      "销"
+    ],
+    "dirty.empty.message": "STEP 读取失败，文件可能损坏或格式不受支持。",
+    "dirty.truncated.message": "STEP 读取失败，文件可能损坏或格式不受支持。",
+    "dirty.text.message": "STEP 读取失败，文件可能损坏或格式不受支持。",
+    "dirty.missing.message": "请选择有效的 STEP 或 STP 模型。"
+  },
+  "findings": [],
+  "passed": 55,
+  "failed": 0,
+  "seconds": 58.98
+}

@@ -1,0 +1,43 @@
+ForgeBridge 0.10.0 - third-party notices
+
+The application uses unmodified, dynamically loaded third-party libraries.
+The source of ForgeBridge itself is included under app/. All components may
+be inspected and replaced; no DRM or anti-debugging is applied to this bundle.
+
+Python 3.12.10 (PSF License)
+Binary: https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip
+Source: https://www.python.org/ftp/python/3.12.10/Python-3.12.10.tar.xz
+License included in runtime/LICENSE.txt.
+
+PySide6 Essentials and Shiboken6 6.8.3 / Qt 6.8.3
+Used under the applicable LGPL terms. LGPL-3.0 and GPL-3.0 texts accompany
+this file. Wheel notices and metadata are retained in runtime/Lib/site-packages.
+Source: https://code.qt.io/cgit/pyside/pyside-setup.git/tag/?h=v6.8.3
+Qt source: https://download.qt.io/archive/qt/6.8/6.8.3/single/
+Replacements can be installed in runtime/Lib/site-packages; DLLs are not
+statically linked into proprietary application binaries.
+
+Open CASCADE Technology 7.8.1, LGPL-2.1 with OCCT exception
+Source: https://github.com/Open-Cascade-SAS/OCCT/tree/V7_8_1
+Source archive: https://github.com/Open-Cascade-SAS/OCCT/archive/refs/tags/V7_8_1.tar.gz
+OCP Python bindings cadquery-ocp-novtk 7.8.1.1.post1
+Source: https://github.com/CadQuery/OCP
+Wheel: https://pypi.org/project/cadquery-ocp-novtk/7.8.1.1.post1/
+License also in runtime/Lib/site-packages/cadquery_ocp_novtk/LICENSE.
+The wheel's bundled support libraries and notices are retained unmodified.
+
+NumPy 2.3.5, BSD-style and bundled dependency licenses
+Source: https://github.com/numpy/numpy/tree/v2.3.5
+Complete wheel license: runtime/Lib/site-packages/numpy-2.3.5.dist-info/LICENSE.txt.
+
+Public STEP models: Apache-2.0, details in samples/public/ATTRIBUTION.md.
+
+MoI is NOT included in this bundle. It is a separate proprietary program.
+The public automation interface is used only by the optional benchmark script.
+Official download: https://moi3d.com/download.htm
+
+meshoptimizer v1.3, MIT License
+Source: https://github.com/zeux/meshoptimizer/tree/v1.3
+The bundled native simplifier is built from the unmodified tagged source.
+License included in meshoptimizer-MIT.txt. Source and build script are in
+third_party/meshoptimizer. The Windows binary is unchanged from ForgeBridge 0.5.0.

@@ -1,0 +1,373 @@
+{
+  "suite": "t02",
+  "title": "参数校验与错误处理",
+  "checks": [
+    {
+      "check": "commit.revision_bumped",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "commit.rules_stored",
+      "ok": true,
+      "detail": "got={'0': {'ratio': 0.1, 'mode': 'ngons'}} want={'0': {'ratio': 0.1, 'mode': 'ngons'}}"
+    },
+    {
+      "check": "commit.scope_computed",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "ratio-zero.rejected",
+      "ok": true,
+      "detail": "面数保留比例必须在 0.01 到 1.00 之间。"
+    },
+    {
+      "check": "ratio-zero.message",
+      "ok": true,
+      "detail": "面数保留比例必须在 0.01 到 1.00 之间。"
+    },
+    {
+      "check": "ratio-zero.record_untouched",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "ratio-0.005.rejected",
+      "ok": true,
+      "detail": "面数保留比例必须在 0.01 到 1.00 之间。"
+    },
+    {
+      "check": "ratio-0.005.message",
+      "ok": true,
+      "detail": "面数保留比例必须在 0.01 到 1.00 之间。"
+    },
+    {
+      "check": "ratio-0.005.record_untouched",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "ratio-1.5.rejected",
+      "ok": true,
+      "detail": "面数保留比例必须在 0.01 到 1.00 之间。"
+    },
+    {
+      "check": "ratio-1.5.message",
+      "ok": true,
+      "detail": "面数保留比例必须在 0.01 到 1.00 之间。"
+    },
+    {
+      "check": "ratio-1.5.record_untouched",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "ratio-negative.rejected",
+      "ok": true,
+      "detail": "面数保留比例必须在 0.01 到 1.00 之间。"
+    },
+    {
+      "check": "ratio-negative.message",
+      "ok": true,
+      "detail": "面数保留比例必须在 0.01 到 1.00 之间。"
+    },
+    {
+      "check": "ratio-negative.record_untouched",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "ratio-nan.rejected",
+      "ok": true,
+      "detail": "could not convert string to float: 'abc'"
+    },
+    {
+      "check": "mode-legacy-quads.rejected",
+      "ok": true,
+      "detail": "部件面类型无效。"
+    },
+    {
+      "check": "mode-legacy-quads.message",
+      "ok": true,
+      "detail": "部件面类型无效。"
+    },
+    {
+      "check": "mode-upper.rejected",
+      "ok": true,
+      "detail": "部件面类型无效。"
+    },
+    {
+      "check": "mode-upper.message",
+      "ok": true,
+      "detail": "部件面类型无效。"
+    },
+    {
+      "check": "mode-empty.rejected",
+      "ok": true,
+      "detail": "部件面类型无效。"
+    },
+    {
+      "check": "mode-empty.message",
+      "ok": true,
+      "detail": "部件面类型无效。"
+    },
+    {
+      "check": "angle-91.rejected",
+      "ok": true,
+      "detail": "曲面角度须为 1–90°（0 为自动），小特征尺寸须为 0–100000000 毫米。"
+    },
+    {
+      "check": "angle-91.message",
+      "ok": true,
+      "detail": "曲面角度须为 1–90°（0 为自动），小特征尺寸须为 0–100000000 毫米。"
+    },
+    {
+      "check": "small-negative.rejected",
+      "ok": true,
+      "detail": "曲面角度须为 1–90°（0 为自动），小特征尺寸须为 0–100000000 毫米。"
+    },
+    {
+      "check": "small-negative.message",
+      "ok": true,
+      "detail": "曲面角度须为 1–90°（0 为自动），小特征尺寸须为 0–100000000 毫米。"
+    },
+    {
+      "check": "rough-0.rejected",
+      "ok": true,
+      "detail": "曲面角度须为 1–90°（0 为自动），小特征尺寸须为 0–100000000 毫米。"
+    },
+    {
+      "check": "rough-0.message",
+      "ok": true,
+      "detail": "曲面角度须为 1–90°（0 为自动），小特征尺寸须为 0–100000000 毫米。"
+    },
+    {
+      "check": "unknown-node.rejected",
+      "ok": true,
+      "detail": "无效的部件节点 99。"
+    },
+    {
+      "check": "unknown-node.message",
+      "ok": true,
+      "detail": "无效的部件节点 99。"
+    },
+    {
+      "check": "stale-revision.rejected",
+      "ok": true,
+      "detail": "工作记录已由其他窗口更新。请重新打开工作记录，再应用本次设置。"
+    },
+    {
+      "check": "stale-revision.message",
+      "ok": true,
+      "detail": "工作记录已由其他窗口更新。请重新打开工作记录，再应用本次设置。"
+    },
+    {
+      "check": "no-edits.rejected",
+      "ok": true,
+      "detail": "请先选择要处理的部件。"
+    },
+    {
+      "check": "no-edits.message",
+      "ok": true,
+      "detail": "请先选择要处理的部件。"
+    },
+    {
+      "check": "export-with-edits.exported",
+      "ok": true,
+      "detail": "None"
+    },
+    {
+      "check": "export-with-edits.rules_untouched",
+      "ok": true,
+      "detail": "got={'0': {'ratio': 0.1, 'mode': 'ngons'}} want={'0': {'ratio': 0.1, 'mode': 'ngons'}}"
+    },
+    {
+      "check": "export-with-edits.revision_untouched",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "export-bad-format.rejected",
+      "ok": true,
+      "detail": "导出格式无效。"
+    },
+    {
+      "check": "export-bad-format.message",
+      "ok": true,
+      "detail": "导出格式无效。"
+    },
+    {
+      "check": "export-suffix.rejected",
+      "ok": true,
+      "detail": "导出请选择与格式一致的新文件名。"
+    },
+    {
+      "check": "export-suffix.message",
+      "ok": true,
+      "detail": "导出请选择与格式一致的新文件名。"
+    },
+    {
+      "check": "export-existing.rejected",
+      "ok": true,
+      "detail": "导出请选择与格式一致的新文件名。"
+    },
+    {
+      "check": "export-existing.file_preserved",
+      "ok": true,
+      "detail": "got=b'keep me' want=b'keep me'"
+    },
+    {
+      "check": "commit-existing.rejected",
+      "ok": true,
+      "detail": "'str' object has no attribute 'suffix'"
+    },
+    {
+      "check": "commit-derived-name.accepted",
+      "ok": true,
+      "detail": "None"
+    },
+    {
+      "check": "commit-derived-name.record_written",
+      "ok": true,
+      "detail": "['cadhome', 'draft', 'plain.glb.cad', 'plain.glb.forgebridge.json', 'req.json']"
+    },
+    {
+      "check": "commit-derived-name.cad_dir_written",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "commit-nondraft-dest.accepted",
+      "ok": true,
+      "detail": "None"
+    },
+    {
+      "check": "commit-nondraft-dest.no_fork",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "bad-tree.rejected",
+      "ok": true,
+      "detail": "CAD 场景树无效。"
+    },
+    {
+      "check": "bad-tree.message",
+      "ok": true,
+      "detail": "CAD 场景树无效。"
+    },
+    {
+      "check": "bad-key.rejected",
+      "ok": true,
+      "detail": "网格缓存标识无效。"
+    },
+    {
+      "check": "bad-key.message",
+      "ok": true,
+      "detail": "网格缓存标识无效。"
+    },
+    {
+      "check": "bad-store-name.rejected",
+      "ok": true,
+      "detail": "CAD 工作目录名称无效。"
+    },
+    {
+      "check": "bad-store-name.message",
+      "ok": true,
+      "detail": "CAD 工作目录名称无效。"
+    },
+    {
+      "check": "missing-store.rejected",
+      "ok": true,
+      "detail": "找不到与工作记录匹配的 CAD 部件目录：work.glb.cad"
+    },
+    {
+      "check": "missing-store.message",
+      "ok": true,
+      "detail": "找不到与工作记录匹配的 CAD 部件目录：work.glb.cad"
+    },
+    {
+      "check": "bad-schema.rejected",
+      "ok": true,
+      "detail": "请选择第一步生成的 .forgebridge.json 工作记录。"
+    },
+    {
+      "check": "not-json.rejected",
+      "ok": true,
+      "detail": "Expecting property name enclosed in double quotes: line 1 column 3 (char 2)"
+    },
+    {
+      "check": "ratio-one.accepted",
+      "ok": true,
+      "detail": "None"
+    },
+    {
+      "check": "ratio-one.triangles_equal_base",
+      "ok": true,
+      "detail": "got=12 want=12"
+    },
+    {
+      "check": "ratio-one.rules",
+      "ok": true,
+      "detail": "got=1.0 want=1.0"
+    },
+    {
+      "check": "ratio-one.no_surface_params",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "reset-only.not_silent_export",
+      "ok": true,
+      "detail": "reset:true without edits exported a file instead of asking for parts"
+    }
+  ],
+  "data": {
+    "ratio-zero.error": "面数保留比例必须在 0.01 到 1.00 之间。",
+    "ratio-0.005.error": "面数保留比例必须在 0.01 到 1.00 之间。",
+    "ratio-1.5.error": "面数保留比例必须在 0.01 到 1.00 之间。",
+    "ratio-negative.error": "面数保留比例必须在 0.01 到 1.00 之间。",
+    "ratio-nan.error": "could not convert string to float: 'abc'",
+    "mode-legacy-quads.error": "部件面类型无效。",
+    "mode-upper.error": "部件面类型无效。",
+    "mode-empty.error": "部件面类型无效。",
+    "angle-91.error": "曲面角度须为 1–90°（0 为自动），小特征尺寸须为 0–100000000 毫米。",
+    "small-negative.error": "曲面角度须为 1–90°（0 为自动），小特征尺寸须为 0–100000000 毫米。",
+    "rough-0.error": "曲面角度须为 1–90°（0 为自动），小特征尺寸须为 0–100000000 毫米。",
+    "unknown-node.error": "无效的部件节点 99。",
+    "stale-revision.error": "工作记录已由其他窗口更新。请重新打开工作记录，再应用本次设置。",
+    "no-edits.error": "请先选择要处理的部件。",
+    "export-bad-format.error": "导出格式无效。",
+    "export-suffix.error": "导出请选择与格式一致的新文件名。",
+    "export-existing.error": "导出请选择与格式一致的新文件名。",
+    "commit-existing.error": "'str' object has no attribute 'suffix'",
+    "bad-tree.error": "CAD 场景树无效。",
+    "bad-key.error": "网格缓存标识无效。",
+    "bad-store-name.error": "CAD 工作目录名称无效。",
+    "missing-store.error": "找不到与工作记录匹配的 CAD 部件目录：work.glb.cad",
+    "bad-schema.error": "请选择第一步生成的 .forgebridge.json 工作记录。",
+    "not-json.error": "Expecting property name enclosed in double quotes: line 1 column 3 (char 2)",
+    "reset-only.outcome": "'str' object has no attribute 'suffix'"
+  },
+  "findings": [
+    {
+      "severity": "P3",
+      "title": "v2 export 静默丢弃 request 里的 edits",
+      "detail": "请求带 edits 时 staged 的 v1 分支会报『应用部件设置后再导出』，v2 分支(cad_workspace.process) 既不应用也不报错，只是按旧规则导出。脚本化调用者会以为设置已生效。"
+    },
+    {
+      "severity": "P4",
+      "title": "已提交记录再次 commit 时目的地被静默忽略",
+      "detail": "work record 已 draft=false 时，commit 的 destination 参数不生效，也没有提示；只有首存（draft=true）会用 destination 命名。"
+    },
+    {
+      "severity": "P4",
+      "title": "未知 schema 的报错指向 v1 文案",
+      "detail": "把 schema 改成未知值时，staged 走 v1 分支，报『请选择第一步生成的 .forgebridge.json 工作记录。』（实际消息：请选择第一步生成的 .forgebridge.json 工作记录。）。用户看到的是选错文件，而不是版本不受支持。"
+    }
+  ],
+  "passed": 64,
+  "failed": 0,
+  "seconds": 89.67
+}

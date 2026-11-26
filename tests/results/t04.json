@@ -1,0 +1,1681 @@
+{
+  "suite": "t04",
+  "title": "布线模式与面数一致性",
+  "checks": [
+    {
+      "check": "box.triangles.polygons_sum",
+      "ok": true,
+      "detail": "got=12 want=12"
+    },
+    {
+      "check": "box.triangles.engine_from_sides",
+      "ok": true,
+      "detail": "got=12 want=12"
+    },
+    {
+      "check": "box.triangles.tri_plus_quad_plus_ngon",
+      "ok": true,
+      "detail": "got=12 want=12"
+    },
+    {
+      "check": "box.triangles.triangles_are_side3",
+      "ok": true,
+      "detail": "got=12 want=12"
+    },
+    {
+      "check": "box.triangles.quads_are_side4",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "box.triangles.engine_equals_variant",
+      "ok": true,
+      "detail": "got=12 want=12"
+    },
+    {
+      "check": "box.triangles.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "box.triangles.fbx_engine_matches",
+      "ok": true,
+      "detail": "got=12 want=12"
+    },
+    {
+      "check": "box.triangles.fbx_polygons_match",
+      "ok": true,
+      "detail": "got=12 want=12"
+    },
+    {
+      "check": "box.triangles.fbx_histogram_match",
+      "ok": true,
+      "detail": "got={3: 12} want={3: 12}"
+    },
+    {
+      "check": "box.quads_triangles.polygons_sum",
+      "ok": true,
+      "detail": "got=6 want=6"
+    },
+    {
+      "check": "box.quads_triangles.engine_from_sides",
+      "ok": true,
+      "detail": "got=12 want=12"
+    },
+    {
+      "check": "box.quads_triangles.tri_plus_quad_plus_ngon",
+      "ok": true,
+      "detail": "got=6 want=6"
+    },
+    {
+      "check": "box.quads_triangles.triangles_are_side3",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "box.quads_triangles.quads_are_side4",
+      "ok": true,
+      "detail": "got=6 want=6"
+    },
+    {
+      "check": "box.quads_triangles.engine_equals_variant",
+      "ok": true,
+      "detail": "got=12 want=12"
+    },
+    {
+      "check": "box.quads_triangles.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "box.quads_triangles.fbx_engine_matches",
+      "ok": true,
+      "detail": "got=12 want=12"
+    },
+    {
+      "check": "box.quads_triangles.fbx_polygons_match",
+      "ok": true,
+      "detail": "got=6 want=6"
+    },
+    {
+      "check": "box.quads_triangles.fbx_histogram_match",
+      "ok": true,
+      "detail": "got={4: 6} want={4: 6}"
+    },
+    {
+      "check": "box.ngons.polygons_sum",
+      "ok": true,
+      "detail": "got=6 want=6"
+    },
+    {
+      "check": "box.ngons.engine_from_sides",
+      "ok": true,
+      "detail": "got=12 want=12"
+    },
+    {
+      "check": "box.ngons.tri_plus_quad_plus_ngon",
+      "ok": true,
+      "detail": "got=6 want=6"
+    },
+    {
+      "check": "box.ngons.triangles_are_side3",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "box.ngons.quads_are_side4",
+      "ok": true,
+      "detail": "got=6 want=6"
+    },
+    {
+      "check": "box.ngons.engine_equals_variant",
+      "ok": true,
+      "detail": "got=12 want=12"
+    },
+    {
+      "check": "box.ngons.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "box.ngons.fbx_engine_matches",
+      "ok": true,
+      "detail": "got=12 want=12"
+    },
+    {
+      "check": "box.ngons.fbx_polygons_match",
+      "ok": true,
+      "detail": "got=6 want=6"
+    },
+    {
+      "check": "box.ngons.fbx_histogram_match",
+      "ok": true,
+      "detail": "got={4: 6} want={4: 6}"
+    },
+    {
+      "check": "box.geometry_stable",
+      "ok": true,
+      "detail": "got=12 want=12"
+    },
+    {
+      "check": "box.vertices_stable",
+      "ok": true,
+      "detail": "got=24 want=24"
+    },
+    {
+      "check": "box.same_geometry_key",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "box.mode_switch_reuses_geometry",
+      "ok": true,
+      "detail": "{'selected': [0], 'cad_definitions_read': [], 'computed': 0, 'reused': 1}"
+    },
+    {
+      "check": "cylinder.triangles.polygons_sum",
+      "ok": true,
+      "detail": "got=24 want=24"
+    },
+    {
+      "check": "cylinder.triangles.engine_from_sides",
+      "ok": true,
+      "detail": "got=24 want=24"
+    },
+    {
+      "check": "cylinder.triangles.tri_plus_quad_plus_ngon",
+      "ok": true,
+      "detail": "got=24 want=24"
+    },
+    {
+      "check": "cylinder.triangles.triangles_are_side3",
+      "ok": true,
+      "detail": "got=24 want=24"
+    },
+    {
+      "check": "cylinder.triangles.quads_are_side4",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "cylinder.triangles.engine_equals_variant",
+      "ok": true,
+      "detail": "got=24 want=24"
+    },
+    {
+      "check": "cylinder.triangles.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "cylinder.triangles.fbx_engine_matches",
+      "ok": true,
+      "detail": "got=24 want=24"
+    },
+    {
+      "check": "cylinder.triangles.fbx_polygons_match",
+      "ok": true,
+      "detail": "got=24 want=24"
+    },
+    {
+      "check": "cylinder.triangles.fbx_histogram_match",
+      "ok": true,
+      "detail": "got={3: 24} want={3: 24}"
+    },
+    {
+      "check": "cylinder.quads_triangles.polygons_sum",
+      "ok": true,
+      "detail": "got=13 want=13"
+    },
+    {
+      "check": "cylinder.quads_triangles.engine_from_sides",
+      "ok": true,
+      "detail": "got=24 want=24"
+    },
+    {
+      "check": "cylinder.quads_triangles.tri_plus_quad_plus_ngon",
+      "ok": true,
+      "detail": "got=13 want=13"
+    },
+    {
+      "check": "cylinder.quads_triangles.triangles_are_side3",
+      "ok": true,
+      "detail": "got=2 want=2"
+    },
+    {
+      "check": "cylinder.quads_triangles.quads_are_side4",
+      "ok": true,
+      "detail": "got=11 want=11"
+    },
+    {
+      "check": "cylinder.quads_triangles.engine_equals_variant",
+      "ok": true,
+      "detail": "got=24 want=24"
+    },
+    {
+      "check": "cylinder.quads_triangles.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "cylinder.quads_triangles.fbx_engine_matches",
+      "ok": true,
+      "detail": "got=24 want=24"
+    },
+    {
+      "check": "cylinder.quads_triangles.fbx_polygons_match",
+      "ok": true,
+      "detail": "got=13 want=13"
+    },
+    {
+      "check": "cylinder.quads_triangles.fbx_histogram_match",
+      "ok": true,
+      "detail": "got={4: 11, 3: 2} want={3: 2, 4: 11}"
+    },
+    {
+      "check": "cylinder.ngons.polygons_sum",
+      "ok": true,
+      "detail": "got=9 want=9"
+    },
+    {
+      "check": "cylinder.ngons.engine_from_sides",
+      "ok": true,
+      "detail": "got=24 want=24"
+    },
+    {
+      "check": "cylinder.ngons.tri_plus_quad_plus_ngon",
+      "ok": true,
+      "detail": "got=9 want=9"
+    },
+    {
+      "check": "cylinder.ngons.triangles_are_side3",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "cylinder.ngons.quads_are_side4",
+      "ok": true,
+      "detail": "got=7 want=7"
+    },
+    {
+      "check": "cylinder.ngons.engine_equals_variant",
+      "ok": true,
+      "detail": "got=24 want=24"
+    },
+    {
+      "check": "cylinder.ngons.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "cylinder.ngons.fbx_engine_matches",
+      "ok": true,
+      "detail": "got=24 want=24"
+    },
+    {
+      "check": "cylinder.ngons.fbx_polygons_match",
+      "ok": true,
+      "detail": "got=9 want=9"
+    },
+    {
+      "check": "cylinder.ngons.fbx_histogram_match",
+      "ok": true,
+      "detail": "got={4: 7, 7: 2} want={7: 2, 4: 7}"
+    },
+    {
+      "check": "cylinder.geometry_stable",
+      "ok": true,
+      "detail": "got=24 want=24"
+    },
+    {
+      "check": "cylinder.vertices_stable",
+      "ok": true,
+      "detail": "got=28 want=28"
+    },
+    {
+      "check": "cylinder.same_geometry_key",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "cylinder.mode_switch_reuses_geometry",
+      "ok": true,
+      "detail": "{'selected': [0], 'cad_definitions_read': [], 'computed': 0, 'reused': 1}"
+    },
+    {
+      "check": "torus.triangles.polygons_sum",
+      "ok": true,
+      "detail": "got=338 want=338"
+    },
+    {
+      "check": "torus.triangles.engine_from_sides",
+      "ok": true,
+      "detail": "got=338 want=338"
+    },
+    {
+      "check": "torus.triangles.tri_plus_quad_plus_ngon",
+      "ok": true,
+      "detail": "got=338 want=338"
+    },
+    {
+      "check": "torus.triangles.triangles_are_side3",
+      "ok": true,
+      "detail": "got=338 want=338"
+    },
+    {
+      "check": "torus.triangles.quads_are_side4",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "torus.triangles.engine_equals_variant",
+      "ok": true,
+      "detail": "got=338 want=338"
+    },
+    {
+      "check": "torus.triangles.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "torus.triangles.fbx_engine_matches",
+      "ok": true,
+      "detail": "got=338 want=338"
+    },
+    {
+      "check": "torus.triangles.fbx_polygons_match",
+      "ok": true,
+      "detail": "got=338 want=338"
+    },
+    {
+      "check": "torus.triangles.fbx_histogram_match",
+      "ok": true,
+      "detail": "got={3: 338} want={3: 338}"
+    },
+    {
+      "check": "torus.quads_triangles.polygons_sum",
+      "ok": true,
+      "detail": "got=169 want=169"
+    },
+    {
+      "check": "torus.quads_triangles.engine_from_sides",
+      "ok": true,
+      "detail": "got=338 want=338"
+    },
+    {
+      "check": "torus.quads_triangles.tri_plus_quad_plus_ngon",
+      "ok": true,
+      "detail": "got=169 want=169"
+    },
+    {
+      "check": "torus.quads_triangles.triangles_are_side3",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "torus.quads_triangles.quads_are_side4",
+      "ok": true,
+      "detail": "got=169 want=169"
+    },
+    {
+      "check": "torus.quads_triangles.engine_equals_variant",
+      "ok": true,
+      "detail": "got=338 want=338"
+    },
+    {
+      "check": "torus.quads_triangles.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "torus.quads_triangles.fbx_engine_matches",
+      "ok": true,
+      "detail": "got=338 want=338"
+    },
+    {
+      "check": "torus.quads_triangles.fbx_polygons_match",
+      "ok": true,
+      "detail": "got=169 want=169"
+    },
+    {
+      "check": "torus.quads_triangles.fbx_histogram_match",
+      "ok": true,
+      "detail": "got={4: 169} want={4: 169}"
+    },
+    {
+      "check": "torus.ngons.polygons_sum",
+      "ok": true,
+      "detail": "got=169 want=169"
+    },
+    {
+      "check": "torus.ngons.engine_from_sides",
+      "ok": true,
+      "detail": "got=338 want=338"
+    },
+    {
+      "check": "torus.ngons.tri_plus_quad_plus_ngon",
+      "ok": true,
+      "detail": "got=169 want=169"
+    },
+    {
+      "check": "torus.ngons.triangles_are_side3",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "torus.ngons.quads_are_side4",
+      "ok": true,
+      "detail": "got=169 want=169"
+    },
+    {
+      "check": "torus.ngons.engine_equals_variant",
+      "ok": true,
+      "detail": "got=338 want=338"
+    },
+    {
+      "check": "torus.ngons.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "torus.ngons.fbx_engine_matches",
+      "ok": true,
+      "detail": "got=338 want=338"
+    },
+    {
+      "check": "torus.ngons.fbx_polygons_match",
+      "ok": true,
+      "detail": "got=169 want=169"
+    },
+    {
+      "check": "torus.ngons.fbx_histogram_match",
+      "ok": true,
+      "detail": "got={4: 169} want={4: 169}"
+    },
+    {
+      "check": "torus.geometry_stable",
+      "ok": true,
+      "detail": "got=338 want=338"
+    },
+    {
+      "check": "torus.vertices_stable",
+      "ok": true,
+      "detail": "got=169 want=169"
+    },
+    {
+      "check": "torus.same_geometry_key",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "torus.mode_switch_reuses_geometry",
+      "ok": true,
+      "detail": "{'selected': [0], 'cad_definitions_read': [], 'computed': 0, 'reused': 1}"
+    },
+    {
+      "check": "slot.triangles.polygons_sum",
+      "ok": true,
+      "detail": "got=28 want=28"
+    },
+    {
+      "check": "slot.triangles.engine_from_sides",
+      "ok": true,
+      "detail": "got=28 want=28"
+    },
+    {
+      "check": "slot.triangles.tri_plus_quad_plus_ngon",
+      "ok": true,
+      "detail": "got=28 want=28"
+    },
+    {
+      "check": "slot.triangles.triangles_are_side3",
+      "ok": true,
+      "detail": "got=28 want=28"
+    },
+    {
+      "check": "slot.triangles.quads_are_side4",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "slot.triangles.engine_equals_variant",
+      "ok": true,
+      "detail": "got=28 want=28"
+    },
+    {
+      "check": "slot.triangles.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "slot.triangles.fbx_engine_matches",
+      "ok": true,
+      "detail": "got=28 want=28"
+    },
+    {
+      "check": "slot.triangles.fbx_polygons_match",
+      "ok": true,
+      "detail": "got=28 want=28"
+    },
+    {
+      "check": "slot.triangles.fbx_histogram_match",
+      "ok": true,
+      "detail": "got={3: 28} want={3: 28}"
+    },
+    {
+      "check": "slot.quads_triangles.polygons_sum",
+      "ok": true,
+      "detail": "got=14 want=14"
+    },
+    {
+      "check": "slot.quads_triangles.engine_from_sides",
+      "ok": true,
+      "detail": "got=28 want=28"
+    },
+    {
+      "check": "slot.quads_triangles.tri_plus_quad_plus_ngon",
+      "ok": true,
+      "detail": "got=14 want=14"
+    },
+    {
+      "check": "slot.quads_triangles.triangles_are_side3",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "slot.quads_triangles.quads_are_side4",
+      "ok": true,
+      "detail": "got=14 want=14"
+    },
+    {
+      "check": "slot.quads_triangles.engine_equals_variant",
+      "ok": true,
+      "detail": "got=28 want=28"
+    },
+    {
+      "check": "slot.quads_triangles.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "slot.quads_triangles.fbx_engine_matches",
+      "ok": true,
+      "detail": "got=28 want=28"
+    },
+    {
+      "check": "slot.quads_triangles.fbx_polygons_match",
+      "ok": true,
+      "detail": "got=14 want=14"
+    },
+    {
+      "check": "slot.quads_triangles.fbx_histogram_match",
+      "ok": true,
+      "detail": "got={4: 14} want={4: 14}"
+    },
+    {
+      "check": "slot.ngons.polygons_sum",
+      "ok": true,
+      "detail": "got=10 want=10"
+    },
+    {
+      "check": "slot.ngons.engine_from_sides",
+      "ok": true,
+      "detail": "got=28 want=28"
+    },
+    {
+      "check": "slot.ngons.tri_plus_quad_plus_ngon",
+      "ok": true,
+      "detail": "got=10 want=10"
+    },
+    {
+      "check": "slot.ngons.triangles_are_side3",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "slot.ngons.quads_are_side4",
+      "ok": true,
+      "detail": "got=8 want=8"
+    },
+    {
+      "check": "slot.ngons.engine_equals_variant",
+      "ok": true,
+      "detail": "got=28 want=28"
+    },
+    {
+      "check": "slot.ngons.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "slot.ngons.fbx_engine_matches",
+      "ok": true,
+      "detail": "got=28 want=28"
+    },
+    {
+      "check": "slot.ngons.fbx_polygons_match",
+      "ok": true,
+      "detail": "got=10 want=10"
+    },
+    {
+      "check": "slot.ngons.fbx_histogram_match",
+      "ok": true,
+      "detail": "got={4: 8, 8: 2} want={8: 2, 4: 8}"
+    },
+    {
+      "check": "slot.geometry_stable",
+      "ok": true,
+      "detail": "got=28 want=28"
+    },
+    {
+      "check": "slot.vertices_stable",
+      "ok": true,
+      "detail": "got=32 want=32"
+    },
+    {
+      "check": "slot.same_geometry_key",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "slot.mode_switch_reuses_geometry",
+      "ok": true,
+      "detail": "{'selected': [0], 'cad_definitions_read': [], 'computed': 0, 'reused': 1}"
+    },
+    {
+      "check": "plate_holes.triangles.polygons_sum",
+      "ok": true,
+      "detail": "got=128 want=128"
+    },
+    {
+      "check": "plate_holes.triangles.engine_from_sides",
+      "ok": true,
+      "detail": "got=128 want=128"
+    },
+    {
+      "check": "plate_holes.triangles.tri_plus_quad_plus_ngon",
+      "ok": true,
+      "detail": "got=128 want=128"
+    },
+    {
+      "check": "plate_holes.triangles.triangles_are_side3",
+      "ok": true,
+      "detail": "got=128 want=128"
+    },
+    {
+      "check": "plate_holes.triangles.quads_are_side4",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "plate_holes.triangles.engine_equals_variant",
+      "ok": true,
+      "detail": "got=128 want=128"
+    },
+    {
+      "check": "plate_holes.triangles.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "plate_holes.triangles.fbx_engine_matches",
+      "ok": true,
+      "detail": "got=128 want=128"
+    },
+    {
+      "check": "plate_holes.triangles.fbx_polygons_match",
+      "ok": true,
+      "detail": "got=128 want=128"
+    },
+    {
+      "check": "plate_holes.triangles.fbx_histogram_match",
+      "ok": true,
+      "detail": "got={3: 128} want={3: 128}"
+    },
+    {
+      "check": "plate_holes.quads_triangles.polygons_sum",
+      "ok": true,
+      "detail": "got=82 want=82"
+    },
+    {
+      "check": "plate_holes.quads_triangles.engine_from_sides",
+      "ok": true,
+      "detail": "got=128 want=128"
+    },
+    {
+      "check": "plate_holes.quads_triangles.tri_plus_quad_plus_ngon",
+      "ok": true,
+      "detail": "got=82 want=82"
+    },
+    {
+      "check": "plate_holes.quads_triangles.triangles_are_side3",
+      "ok": true,
+      "detail": "got=36 want=36"
+    },
+    {
+      "check": "plate_holes.quads_triangles.quads_are_side4",
+      "ok": true,
+      "detail": "got=46 want=46"
+    },
+    {
+      "check": "plate_holes.quads_triangles.engine_equals_variant",
+      "ok": true,
+      "detail": "got=128 want=128"
+    },
+    {
+      "check": "plate_holes.quads_triangles.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "plate_holes.quads_triangles.fbx_engine_matches",
+      "ok": true,
+      "detail": "got=128 want=128"
+    },
+    {
+      "check": "plate_holes.quads_triangles.fbx_polygons_match",
+      "ok": true,
+      "detail": "got=82 want=82"
+    },
+    {
+      "check": "plate_holes.quads_triangles.fbx_histogram_match",
+      "ok": true,
+      "detail": "got={3: 36, 4: 46} want={3: 36, 4: 46}"
+    },
+    {
+      "check": "plate_holes.ngons.polygons_sum",
+      "ok": true,
+      "detail": "got=37 want=37"
+    },
+    {
+      "check": "plate_holes.ngons.engine_from_sides",
+      "ok": true,
+      "detail": "got=128 want=128"
+    },
+    {
+      "check": "plate_holes.ngons.tri_plus_quad_plus_ngon",
+      "ok": true,
+      "detail": "got=37 want=37"
+    },
+    {
+      "check": "plate_holes.ngons.triangles_are_side3",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "plate_holes.ngons.quads_are_side4",
+      "ok": true,
+      "detail": "got=29 want=29"
+    },
+    {
+      "check": "plate_holes.ngons.engine_equals_variant",
+      "ok": true,
+      "detail": "got=128 want=128"
+    },
+    {
+      "check": "plate_holes.ngons.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "plate_holes.ngons.fbx_engine_matches",
+      "ok": true,
+      "detail": "got=128 want=128"
+    },
+    {
+      "check": "plate_holes.ngons.fbx_polygons_match",
+      "ok": true,
+      "detail": "got=37 want=37"
+    },
+    {
+      "check": "plate_holes.ngons.fbx_histogram_match",
+      "ok": true,
+      "detail": "got={4: 29, 10: 3, 11: 1, 12: 2, 16: 1, 5: 1} want={5: 1, 10: 3, 11: 1, 12: 2, 16: 1, 4: 29}"
+    },
+    {
+      "check": "plate_holes.geometry_stable",
+      "ok": true,
+      "detail": "got=128 want=128"
+    },
+    {
+      "check": "plate_holes.vertices_stable",
+      "ok": true,
+      "detail": "got=124 want=124"
+    },
+    {
+      "check": "plate_holes.same_geometry_key",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "plate_holes.mode_switch_reuses_geometry",
+      "ok": true,
+      "detail": "{'selected': [0], 'cad_definitions_read': [], 'computed': 0, 'reused': 1}"
+    },
+    {
+      "check": "loft.triangles.polygons_sum",
+      "ok": true,
+      "detail": "got=64 want=64"
+    },
+    {
+      "check": "loft.triangles.engine_from_sides",
+      "ok": true,
+      "detail": "got=64 want=64"
+    },
+    {
+      "check": "loft.triangles.tri_plus_quad_plus_ngon",
+      "ok": true,
+      "detail": "got=64 want=64"
+    },
+    {
+      "check": "loft.triangles.triangles_are_side3",
+      "ok": true,
+      "detail": "got=64 want=64"
+    },
+    {
+      "check": "loft.triangles.quads_are_side4",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "loft.triangles.engine_equals_variant",
+      "ok": true,
+      "detail": "got=64 want=64"
+    },
+    {
+      "check": "loft.triangles.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "loft.triangles.fbx_engine_matches",
+      "ok": true,
+      "detail": "got=64 want=64"
+    },
+    {
+      "check": "loft.triangles.fbx_polygons_match",
+      "ok": true,
+      "detail": "got=64 want=64"
+    },
+    {
+      "check": "loft.triangles.fbx_histogram_match",
+      "ok": true,
+      "detail": "got={3: 64} want={3: 64}"
+    },
+    {
+      "check": "loft.quads_triangles.polygons_sum",
+      "ok": true,
+      "detail": "got=32 want=32"
+    },
+    {
+      "check": "loft.quads_triangles.engine_from_sides",
+      "ok": true,
+      "detail": "got=64 want=64"
+    },
+    {
+      "check": "loft.quads_triangles.tri_plus_quad_plus_ngon",
+      "ok": true,
+      "detail": "got=32 want=32"
+    },
+    {
+      "check": "loft.quads_triangles.triangles_are_side3",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "loft.quads_triangles.quads_are_side4",
+      "ok": true,
+      "detail": "got=32 want=32"
+    },
+    {
+      "check": "loft.quads_triangles.engine_equals_variant",
+      "ok": true,
+      "detail": "got=64 want=64"
+    },
+    {
+      "check": "loft.quads_triangles.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "loft.quads_triangles.fbx_engine_matches",
+      "ok": true,
+      "detail": "got=64 want=64"
+    },
+    {
+      "check": "loft.quads_triangles.fbx_polygons_match",
+      "ok": true,
+      "detail": "got=32 want=32"
+    },
+    {
+      "check": "loft.quads_triangles.fbx_histogram_match",
+      "ok": true,
+      "detail": "got={4: 32} want={4: 32}"
+    },
+    {
+      "check": "loft.ngons.polygons_sum",
+      "ok": true,
+      "detail": "got=32 want=32"
+    },
+    {
+      "check": "loft.ngons.engine_from_sides",
+      "ok": true,
+      "detail": "got=64 want=64"
+    },
+    {
+      "check": "loft.ngons.tri_plus_quad_plus_ngon",
+      "ok": true,
+      "detail": "got=32 want=32"
+    },
+    {
+      "check": "loft.ngons.triangles_are_side3",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "loft.ngons.quads_are_side4",
+      "ok": true,
+      "detail": "got=32 want=32"
+    },
+    {
+      "check": "loft.ngons.engine_equals_variant",
+      "ok": true,
+      "detail": "got=64 want=64"
+    },
+    {
+      "check": "loft.ngons.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "loft.ngons.fbx_engine_matches",
+      "ok": true,
+      "detail": "got=64 want=64"
+    },
+    {
+      "check": "loft.ngons.fbx_polygons_match",
+      "ok": true,
+      "detail": "got=32 want=32"
+    },
+    {
+      "check": "loft.ngons.fbx_histogram_match",
+      "ok": true,
+      "detail": "got={4: 32} want={4: 32}"
+    },
+    {
+      "check": "loft.geometry_stable",
+      "ok": true,
+      "detail": "got=64 want=64"
+    },
+    {
+      "check": "loft.vertices_stable",
+      "ok": true,
+      "detail": "got=56 want=56"
+    },
+    {
+      "check": "loft.same_geometry_key",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "loft.mode_switch_reuses_geometry",
+      "ok": true,
+      "detail": "{'selected': [0], 'cad_definitions_read': [], 'computed': 0, 'reused': 1}"
+    },
+    {
+      "check": "fillet_box.triangles.polygons_sum",
+      "ok": true,
+      "detail": "got=68 want=68"
+    },
+    {
+      "check": "fillet_box.triangles.engine_from_sides",
+      "ok": true,
+      "detail": "got=68 want=68"
+    },
+    {
+      "check": "fillet_box.triangles.tri_plus_quad_plus_ngon",
+      "ok": true,
+      "detail": "got=68 want=68"
+    },
+    {
+      "check": "fillet_box.triangles.triangles_are_side3",
+      "ok": true,
+      "detail": "got=68 want=68"
+    },
+    {
+      "check": "fillet_box.triangles.quads_are_side4",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "fillet_box.triangles.engine_equals_variant",
+      "ok": true,
+      "detail": "got=68 want=68"
+    },
+    {
+      "check": "fillet_box.triangles.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "fillet_box.triangles.fbx_engine_matches",
+      "ok": true,
+      "detail": "got=68 want=68"
+    },
+    {
+      "check": "fillet_box.triangles.fbx_polygons_match",
+      "ok": true,
+      "detail": "got=68 want=68"
+    },
+    {
+      "check": "fillet_box.triangles.fbx_histogram_match",
+      "ok": true,
+      "detail": "got={3: 68} want={3: 68}"
+    },
+    {
+      "check": "fillet_box.quads_triangles.polygons_sum",
+      "ok": true,
+      "detail": "got=49 want=49"
+    },
+    {
+      "check": "fillet_box.quads_triangles.engine_from_sides",
+      "ok": true,
+      "detail": "got=68 want=68"
+    },
+    {
+      "check": "fillet_box.quads_triangles.tri_plus_quad_plus_ngon",
+      "ok": true,
+      "detail": "got=49 want=49"
+    },
+    {
+      "check": "fillet_box.quads_triangles.triangles_are_side3",
+      "ok": true,
+      "detail": "got=30 want=30"
+    },
+    {
+      "check": "fillet_box.quads_triangles.quads_are_side4",
+      "ok": true,
+      "detail": "got=19 want=19"
+    },
+    {
+      "check": "fillet_box.quads_triangles.engine_equals_variant",
+      "ok": true,
+      "detail": "got=68 want=68"
+    },
+    {
+      "check": "fillet_box.quads_triangles.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "fillet_box.quads_triangles.fbx_engine_matches",
+      "ok": true,
+      "detail": "got=68 want=68"
+    },
+    {
+      "check": "fillet_box.quads_triangles.fbx_polygons_match",
+      "ok": true,
+      "detail": "got=49 want=49"
+    },
+    {
+      "check": "fillet_box.quads_triangles.fbx_histogram_match",
+      "ok": true,
+      "detail": "got={4: 19, 3: 30} want={3: 30, 4: 19}"
+    },
+    {
+      "check": "fillet_box.ngons.polygons_sum",
+      "ok": true,
+      "detail": "got=26 want=26"
+    },
+    {
+      "check": "fillet_box.ngons.engine_from_sides",
+      "ok": true,
+      "detail": "got=68 want=68"
+    },
+    {
+      "check": "fillet_box.ngons.tri_plus_quad_plus_ngon",
+      "ok": true,
+      "detail": "got=26 want=26"
+    },
+    {
+      "check": "fillet_box.ngons.triangles_are_side3",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "fillet_box.ngons.quads_are_side4",
+      "ok": true,
+      "detail": "got=24 want=24"
+    },
+    {
+      "check": "fillet_box.ngons.engine_equals_variant",
+      "ok": true,
+      "detail": "got=68 want=68"
+    },
+    {
+      "check": "fillet_box.ngons.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "fillet_box.ngons.fbx_engine_matches",
+      "ok": true,
+      "detail": "got=68 want=68"
+    },
+    {
+      "check": "fillet_box.ngons.fbx_polygons_match",
+      "ok": true,
+      "detail": "got=26 want=26"
+    },
+    {
+      "check": "fillet_box.ngons.fbx_histogram_match",
+      "ok": true,
+      "detail": "got={4: 24, 12: 2} want={12: 2, 4: 24}"
+    },
+    {
+      "check": "fillet_box.geometry_stable",
+      "ok": true,
+      "detail": "got=68 want=68"
+    },
+    {
+      "check": "fillet_box.vertices_stable",
+      "ok": true,
+      "detail": "got=72 want=72"
+    },
+    {
+      "check": "fillet_box.same_geometry_key",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "fillet_box.mode_switch_reuses_geometry",
+      "ok": true,
+      "detail": "{'selected': [0], 'cad_definitions_read': [], 'computed': 0, 'reused': 1}"
+    },
+    {
+      "check": "box.triangles_12",
+      "ok": true,
+      "detail": "got=12 want=12"
+    },
+    {
+      "check": "box.ngons_are_quads",
+      "ok": true,
+      "detail": "got=6 want=6"
+    },
+    {
+      "check": "box.ngons_no_extra",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "box.tri_layout_all_triangles",
+      "ok": true,
+      "detail": "got=12 want=12"
+    },
+    {
+      "check": "box.quad_layout_no_ngons",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "box.ngon_polygons_fewer",
+      "ok": true,
+      "detail": "got=True want=True"
+    },
+    {
+      "check": "cylinder.ngons_have_caps",
+      "ok": true,
+      "detail": "{'7': 2, '4': 7}"
+    },
+    {
+      "check": "cylinder.ngon_cap_is_7gon",
+      "ok": true,
+      "detail": "got=2 want=2"
+    },
+    {
+      "check": "cylinder.quads_are_quads",
+      "ok": true,
+      "detail": "{'polygons': 13, 'triangles': 2, 'quads': 11, 'ngons': 0, 'engine': 24, 'histogram': {'3': 2, '4': 11}, 'scope': {'selected': [0], 'cad_definitions_read': [], 'computed': 0, 'reused': 1}}"
+    },
+    {
+      "check": "plate.ngons_exist",
+      "ok": true,
+      "detail": "{'5': 1, '10': 3, '11': 1, '12': 2, '16': 1, '4': 29}"
+    },
+    {
+      "check": "plate.holes_keep_splits",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "torus.ngons_have_ngons",
+      "ok": true,
+      "detail": "{'4': 169}"
+    }
+  ],
+  "data": {
+    "modes": {
+      "box": {
+        "triangles": {
+          "polygons": 12,
+          "triangles": 12,
+          "quads": 0,
+          "ngons": 0,
+          "engine": 12,
+          "histogram": {
+            "3": 12
+          },
+          "scope": {
+            "selected": [
+              0
+            ],
+            "cad_definitions_read": [
+              0
+            ],
+            "computed": 1,
+            "reused": 0
+          }
+        },
+        "quads_triangles": {
+          "polygons": 6,
+          "triangles": 0,
+          "quads": 6,
+          "ngons": 0,
+          "engine": 12,
+          "histogram": {
+            "4": 6
+          },
+          "scope": {
+            "selected": [
+              0
+            ],
+            "cad_definitions_read": [],
+            "computed": 0,
+            "reused": 1
+          }
+        },
+        "ngons": {
+          "polygons": 6,
+          "triangles": 0,
+          "quads": 6,
+          "ngons": 0,
+          "engine": 12,
+          "histogram": {
+            "4": 6
+          },
+          "scope": {
+            "selected": [
+              0
+            ],
+            "cad_definitions_read": [],
+            "computed": 0,
+            "reused": 1
+          }
+        }
+      },
+      "cylinder": {
+        "triangles": {
+          "polygons": 24,
+          "triangles": 24,
+          "quads": 0,
+          "ngons": 0,
+          "engine": 24,
+          "histogram": {
+            "3": 24
+          },
+          "scope": {
+            "selected": [
+              0
+            ],
+            "cad_definitions_read": [
+              0
+            ],
+            "computed": 1,
+            "reused": 0
+          }
+        },
+        "quads_triangles": {
+          "polygons": 13,
+          "triangles": 2,
+          "quads": 11,
+          "ngons": 0,
+          "engine": 24,
+          "histogram": {
+            "3": 2,
+            "4": 11
+          },
+          "scope": {
+            "selected": [
+              0
+            ],
+            "cad_definitions_read": [],
+            "computed": 0,
+            "reused": 1
+          }
+        },
+        "ngons": {
+          "polygons": 9,
+          "triangles": 0,
+          "quads": 7,
+          "ngons": 2,
+          "engine": 24,
+          "histogram": {
+            "7": 2,
+            "4": 7
+          },
+          "scope": {
+            "selected": [
+              0
+            ],
+            "cad_definitions_read": [],
+            "computed": 0,
+            "reused": 1
+          }
+        }
+      },
+      "torus": {
+        "triangles": {
+          "polygons": 338,
+          "triangles": 338,
+          "quads": 0,
+          "ngons": 0,
+          "engine": 338,
+          "histogram": {
+            "3": 338
+          },
+          "scope": {
+            "selected": [
+              0
+            ],
+            "cad_definitions_read": [
+              0
+            ],
+            "computed": 1,
+            "reused": 0
+          }
+        },
+        "quads_triangles": {
+          "polygons": 169,
+          "triangles": 0,
+          "quads": 169,
+          "ngons": 0,
+          "engine": 338,
+          "histogram": {
+            "4": 169
+          },
+          "scope": {
+            "selected": [
+              0
+            ],
+            "cad_definitions_read": [],
+            "computed": 0,
+            "reused": 1
+          }
+        },
+        "ngons": {
+          "polygons": 169,
+          "triangles": 0,
+          "quads": 169,
+          "ngons": 0,
+          "engine": 338,
+          "histogram": {
+            "4": 169
+          },
+          "scope": {
+            "selected": [
+              0
+            ],
+            "cad_definitions_read": [],
+            "computed": 0,
+            "reused": 1
+          }
+        }
+      },
+      "slot": {
+        "triangles": {
+          "polygons": 28,
+          "triangles": 28,
+          "quads": 0,
+          "ngons": 0,
+          "engine": 28,
+          "histogram": {
+            "3": 28
+          },
+          "scope": {
+            "selected": [
+              0
+            ],
+            "cad_definitions_read": [
+              0
+            ],
+            "computed": 1,
+            "reused": 0
+          }
+        },
+        "quads_triangles": {
+          "polygons": 14,
+          "triangles": 0,
+          "quads": 14,
+          "ngons": 0,
+          "engine": 28,
+          "histogram": {
+            "4": 14
+          },
+          "scope": {
+            "selected": [
+              0
+            ],
+            "cad_definitions_read": [],
+            "computed": 0,
+            "reused": 1
+          }
+        },
+        "ngons": {
+          "polygons": 10,
+          "triangles": 0,
+          "quads": 8,
+          "ngons": 2,
+          "engine": 28,
+          "histogram": {
+            "8": 2,
+            "4": 8
+          },
+          "scope": {
+            "selected": [
+              0
+            ],
+            "cad_definitions_read": [],
+            "computed": 0,
+            "reused": 1
+          }
+        }
+      },
+      "plate_holes": {
+        "triangles": {
+          "polygons": 128,
+          "triangles": 128,
+          "quads": 0,
+          "ngons": 0,
+          "engine": 128,
+          "histogram": {
+            "3": 128
+          },
+          "scope": {
+            "selected": [
+              0
+            ],
+            "cad_definitions_read": [
+              0
+            ],
+            "computed": 1,
+            "reused": 0
+          }
+        },
+        "quads_triangles": {
+          "polygons": 82,
+          "triangles": 36,
+          "quads": 46,
+          "ngons": 0,
+          "engine": 128,
+          "histogram": {
+            "3": 36,
+            "4": 46
+          },
+          "scope": {
+            "selected": [
+              0
+            ],
+            "cad_definitions_read": [],
+            "computed": 0,
+            "reused": 1
+          }
+        },
+        "ngons": {
+          "polygons": 37,
+          "triangles": 0,
+          "quads": 29,
+          "ngons": 8,
+          "engine": 128,
+          "histogram": {
+            "5": 1,
+            "10": 3,
+            "11": 1,
+            "12": 2,
+            "16": 1,
+            "4": 29
+          },
+          "scope": {
+            "selected": [
+              0
+            ],
+            "cad_definitions_read": [],
+            "computed": 0,
+            "reused": 1
+          }
+        }
+      },
+      "loft": {
+        "triangles": {
+          "polygons": 64,
+          "triangles": 64,
+          "quads": 0,
+          "ngons": 0,
+          "engine": 64,
+          "histogram": {
+            "3": 64
+          },
+          "scope": {
+            "selected": [
+              0
+            ],
+            "cad_definitions_read": [
+              0
+            ],
+            "computed": 1,
+            "reused": 0
+          }
+        },
+        "quads_triangles": {
+          "polygons": 32,
+          "triangles": 0,
+          "quads": 32,
+          "ngons": 0,
+          "engine": 64,
+          "histogram": {
+            "4": 32
+          },
+          "scope": {
+            "selected": [
+              0
+            ],
+            "cad_definitions_read": [],
+            "computed": 0,
+            "reused": 1
+          }
+        },
+        "ngons": {
+          "polygons": 32,
+          "triangles": 0,
+          "quads": 32,
+          "ngons": 0,
+          "engine": 64,
+          "histogram": {
+            "4": 32
+          },
+          "scope": {
+            "selected": [
+              0
+            ],
+            "cad_definitions_read": [],
+            "computed": 0,
+            "reused": 1
+          }
+        }
+      },
+      "fillet_box": {
+        "triangles": {
+          "polygons": 68,
+          "triangles": 68,
+          "quads": 0,
+          "ngons": 0,
+          "engine": 68,
+          "histogram": {
+            "3": 68
+          },
+          "scope": {
+            "selected": [
+              0
+            ],
+            "cad_definitions_read": [
+              0
+            ],
+            "computed": 1,
+            "reused": 0
+          }
+        },
+        "quads_triangles": {
+          "polygons": 49,
+          "triangles": 30,
+          "quads": 19,
+          "ngons": 0,
+          "engine": 68,
+          "histogram": {
+            "3": 30,
+            "4": 19
+          },
+          "scope": {
+            "selected": [
+              0
+            ],
+            "cad_definitions_read": [],
+            "computed": 0,
+            "reused": 1
+          }
+        },
+        "ngons": {
+          "polygons": 26,
+          "triangles": 0,
+          "quads": 24,
+          "ngons": 2,
+          "engine": 68,
+          "histogram": {
+            "12": 2,
+            "4": 24
+          },
+          "scope": {
+            "selected": [
+              0
+            ],
+            "cad_definitions_read": [],
+            "computed": 0,
+            "reused": 1
+          }
+        }
+      }
+    }
+  },
+  "findings": [],
+  "passed": 250,
+  "failed": 0,
+  "seconds": 140.48
+}

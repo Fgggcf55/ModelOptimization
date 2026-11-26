@@ -1,0 +1,369 @@
+"""Part-scoped CAD editing. A work record references exact XCAF parts and local mesh variants."""
+from collections import Counter
+from contextlib import ExitStack
+import errno
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import tempfile
+import time
+import uuid
+
+from . import __version__
+from .convert import emit
+from .glb import Scene
+from .mesh_variants import part_rows
+from .staged import DEFAULT, _check_layouts, _check_revision, _json, _publish_bundle, _record_lock, _rules
+from .surface_settings import surface_settings
+
+SCHEMA = 'forgebridge.cad.v2'
+
+
+def home():
+    base=os.environ.get('LOCALAPPDATA') if os.name=='nt' else os.environ.get('XDG_DATA_HOME')
+    return Path(os.environ.get('FORGEBRIDGE_CAD_HOME') or (Path(base or Path.home()/'.local/share')/'ForgeBridge'/'CAD')).resolve()
+
+
+def _atomic(path, obj):
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix='.forgebridge-', delete=False) as f:
+        tmp=Path(f.name)
+    try:
+        _json(tmp,obj)
+        os.replace(tmp,path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _info(path):
+    return json.loads(path.read_text(encoding='utf-8-sig'))
+
+
+def store_for(path, doc):
+    uid=str(uuid.UUID(doc['id']))
+    name=doc['store']
+    if name in ('','.','..') or Path(name).name!=name:
+        raise ValueError('CAD 工作目录名称无效。')
+    candidates=[path.parent/name]
+    if doc.get('store_external'):
+        candidates.append(home()/'projects'/uid)
+    # A first save promotes only the directory entry. This pointer also allows
+    # a suspended draft to recover if its worker exited while publishing.
+    redirect=path.parent/'relocated.json'
+    if doc.get('draft') and redirect.is_file():
+        candidates.append(Path(_info(redirect)['path']))
+    for store in candidates:
+        marker=store/'identity'
+        if marker.is_file() and marker.read_text()==uid:
+            return store
+    raise ValueError('找不到与工作记录匹配的 CAD 部件目录：'+name)
+
+
+def _check_record(doc):
+    if doc.get('schema')!=SCHEMA:
+        raise ValueError('不是 CAD 部件工作记录。')
+    uuid.UUID(doc['id'])
+    for i,row in enumerate(doc['tree']):
+        if row['id']!=i or (row['parent'] is not None and not 0<=row['parent']<i):
+            raise ValueError('CAD 场景树无效。')
+        if row['definition'] is not None and (type(row['definition'])!=int or row['definition']<0):
+            raise ValueError('CAD 部件编号无效。')
+    for entry in doc['variants'].values():
+        if len(entry['key'])!=64 or any(c not in '0123456789abcdef' for c in entry['key']):
+            raise ValueError('网格缓存标识无效。')
+
+
+def _rows(doc):
+    rows=[]
+    for row in doc['tree']:
+        value=doc['variants'].get(str(row['id']),{})
+        rows.append(dict(row, mesh=row['definition'], has_cad_surface=bool(row['cad_faces']),
+                         triangles=value.get('triangles',0), source_triangles=value.get('source_triangles',0),
+                         vertices=value.get('vertices',0), source_vertices=value.get('source_vertices',0),
+                         variant=value.get('key'), surface_parameters=value.get('surface_parameters'),
+                         cad_fallback=value.get('cad_fallback') or doc.get('fallbacks',{}).get(str(row['id']))))
+    return rows
+
+
+def describe(path,doc,store,task):
+    rows=_rows(doc)
+    names={row['id']:row['name'] for row in rows}
+    fallbacks=[dict(id=int(key), name=names.get(int(key), ''), reason=reason)
+               for key,reason in sorted((doc.get('fallbacks') or {}).items())]
+    return dict(task=task, cad=True, project=str(path),project_id=doc['id'],revision=doc['revision'],import_only=bool(doc.get('draft')),
+                fallbacks=fallbacks,
+                source=doc['source_name'],source_path=doc['source_path'],up=doc['up'],store=str(store),tree=rows,rules=doc['rules'],nodes=len(rows),
+                preferred_format=doc['preferred_format'],blender_compatible=doc.get('blender_compatible',False),
+                base_triangles=sum(r['source_triangles'] for r in rows),triangles=sum(r['triangles'] for r in rows),
+                base_vertices=sum(r['source_vertices'] for r in rows),vertices=sum(r['vertices'] for r in rows),output=str(path))
+
+
+def load(source,folder,up='z'):
+    from .cad_source import describe_assembly
+    source=Path(source).resolve()
+    folder=Path(folder).resolve()
+    if up not in ('z','y') or not source.is_file() or source.suffix.lower() not in ('.step','.stp'):
+        raise ValueError('请选择有效的 STEP 或 STP 模型。')
+    folder.mkdir(parents=True,exist_ok=False)
+    try:
+        store=folder/'parts'
+        store.mkdir()
+        uid=str(uuid.uuid4())
+        (store/'identity').write_text(uid)
+        rows,_=describe_assembly(source,store,emit)
+        doc=dict(schema=SCHEMA,id=uid,revision=0,tree=rows,up=up,source_name=source.name,source_path=str(source),
+                 rules={},variants={},store='parts',draft=True,preferred_format='GLB',blender_compatible=False)
+        path=folder/'scene.forgebridge.json'
+        _json(path,doc)
+        emit('progress',percent=90,message='显示原始 CAD 曲面与边界')
+        return describe(path,doc,store,'load')
+    except BaseException:
+        shutil.rmtree(folder,ignore_errors=True)
+        raise
+
+
+def _digest(value):
+    return hashlib.sha256(json.dumps(value,sort_keys=True,allow_nan=False).encode()).hexdigest()
+
+
+def part_variant(store,row,rule,scope):
+    from .cad_source import baseline
+    from .simplification import simplify_glb
+    from .output_quality import audit, require_valid_structure
+    ident = row['definition']
+    base_key = _digest([__version__, ident, row.get('color')])
+    base = store/(base_key+'.glb')
+    meta = store/(base_key+'.json')
+    key = (base_key if rule['ratio']==1. else
+           _digest([base_key, rule['ratio'], surface_settings(rule), row.get('reference_span',0.)]))
+    mesh = store/(key+'.glb')
+    details = store/(key+'.result.json')
+    quiet = lambda *args, **kwargs: None
+    if details.is_file() and mesh.is_file():
+        result = _info(details)
+        scope['reused'] += 1
+    else:
+        with tempfile.TemporaryDirectory(dir=store, prefix='.part-') as temp:
+            work = Path(temp)/'part.glb'
+            if not base.exists() or not meta.exists():
+                scope['cad_definitions_read'].append(ident)
+                b = baseline(store/f'{ident}.xbf', work, row.get('color'), quiet,
+                             name=row.get('name',''))
+                os.replace(work,base)
+                _atomic(meta,b)
+            else:
+                b = _info(meta)
+            result = dict(key=key, node=b.get('node',0), source_triangles=b['triangles'], source_vertices=b['vertices'],
+                          triangles=b['triangles'], vertices=b['vertices'], surface_parameters=None, cad_fallback=None)
+            if key != base_key:
+                shutil.copyfile(base,work)
+                simplify_glb(work,rule['ratio'],quiet,cad_surfaces=b['surfaces'],default_policy=surface_settings(rule),
+                             reference_span=row.get('reference_span',0.))
+                scene = Scene(work)
+                try:
+                    require_valid_structure(audit(scene))
+                    part = next(p for p in part_rows(scene) if p['mesh'] is not None)
+                    for field in ('triangles','vertices','surface_parameters','cad_fallback'):
+                        result[field] = part[field]
+                finally:
+                    scene.close()
+                os.replace(work,mesh)
+            _atomic(details,result)
+            scope['computed'] += 1
+    mode = rule['mode']
+    if mode != 'triangles':
+        checked = store/f'{key}.{mode}.checked'
+        if not checked.exists():
+            _check_layouts(mesh,{str(result['node']):rule},{})
+            checked.touch()
+    return result
+
+
+def _persist(draft,doc,store,target,export_files):
+    target=Path(target).resolve()
+    target.parent.mkdir(parents=True,exist_ok=True)
+    if target==draft or not target.name.endswith('.forgebridge.json'):
+        raise ValueError('请为工作记录选择新的文件名。')
+    dest=target.parent/(target.name.removesuffix('.forgebridge.json')+'.cad')
+    external=False
+    if store.stat().st_dev!=target.parent.stat().st_dev:
+        dest=home()/'projects'/doc['id']
+        dest.parent.mkdir(parents=True,exist_ok=True)
+        external=True
+    with _record_lock(target):
+        if target.exists() or (dest.exists() and dest!=store):
+            raise FileExistsError('工作记录或配套 CAD 目录已存在，请更换文件名。')
+        new=dict(doc,store=(target.name.removesuffix('.forgebridge.json')+'.cad'),store_external=external,draft=False)
+        _atomic(draft.parent/'relocated.json',{'path':str(dest)})
+        if dest!=store:
+            os.rename(store,dest)
+        try:
+            with tempfile.TemporaryDirectory(dir=target.parent) as t:
+                f=Path(t)/'record.json'
+                _json(f,new)
+                _publish_bundle([*export_files,(f,target)])
+        except BaseException:
+            if dest!=store:
+                os.rename(dest,store)
+            raise
+    return target,new,dest
+
+
+def _export(doc,store,dest,fmt,scope,original=False,publish=_publish_bundle):
+    from .cad_export import assemble
+    from .cad_source import UndiscretizedPart
+    from .fbx import export as write_fbx
+    dest=Path(dest).resolve()
+    report=Path(str(dest)+'.report.json')
+    dest.parent.mkdir(parents=True,exist_ok=True)
+    if dest.suffix.lower()!='.'+fmt.lower() or dest.exists() or report.exists():
+        raise ValueError('导出请选择与格式一致的新文件名。')
+    paths={}
+    broken=[]
+    original_tri=original_vert=after_tri=after_vert=components=0
+    leaf=[r for r in doc['tree'] if r['cad_faces']]
+    modes={}
+    for j,row in enumerate(leaf):
+        i=row['id']
+        k=str(i)
+        record=None if original else doc['variants'].get(k)
+        if record and (store/(record['key']+'.glb')).is_file():
+            scope['reused']+=1
+        else:
+            if j%20==0:
+                emit('progress',percent=15+int(60*j/max(len(leaf),1)),message=f'整套导出 · 补齐部件 {j+1}/{len(leaf)}')
+            try:
+                record=part_variant(store,row,DEFAULT if original else doc['rules'].get(k,DEFAULT),scope)
+            except UndiscretizedPart as exc:
+                broken.append(exc)
+                continue
+        paths[i]=store/(record['key']+'.glb')
+        components+=1
+        original_tri+=record['source_triangles']
+        original_vert+=record['source_vertices']
+        after_tri+=record['triangles']
+        after_vert+=record['vertices']
+        if not original and doc['rules'].get(k,DEFAULT)['mode']!='triangles':
+            modes[i]=doc['rules'][k]['mode']
+    if broken:
+        detail='、'.join(f'{item.part}（{item.faces} 个面）' for item in broken[:8])
+        more=f' 等 {len(broken)} 个部件' if len(broken)>8 else ''
+        raise UndiscretizedPart(
+            f'以下部件存在未能完整离散的 CAD 曲面，已停止导出：{detail}{more}',
+            part=broken[0].part, faces=sum(item.faces for item in broken))
+    with tempfile.TemporaryDirectory(prefix='.forgebridge-',dir=dest.parent) as t:
+        folder=Path(t)
+        glb=folder/'assembled.glb'
+        assemble(doc['tree'],paths,doc['up'],glb)
+        scene=Scene(glb)
+        try:
+            from .output_quality import audit, require_valid_structure
+            require_valid_structure(audit(scene))
+            if fmt=='FBX':
+                out=folder/'assembled.fbx'
+                fbx=write_fbx(scene,out,node_modes=modes,blender_compatible=doc.get('blender_compatible',False))
+                counter=Counter()
+                hist=Counter()
+                for mesh in fbx['node_meshes'].values():
+                    vals=fbx['mesh_counts'][mesh]
+                    counter.update({k:vals.get(k,0) for k in ('vertices','engine_triangles','triangles','quads','ngons','polygons')})
+                    hist.update(vals['side_histogram'])
+                counts=dict(counter,side_histogram=dict(hist))
+            else:
+                out=glb
+                counts=dict(vertices=after_vert,engine_triangles=after_tri,triangles=after_tri,quads=0,ngons=0,polygons=after_tri,side_histogram={'3':after_tri})
+        finally:
+            scene.close()
+        totals=dict(base_triangles=original_tri,base_vertices=original_vert,triangles=after_tri,vertices=after_vert)
+        _json(folder/'report.json',dict(source=doc['source_name'],nodes=len(doc['tree']),parts=components,rules={} if original else doc['rules'],file_counts=counts,scope=scope,**totals))
+        preview=dest
+        if fmt=='FBX':
+            preview=store/('export-'+_digest([doc['rules'] if not original else {},doc['up']])+'.glb')
+            try:
+                os.replace(glb,preview)
+            except OSError as exc:
+                if exc.errno != errno.EXDEV:
+                    raise
+                with tempfile.TemporaryDirectory(dir=store, prefix='.export-') as temp:
+                    cached = Path(temp)/'preview.glb'
+                    shutil.copyfile(glb,cached)
+                    os.replace(cached,preview)
+        publish([(out,dest),(folder/'report.json',report)])
+    return dict(preview=str(preview),output=str(dest),file_counts=counts,output_bytes=dest.stat().st_size,export_totals=totals)
+
+
+def process(path, *, action='open', edits=None, revision=None, destination=None, output_format=None,
+            blender_compatible=None, save_record=None, reset=False):
+    started=time.monotonic()
+    path=Path(path).resolve()
+    doc=_info(path)
+    _check_record(doc)
+    _check_revision(doc,revision)
+    store=store_for(path,doc)
+    fmt=output_format or doc['preferred_format']
+    scope=dict(selected=[],cad_definitions_read=[],computed=0,reused=0)
+    if fmt not in ('GLB','FBX'):
+        raise ValueError('导出格式无效。')
+    if action=='open':
+        return describe(path,doc,store,'open')
+    if action not in ('base','apply','export'):
+        raise ValueError('未知 CAD 操作。')
+    original_doc=doc
+    doc=dict(doc,preferred_format=fmt,blender_compatible=doc.get('blender_compatible',False) if blender_compatible is None else bool(blender_compatible),rules=dict(doc['rules']),variants=dict(doc['variants']))
+    if action=='apply':
+        if not edits:
+            raise ValueError('请先选择要处理的部件。')
+        from .cad_source import UndiscretizedPart
+        validated=_rules(edits,_rows(doc))
+        total=len(edits)
+        broken=[]
+        for j,key in enumerate(edits):
+            i=int(key)
+            k=str(i)
+            row=doc['tree'][i]
+            scope['selected'].append(i)
+            if reset:
+                doc['variants'].pop(k,None)
+                doc['rules'].pop(k,None)
+                continue
+            rule=validated.get(k,DEFAULT)
+            emit('progress',percent=15+int(75*j/total),message=f'仅处理所选部件 {j+1}/{total} · {row["name"]}')
+            try:
+                doc['variants'][k]=part_variant(store,row,rule,scope)
+            except UndiscretizedPart as exc:
+                doc['variants'].pop(k,None)
+                doc['rules'].pop(k,None)
+                doc.setdefault('fallbacks',{})[k]=str(exc)
+                broken.append(exc)
+                continue
+            doc['rules'][k]=rule
+            doc.get('fallbacks',{}).pop(k,None)
+        doc['revision']+=1
+    def commit(export_files=()):
+        nonlocal path, doc, store
+        if save_record and doc.get('draft'):
+            path, doc, store = _persist(path,doc,store,save_record,export_files)
+        else:
+            with ExitStack() as rollback:
+                _publish_bundle(export_files)
+                for _, published in export_files:
+                    rollback.callback(published.unlink, missing_ok=True)
+                _atomic(path,doc)
+                rollback.pop_all()
+
+    extra = {}
+    old_store = store
+    with _record_lock(path):
+        _check_revision(_info(path),original_doc['revision'])
+        if action=='apply':
+            commit()
+        elif action=='base':
+            extra = _export(doc,store,destination,fmt,scope,original=True,publish=commit)
+        else:
+            extra = _export(doc,store,destination,fmt,scope)
+    if extra.get('preview') and Path(extra['preview']).parent==old_store:
+        extra['preview'] = str(store/Path(extra['preview']).name)
+    result=describe(path,doc,store,action)
+    result.update(extra,scope=scope,elapsed_seconds=time.monotonic()-started)
+    return result

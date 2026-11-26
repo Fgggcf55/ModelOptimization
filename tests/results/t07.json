@@ -1,0 +1,258 @@
+{
+  "suite": "t07",
+  "title": "工作记录生命周期",
+  "checks": [
+    {
+      "check": "record.exists",
+      "ok": true,
+      "detail": "D:\\三库\\开发库\\Moi控制\\_fbtest\\runs\\t07\\work.glb.forgebridge.json"
+    },
+    {
+      "check": "record.schema",
+      "ok": true,
+      "detail": "got='forgebridge.cad.v2' want='forgebridge.cad.v2'"
+    },
+    {
+      "check": "record.draft_false",
+      "ok": true,
+      "detail": "got=False want=False"
+    },
+    {
+      "check": "record.store_local",
+      "ok": true,
+      "detail": "got='work.glb.cad' want='work.glb.cad'"
+    },
+    {
+      "check": "record.store_dir",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "record.no_temp_leftovers",
+      "ok": true,
+      "detail": "['cadhome', 'draft', 'req.json', 'work.glb.cad', 'work.glb.forgebridge.json']"
+    },
+    {
+      "check": "reopen.import_only",
+      "ok": true,
+      "detail": "got=False want=False"
+    },
+    {
+      "check": "reopen.revision",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "reopen.triangles",
+      "ok": true,
+      "detail": "got=128 want=128"
+    },
+    {
+      "check": "reopen.rules",
+      "ok": true,
+      "detail": "got={'0': {'ratio': 0.1, 'mode': 'ngons'}} want={'0': {'ratio': 0.1, 'mode': 'ngons'}}"
+    },
+    {
+      "check": "reopen.tree_len",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "reuse.computed",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "reuse.reused",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "reuse.cad_reads",
+      "ok": true,
+      "detail": "got=[] want=[]"
+    },
+    {
+      "check": "reuse.revision_bumped",
+      "ok": true,
+      "detail": "got=2 want=2"
+    },
+    {
+      "check": "reuse.triangles_stable",
+      "ok": true,
+      "detail": "got=128 want=128"
+    },
+    {
+      "check": "reuse.vertices_stable",
+      "ok": true,
+      "detail": "got=124 want=124"
+    },
+    {
+      "check": "conflict.rejected",
+      "ok": true,
+      "detail": "工作记录已由其他窗口更新。请重新打开工作记录，再应用本次设置。"
+    },
+    {
+      "check": "conflict.message",
+      "ok": true,
+      "detail": "工作记录已由其他窗口更新。请重新打开工作记录，再应用本次设置。"
+    },
+    {
+      "check": "change.computed",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "change.triangles_less_or_equal",
+      "ok": true,
+      "detail": "(128, 128)"
+    },
+    {
+      "check": "change.new_key",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "reset.triangles_zero",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "reset.rules_empty",
+      "ok": true,
+      "detail": "got={} want={}"
+    },
+    {
+      "check": "reset.variant_gone",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "reset.record_variants_empty",
+      "ok": true,
+      "detail": "{}"
+    },
+    {
+      "check": "reset.cached_after_reset",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "reset.reused_after_reset",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "reset.triangles_back",
+      "ok": true,
+      "detail": "got=128 want=128"
+    },
+    {
+      "check": "relocate.triangles",
+      "ok": true,
+      "detail": "got=128 want=128"
+    },
+    {
+      "check": "relocate.apply_ok",
+      "ok": true,
+      "detail": "308"
+    },
+    {
+      "check": "orphan.rejected",
+      "ok": true,
+      "detail": "找不到与工作记录匹配的 CAD 部件目录：work.glb.cad"
+    },
+    {
+      "check": "orphan.message",
+      "ok": true,
+      "detail": "找不到与工作记录匹配的 CAD 部件目录：work.glb.cad"
+    },
+    {
+      "check": "crossdrive.store_external",
+      "ok": true,
+      "detail": "got=True want=True"
+    },
+    {
+      "check": "crossdrive.no_local_dir",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "crossdrive.external_dir",
+      "ok": true,
+      "detail": "E:\\_fbtest_cad_home\\projects\\36415bcc-05db-4180-af60-ad6aa63198f2"
+    },
+    {
+      "check": "crossdrive.reopen_triangles",
+      "ok": true,
+      "detail": "got=128 want=128"
+    },
+    {
+      "check": "crossdrive.portable_open",
+      "ok": true,
+      "detail": "got=128 want=128"
+    },
+    {
+      "check": "legacy.record_written",
+      "ok": true,
+      "detail": "['cadhome', 'legacy.glb', 'legacy.glb.forgebridge.json', 'legacy.glb.report.json']"
+    },
+    {
+      "check": "legacy.schema_is_v1",
+      "ok": true,
+      "detail": "forgebridge.parts.v1"
+    },
+    {
+      "check": "legacy.open_ok",
+      "ok": true,
+      "detail": "12"
+    },
+    {
+      "check": "legacy.apply_ok",
+      "ok": true,
+      "detail": "12"
+    },
+    {
+      "check": "legacy.export_ok",
+      "ok": true,
+      "detail": "{'triangles': 0, 'quads': 6, 'ngons': 0, 'polygons': 6, 'engine_triangles': 12, 'vertices': 24, 'side_histogram': {'4': 6}}"
+    },
+    {
+      "check": "race.one_winner_one_conflict",
+      "ok": true,
+      "detail": "[0, 1]"
+    },
+    {
+      "check": "race.single_revision_bump",
+      "ok": true,
+      "detail": "got=2 want=2"
+    },
+    {
+      "check": "race.record_valid",
+      "ok": true,
+      "detail": "{'0': {'ratio': 0.2, 'mode': 'ngons'}}"
+    }
+  ],
+  "data": {
+    "reset.files_kept": 3,
+    "legacy.schema": "forgebridge.parts.v1",
+    "race.exit_codes": [
+      0,
+      1
+    ],
+    "race.messages": [
+      null,
+      "工作记录已由其他窗口更新。请重新打开工作记录，再应用本次设置。"
+    ]
+  },
+  "findings": [
+    {
+      "severity": "P4",
+      "title": "恢复原样不回收缓存几何",
+      "detail": "reset 只移除记录里的 variant 引用，store 里仍留下 3 个 GLB 与 result.json；没有清理入口，反复试不同比例会让配套目录持续增长。"
+    }
+  ],
+  "passed": 46,
+  "failed": 0,
+  "seconds": 57.75
+}

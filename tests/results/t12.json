@@ -1,0 +1,720 @@
+{
+  "suite": "t12",
+  "title": "Godot 风格导航",
+  "checks": [
+    {
+      "check": "frame.pivot_x",
+      "ok": true,
+      "detail": "got=np.float64(10.0) want=10.0 +-1e-09"
+    },
+    {
+      "check": "frame.distance",
+      "ok": true,
+      "detail": "got=182.3667011358847 want=182.3667011358847 +-1e-06"
+    },
+    {
+      "check": "frame.eye_distance",
+      "ok": true,
+      "detail": "got=182.3667011358847 want=182.3667011358847 +-1e-09"
+    },
+    {
+      "check": "basis.orthogonal",
+      "ok": true,
+      "detail": "got=0.0 want=0.0 +-1e-12"
+    },
+    {
+      "check": "basis.unit_right",
+      "ok": true,
+      "detail": "got=1.0 want=1.0 +-1e-12"
+    },
+    {
+      "check": "basis.unit_back",
+      "ok": true,
+      "detail": "got=1.0 want=1.0 +-1e-12"
+    },
+    {
+      "check": "basis.right_handed",
+      "ok": true,
+      "detail": "got=1.0 want=1.0 +-1e-09"
+    },
+    {
+      "check": "orbit.yaw_100px",
+      "ok": true,
+      "detail": "got=-25.0 want=-25.0 +-1e-06"
+    },
+    {
+      "check": "orbit.pitch_100px",
+      "ok": true,
+      "detail": "got=25.0 want=25.0 +-1e-06"
+    },
+    {
+      "check": "orbit.pivot_fixed",
+      "ok": true,
+      "detail": "got=0.0 want=0.0 +-1e-12"
+    },
+    {
+      "check": "orbit.distance_fixed",
+      "ok": true,
+      "detail": "got=182.3667011358847 want=182.3667011358847 +-1e-06"
+    },
+    {
+      "check": "orbit.pitch_clamped_up",
+      "ok": true,
+      "detail": "got=90.0 want=90.0 +-1e-06"
+    },
+    {
+      "check": "orbit.basis_valid_at_pole",
+      "ok": true,
+      "detail": "got=0.9999999999999999 want=1.0 +-1e-09"
+    },
+    {
+      "check": "orbit.pitch_clamped_down",
+      "ok": true,
+      "detail": "got=-90.0 want=-90.0 +-1e-06"
+    },
+    {
+      "check": "pan.right_amount",
+      "ok": true,
+      "detail": "got=-23.0 want=-23.0 +-1e-09"
+    },
+    {
+      "check": "pan.no_depth_move",
+      "ok": true,
+      "detail": "got=0.0 want=0.0 +-1e-09"
+    },
+    {
+      "check": "pan.no_angle_change",
+      "ok": true,
+      "detail": "got=0.0 want=0.0 +-1e-09"
+    },
+    {
+      "check": "pan.down_moves_pivot_up",
+      "ok": true,
+      "detail": "got=17.25 want=17.25 +-1e-09"
+    },
+    {
+      "check": "zoom_drag.out",
+      "ok": true,
+      "detail": "got=150.0 want=150.0 +-1e-09"
+    },
+    {
+      "check": "zoom_drag.in",
+      "ok": true,
+      "detail": "got=100.0 want=100.0 +-1e-09"
+    },
+    {
+      "check": "wheel.in_1_08",
+      "ok": true,
+      "detail": "got=92.59259259259258 want=92.59259259259258 +-1e-09"
+    },
+    {
+      "check": "wheel.out_two_notches",
+      "ok": true,
+      "detail": "got=108.00000000000001 want=108.0 +-1e-09"
+    },
+    {
+      "check": "wheel.clamped_min",
+      "ok": true,
+      "detail": "got=0.0001 want=0.0001 +-1e-12"
+    },
+    {
+      "check": "wheel.clamped_max",
+      "ok": true,
+      "detail": "got=10000000.0 want=10000000.0 +-0.001"
+    },
+    {
+      "check": "fly.w_dollies_in",
+      "ok": true,
+      "detail": "got=151.70003446921805 want=151.70003446921805 +-1e-06"
+    },
+    {
+      "check": "fly.w_keeps_pivot",
+      "ok": true,
+      "detail": "got=[0.0, 0.0, 0.0] want=[0.0, 0.0, 0.0]"
+    },
+    {
+      "check": "fly.s_dollies_out",
+      "ok": true,
+      "detail": "got=213.03336780255137 want=213.03336780255137 +-1e-06"
+    },
+    {
+      "check": "fly.d_moves_right",
+      "ok": true,
+      "detail": "[0.0, 6.133333333333333, 0.0]"
+    },
+    {
+      "check": "fly.d_keeps_distance",
+      "ok": true,
+      "detail": "got=182.3667011358847 want=182.3667011358847 +-1e-09"
+    },
+    {
+      "check": "fly.e_moves_up",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "fly.shift_3x",
+      "ok": true,
+      "detail": "got=3.0000000000000004 want=3.0 +-1e-06"
+    },
+    {
+      "check": "fly.alt_third",
+      "ok": true,
+      "detail": "got=0.3333333333333333 want=0.3333333333333333 +-1e-06"
+    },
+    {
+      "check": "fly.speed_follows_scale",
+      "ok": true,
+      "detail": "got=2.0 want=2.0 +-1e-09"
+    },
+    {
+      "check": "invert.x",
+      "ok": true,
+      "detail": "got=12.5 want=12.5 +-1e-09"
+    },
+    {
+      "check": "invert.y",
+      "ok": true,
+      "detail": "-10.0"
+    },
+    {
+      "check": "feel.orbit_drag_right_moves_model_right",
+      "ok": true,
+      "detail": "(1.396, 0.0)"
+    },
+    {
+      "check": "feel.orbit_drag_down_moves_model_down",
+      "ok": true,
+      "detail": "(0.0, -0.0244)"
+    },
+    {
+      "check": "feel.look_right_turns_view_right",
+      "ok": true,
+      "detail": "0.0349"
+    },
+    {
+      "check": "feel.look_down_turns_view_down",
+      "ok": true,
+      "detail": "-0.0349"
+    },
+    {
+      "check": "feel.orbit_and_look_agree",
+      "ok": true,
+      "detail": "(-2.0, -2.0)"
+    },
+    {
+      "check": "look.yaw_turns_right",
+      "ok": true,
+      "detail": "got=-25.0 want=-25.0 +-1e-09"
+    },
+    {
+      "check": "set_back.(0, 0, 1).dot",
+      "ok": true,
+      "detail": "got=1.0 want=1.0 +-1e-09"
+    },
+    {
+      "check": "set_back.(0, 1, 0).dot",
+      "ok": true,
+      "detail": "got=1.0 want=1.0 +-1e-09"
+    },
+    {
+      "check": "projection.no_switch_api",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "projection.state_has_no_mode",
+      "ok": true,
+      "detail": "{'yaw_deg': 0.0, 'pitch_deg': 0.0, 'distance': 1.0, 'pivot': [0.0, 0.0, 0.0], 'eye': [1.0, 0.0, 0.0]}"
+    },
+    {
+      "check": "projection.fov",
+      "ok": true,
+      "detail": "got=0.6108652381980153 want=0.6108652381980153 +-1e-12"
+    },
+    {
+      "check": "map.middle",
+      "ok": true,
+      "detail": "got='orbit' want='orbit'"
+    },
+    {
+      "check": "map.middle_shift",
+      "ok": true,
+      "detail": "got='pan' want='pan'"
+    },
+    {
+      "check": "map.middle_ctrl",
+      "ok": true,
+      "detail": "got='zoom' want='zoom'"
+    },
+    {
+      "check": "map.middle_ctrl_shift",
+      "ok": true,
+      "detail": "got='zoom' want='zoom'"
+    },
+    {
+      "check": "map.right",
+      "ok": true,
+      "detail": "got='look' want='look'"
+    },
+    {
+      "check": "map.left_is_not_navigation",
+      "ok": true,
+      "detail": "got='none' want='none'"
+    },
+    {
+      "check": "preview.mmb_mode",
+      "ok": true,
+      "detail": "got='orbit' want='orbit'"
+    },
+    {
+      "check": "preview.orbit_changed",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "preview.orbit_pivot_fixed",
+      "ok": true,
+      "detail": "got=[0.0, 0.0, 0.0] want=[0.0, 0.0, 0.0]"
+    },
+    {
+      "check": "preview.mmb_released",
+      "ok": true,
+      "detail": "got='none' want='none'"
+    },
+    {
+      "check": "preview.shift_mmb_mode",
+      "ok": true,
+      "detail": "got='pan' want='pan'"
+    },
+    {
+      "check": "preview.pan_moved_pivot",
+      "ok": true,
+      "detail": "[-6.927729379324953, 11.325289159640391, 22.022588201602684]"
+    },
+    {
+      "check": "preview.pan_kept_yaw",
+      "ok": true,
+      "detail": "got=-12.5 want=-12.5 +-1e-09"
+    },
+    {
+      "check": "preview.ctrl_mmb_mode",
+      "ok": true,
+      "detail": "got='zoom' want='zoom'"
+    },
+    {
+      "check": "preview.zoom_changed_distance",
+      "ok": true,
+      "detail": "(364.7334022717694, 182.3667011358847)"
+    },
+    {
+      "check": "preview.zoom_kept_pivot",
+      "ok": true,
+      "detail": "([-6.927729379324953, 11.325289159640391, 22.022588201602684], [-6.927729, 11.325289, 22.022588])"
+    },
+    {
+      "check": "preview.wheel_in",
+      "ok": true,
+      "detail": "got=337.7161132146013 want=337.7161132146013 +-1e-09"
+    },
+    {
+      "check": "preview.left_drag_no_orbit",
+      "ok": true,
+      "detail": "got=-12.5 want=-12.5 +-1e-12"
+    },
+    {
+      "check": "preview.drag_does_not_pick",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "preview.left_click_picks",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "preview.rmb_mode",
+      "ok": true,
+      "detail": "got='look' want='look'"
+    },
+    {
+      "check": "preview.fly_timer_running",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "preview.look_delta_from_press",
+      "ok": true,
+      "detail": "(-0.21816615649929139, -0.34906585039886595)"
+    },
+    {
+      "check": "preview.look_repeat_no_extra_rotation",
+      "ok": true,
+      "detail": "got=-0.34906585039886595 want=-0.34906585039886595 +-1e-12"
+    },
+    {
+      "check": "preview.look_delta_steps",
+      "ok": true,
+      "detail": "(-0.34906585039886595, -0.4581489286485114)"
+    },
+    {
+      "check": "preview.look_works_outside_widget",
+      "ok": true,
+      "detail": "(-0.4581489286485114, -1.330813554645676)"
+    },
+    {
+      "check": "preview.look_delta_clamped",
+      "ok": true,
+      "detail": "49.99999999999999"
+    },
+    {
+      "check": "preview.outside_repeat_no_rotation",
+      "ok": true,
+      "detail": "got=-1.330813554645676 want=-1.330813554645676 +-1e-12"
+    },
+    {
+      "check": "preview.look_last_tracks_pointer",
+      "ok": true,
+      "detail": "got=(900, 300) want=(900, 300)"
+    },
+    {
+      "check": "preview.fly_moves",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "preview.look_released",
+      "ok": true,
+      "detail": "got='none' want='none'"
+    },
+    {
+      "check": "preview.fly_timer_stopped",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "preview.look_state_cleared",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "preview.ortho_affine_w",
+      "ok": true,
+      "detail": "got=0.0 want=0.0 +-1e-12"
+    },
+    {
+      "check": "preview.ortho_unit_w",
+      "ok": true,
+      "detail": "got=1.0 want=1.0 +-1e-12"
+    },
+    {
+      "check": "preview.ortho_keeps_parallel",
+      "ok": true,
+      "detail": "got=np.float64(0.0) want=0.0 +-1e-09"
+    },
+    {
+      "check": "preview.no_projection_switch",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "preview.home_reframes",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "preview.f_key_safe",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "preview.esc_clears_selection",
+      "ok": true,
+      "detail": "[-1]"
+    },
+    {
+      "check": "preview.view_z_positive.back_z",
+      "ok": true,
+      "detail": "got=1.0 want=1.0 +-1e-06"
+    },
+    {
+      "check": "preview.view_y_positive.back_y",
+      "ok": true,
+      "detail": "got=1.0 want=1.0 +-1e-06"
+    },
+    {
+      "check": "cad.init",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "cad.center_x",
+      "ok": true,
+      "detail": "got=10.0 want=10.0 +-0.0001"
+    },
+    {
+      "check": "cad.center_y",
+      "ok": true,
+      "detail": "got=20.0 want=20.0 +-0.0001"
+    },
+    {
+      "check": "cad.center_z",
+      "ok": true,
+      "detail": "got=30.0 want=30.0 +-0.0001"
+    },
+    {
+      "check": "cad.scale_is_world_height",
+      "ok": true,
+      "detail": "got=91.99999999999999 want=91.99999999999999 +-0.09199999999999998"
+    },
+    {
+      "check": "cad.up_is_model_up",
+      "ok": true,
+      "detail": "got=1.0 want=1.0 +-1e-06"
+    },
+    {
+      "check": "cad.orbit_changes_direction",
+      "ok": true,
+      "detail": "(-1.0, -0.9546839086708835)"
+    },
+    {
+      "check": "cad.orbit_keeps_center",
+      "ok": true,
+      "detail": "got=10.0 want=10.0 +-0.0001"
+    },
+    {
+      "check": "cad.frame_fills_height",
+      "ok": true,
+      "detail": "got=0.8695652173913045 want=0.8695652173913044 +-0.02"
+    },
+    {
+      "check": "cad.frame_centred",
+      "ok": true,
+      "detail": "got=0.0 want=0.0 +-1e-06"
+    },
+    {
+      "check": "cad.pan_projects_by_expected_shift",
+      "ok": true,
+      "detail": "got=26.953124999999993 want=26.953124999999996 +-0.001"
+    },
+    {
+      "check": "cad.orbit_keeps_pivot_centred",
+      "ok": true,
+      "detail": "(7.105427357601001e-15, -6.217248937900877e-15)"
+    },
+    {
+      "check": "cad.wheel_scale",
+      "ok": true,
+      "detail": "got=1.08 want=1.08 +-1e-06"
+    },
+    {
+      "check": "cad.pole_up_length",
+      "ok": true,
+      "detail": "got=1.0 want=1.0 +-1e-06"
+    },
+    {
+      "check": "cad.pole_pitch",
+      "ok": true,
+      "detail": "got=90.0 want=90.0 +-1e-06"
+    },
+    {
+      "check": "cad.ortho_type",
+      "ok": true,
+      "detail": "got=<Projection_e.Projection_Orthographic: 0> want=<Projection_e.Projection_Orthographic: 0>"
+    },
+    {
+      "check": "cad.ortho_is_ortho",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "cad.ortho_scale",
+      "ok": true,
+      "detail": "got=106.48148148148147 want=106.48148148148147 +-0.10648148148148147"
+    },
+    {
+      "check": "cad.no_projection_switch",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "cad.reset_empty_scene",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "window.loaded",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "window.cad_view_created",
+      "ok": true,
+      "detail": "None"
+    },
+    {
+      "check": "window.mmb_orbits",
+      "ok": true,
+      "detail": "got='orbit' want='orbit'"
+    },
+    {
+      "check": "window.orbit_direction_changed",
+      "ok": true,
+      "detail": "((-0.44754938350534434, 0.760833951959086, -0.46992685268061185), (-0.14307989649473019, 0.7745893282094558, -0.6160677851041078))"
+    },
+    {
+      "check": "window.orbit_center_kept",
+      "ok": true,
+      "detail": "got=23.5 want=23.5 +-0.001"
+    },
+    {
+      "check": "window.nav_stops_on_release",
+      "ok": true,
+      "detail": "got='none' want='none'"
+    },
+    {
+      "check": "window.shift_mmb_pans",
+      "ok": true,
+      "detail": "got='pan' want='pan'"
+    },
+    {
+      "check": "window.pan_moved_center",
+      "ok": true,
+      "detail": "(6.345858637575443, (23.5, 20.0, 8.5))"
+    },
+    {
+      "check": "window.wheel_zoom",
+      "ok": true,
+      "detail": "got=1.0800000000000003 want=1.08 +-1e-06"
+    },
+    {
+      "check": "window.selection_synced",
+      "ok": true,
+      "detail": "got=[2] want=[2]"
+    },
+    {
+      "check": "window.f_frames_selection",
+      "ok": true,
+      "detail": "(0.0, [0.0, 0.0, 11.0])"
+    },
+    {
+      "check": "window.home_returns_to_all",
+      "ok": true,
+      "detail": "23.5"
+    },
+    {
+      "check": "window.no_projection_button",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "window.no_projection_state",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "window.mesh_for_restore",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "window.mesh_object_differs",
+      "ok": true,
+      "detail": "mesh display should not reuse the CAD object"
+    },
+    {
+      "check": "window.restored",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "window.restore_reuses_presentation",
+      "ok": true,
+      "detail": "(<OCP.OCP.XCAFPrs.XCAFPrs_AISObject object at 0x000001DC609AAD30>, <OCP.OCP.XCAFPrs.XCAFPrs_AISObject object at 0x000001DC609AAD30>)"
+    },
+    {
+      "check": "window.restore_displays_presentation",
+      "ok": true,
+      "detail": "<OCP.OCP.XCAFPrs.XCAFPrs_AISObject object at 0x000001DC609AAD30>"
+    },
+    {
+      "check": "window.restore_keeps_scene",
+      "ok": true,
+      "detail": "3"
+    },
+    {
+      "check": "window.restore_releases_retired",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "check": "window.restore_twice",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "window.no_view_error_after_restore",
+      "ok": true,
+      "detail": "got=None want=None"
+    },
+    {
+      "check": "window.rmb_looks",
+      "ok": true,
+      "detail": "got='look' want='look'"
+    },
+    {
+      "check": "window.look_changed_yaw",
+      "ok": true,
+      "detail": "(-1.0390722595360913, -1.169971953435666)"
+    },
+    {
+      "check": "window.no_shake_under_repeat",
+      "ok": true,
+      "detail": "got=-1.169971953435666 want=-1.169971953435666 +-1e-12"
+    },
+    {
+      "check": "window.fly_ran_while_looking",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "window.leave_keeps_look",
+      "ok": true,
+      "detail": "got='look' want='look'"
+    },
+    {
+      "check": "window.look_timer_stopped",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "window.look_state_cleared",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "data": {
+    "window_nav": {
+      "direction_before": [
+        -0.44754938350534434,
+        0.760833951959086,
+        -0.46992685268061185
+      ],
+      "direction_after": [
+        -0.14307989649473019,
+        0.7745893282094558,
+        -0.6160677851041078
+      ],
+      "scale_before": 83.08142022145297,
+      "frame_center": [
+        0.0,
+        0.0,
+        11.0
+      ]
+    }
+  },
+  "findings": [],
+  "passed": 138,
+  "failed": 0,
+  "seconds": 7.43
+}

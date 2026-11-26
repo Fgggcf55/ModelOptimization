@@ -1,0 +1,536 @@
+{
+  "suite": "t08",
+  "title": "几何质量不变量",
+  "checks": [
+    {
+      "check": "box.no_nonmanifold",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "box.no_degenerate",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "box.volume_plausible",
+      "ok": true,
+      "detail": "1.0000"
+    },
+    {
+      "check": "box.area_plausible",
+      "ok": true,
+      "detail": "1.0000"
+    },
+    {
+      "check": "box.watertight",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "box.euler_matches_genus",
+      "ok": true,
+      "detail": "got=2 want=2"
+    },
+    {
+      "check": "box.outward_winding",
+      "ok": true,
+      "detail": "0.00017999999463558193"
+    },
+    {
+      "check": "box.polygons_simple",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "box.polygons_planar",
+      "ok": true,
+      "detail": "0.0"
+    },
+    {
+      "check": "cylinder.no_nonmanifold",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "cylinder.no_degenerate",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "cylinder.volume_plausible",
+      "ok": true,
+      "detail": "0.8710"
+    },
+    {
+      "check": "cylinder.area_plausible",
+      "ok": true,
+      "detail": "0.9476"
+    },
+    {
+      "check": "cylinder.watertight",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "cylinder.euler_matches_genus",
+      "ok": true,
+      "detail": "got=2 want=2"
+    },
+    {
+      "check": "cylinder.outward_winding",
+      "ok": true,
+      "detail": "1.0945641017723834e-05"
+    },
+    {
+      "check": "cylinder.polygons_simple",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "cylinder.polygons_planar",
+      "ok": true,
+      "detail": "1.5893332671092038e-17"
+    },
+    {
+      "check": "sphere.no_nonmanifold",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "sphere.no_degenerate",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "sphere.volume_plausible",
+      "ok": true,
+      "detail": "0.9222"
+    },
+    {
+      "check": "sphere.area_plausible",
+      "ok": true,
+      "detail": "0.9612"
+    },
+    {
+      "check": "sphere.watertight",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "sphere.euler_matches_genus",
+      "ok": true,
+      "detail": "got=2 want=2"
+    },
+    {
+      "check": "sphere.outward_winding",
+      "ok": true,
+      "detail": "3.862803960992198e-06"
+    },
+    {
+      "check": "sphere.polygons_simple",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "sphere.polygons_planar",
+      "ok": true,
+      "detail": "4.3410959089690025e-09"
+    },
+    {
+      "check": "cone.no_nonmanifold",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "cone.no_degenerate",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "cone.volume_plausible",
+      "ok": true,
+      "detail": "0.9703"
+    },
+    {
+      "check": "cone.area_plausible",
+      "ok": true,
+      "detail": "0.9858"
+    },
+    {
+      "check": "cone.watertight",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "cone.euler_matches_genus",
+      "ok": true,
+      "detail": "got=2 want=2"
+    },
+    {
+      "check": "cone.outward_winding",
+      "ok": true,
+      "detail": "1.9509242050177918e-06"
+    },
+    {
+      "check": "cone.polygons_simple",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "cone.polygons_planar",
+      "ok": true,
+      "detail": "2.8110438422537253e-16"
+    },
+    {
+      "check": "torus.no_nonmanifold",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "torus.no_degenerate",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "torus.volume_plausible",
+      "ok": true,
+      "detail": "0.9245"
+    },
+    {
+      "check": "torus.area_plausible",
+      "ok": true,
+      "detail": "0.9665"
+    },
+    {
+      "check": "torus.watertight",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "torus.euler_matches_genus",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "torus.outward_winding",
+      "ok": true,
+      "detail": "3.5038587401836304e-05"
+    },
+    {
+      "check": "torus.polygons_simple",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "torus.polygons_planar",
+      "ok": true,
+      "detail": "3.9489510648137886e-08"
+    },
+    {
+      "check": "plate_holes.no_nonmanifold",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "plate_holes.no_degenerate",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "plate_holes.volume_plausible",
+      "ok": true,
+      "detail": "1.0114"
+    },
+    {
+      "check": "plate_holes.area_plausible",
+      "ok": true,
+      "detail": "1.0042"
+    },
+    {
+      "check": "plate_holes.watertight",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "plate_holes.euler_matches_genus",
+      "ok": true,
+      "detail": "got=-6 want=-6"
+    },
+    {
+      "check": "plate_holes.outward_winding",
+      "ok": true,
+      "detail": "2.8982368512570273e-05"
+    },
+    {
+      "check": "plate_holes.polygons_simple",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "plate_holes.polygons_planar",
+      "ok": true,
+      "detail": "3.159199350492246e-17"
+    },
+    {
+      "check": "shell_box.no_nonmanifold",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "shell_box.no_degenerate",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "shell_box.volume_plausible",
+      "ok": true,
+      "detail": "1.0000"
+    },
+    {
+      "check": "shell_box.area_plausible",
+      "ok": true,
+      "detail": "1.0000"
+    },
+    {
+      "check": "shell_box.watertight",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "shell_box.euler_matches_genus",
+      "ok": true,
+      "detail": "got=2 want=2"
+    },
+    {
+      "check": "shell_box.outward_winding",
+      "ok": true,
+      "detail": "1.0438498332027335e-05"
+    },
+    {
+      "check": "shell_box.polygons_simple",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "shell_box.polygons_planar",
+      "ok": true,
+      "detail": "0.0"
+    },
+    {
+      "check": "slot.no_nonmanifold",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "slot.no_degenerate",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "slot.volume_plausible",
+      "ok": true,
+      "detail": "0.9586"
+    },
+    {
+      "check": "slot.area_plausible",
+      "ok": true,
+      "detail": "0.9708"
+    },
+    {
+      "check": "slot.watertight",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "slot.euler_matches_genus",
+      "ok": true,
+      "detail": "got=2 want=2"
+    },
+    {
+      "check": "slot.outward_winding",
+      "ok": true,
+      "detail": "4.535307263473196e-06"
+    },
+    {
+      "check": "slot.polygons_simple",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "slot.polygons_planar",
+      "ok": true,
+      "detail": "0.0"
+    },
+    {
+      "check": "plate.holes_stay_open",
+      "ok": true,
+      "detail": "got=[] want=[]"
+    },
+    {
+      "check": "determinism.same_key",
+      "ok": true,
+      "detail": "got='d2773c4b5d54484a581f3ddea0f407c85ab8032e6dec2f6308cb4537a01bdea7' want='d2773c4b5d54484a581f3ddea0f407c85ab8032e6dec2f6308cb4537a01bdea7'"
+    },
+    {
+      "check": "determinism.same_triangles",
+      "ok": true,
+      "detail": "got=128 want=128"
+    },
+    {
+      "check": "determinism.identical_glb",
+      "ok": true,
+      "detail": "got='2cf0feefab46aa6899502acfa5841ebb6c53f46a2d47df25693d10c9d6c89cd8' want='2cf0feefab46aa6899502acfa5841ebb6c53f46a2d47df25693d10c9d6c89cd8'"
+    },
+    {
+      "check": "determinism.identical_fbx",
+      "ok": true,
+      "detail": "got='4d6e6f7b7c01d65d73f3451fb06fe70ed7ce5fc7db38222cf3d7a33c0663c209' want='4d6e6f7b7c01d65d73f3451fb06fe70ed7ce5fc7db38222cf3d7a33c0663c209'"
+    }
+  ],
+  "data": {
+    "box": {
+      "triangles": 12,
+      "base": 12,
+      "points": 8,
+      "euler": 2,
+      "boundary": 0,
+      "nonmanifold": 0,
+      "volume_ratio": 1.0,
+      "area_ratio": 1.0,
+      "cad_volume_mm3": 180000.0,
+      "mesh_volume_mm3": 180000.0,
+      "planarity": {
+        "worst_planarity": 0.0,
+        "repeated_corners": 0
+      },
+      "route": "mesh"
+    },
+    "cylinder": {
+      "triangles": 24,
+      "base": 236,
+      "points": 14,
+      "euler": 2,
+      "boundary": 0,
+      "nonmanifold": 0,
+      "volume_ratio": 0.871,
+      "area_ratio": 0.9476,
+      "cad_volume_mm3": 12566.4,
+      "mesh_volume_mm3": 10945.6,
+      "planarity": {
+        "worst_planarity": 1.5893332671092038e-17,
+        "repeated_corners": 0
+      },
+      "route": "cad"
+    },
+    "sphere": {
+      "triangles": 184,
+      "base": 1844,
+      "points": 94,
+      "euler": 2,
+      "boundary": 0,
+      "nonmanifold": 0,
+      "volume_ratio": 0.9222,
+      "area_ratio": 0.9612,
+      "cad_volume_mm3": 4188.8,
+      "mesh_volume_mm3": 3862.8,
+      "planarity": {
+        "worst_planarity": 4.3410959089690025e-09,
+        "repeated_corners": 0
+      },
+      "route": "mesh"
+    },
+    "cone": {
+      "triangles": 54,
+      "base": 538,
+      "points": 29,
+      "euler": 2,
+      "boundary": 0,
+      "nonmanifold": 0,
+      "volume_ratio": 0.9703,
+      "area_ratio": 0.9858,
+      "cad_volume_mm3": 2010.6,
+      "mesh_volume_mm3": 1950.9,
+      "planarity": {
+        "worst_planarity": 2.8110438422537253e-16,
+        "repeated_corners": 0
+      },
+      "route": "mesh"
+    },
+    "torus": {
+      "triangles": 338,
+      "base": 7440,
+      "points": 169,
+      "euler": 0,
+      "boundary": 0,
+      "nonmanifold": 0,
+      "volume_ratio": 0.9245,
+      "area_ratio": 0.9665,
+      "cad_volume_mm3": 37899.3,
+      "mesh_volume_mm3": 35038.6,
+      "planarity": {
+        "worst_planarity": 3.9489510648137886e-08,
+        "repeated_corners": 0
+      },
+      "route": "cad"
+    },
+    "plate_holes": {
+      "triangles": 128,
+      "base": 1228,
+      "points": 58,
+      "euler": -6,
+      "boundary": 0,
+      "nonmanifold": 0,
+      "volume_ratio": 1.0114,
+      "area_ratio": 1.0042,
+      "cad_volume_mm3": 28655.4,
+      "mesh_volume_mm3": 28982.4,
+      "planarity": {
+        "worst_planarity": 3.159199350492246e-17,
+        "repeated_corners": 0
+      },
+      "route": "cad"
+    },
+    "shell_box": {
+      "triangles": 28,
+      "base": 28,
+      "points": 16,
+      "euler": 2,
+      "boundary": 0,
+      "nonmanifold": 0,
+      "volume_ratio": 1.0,
+      "area_ratio": 1.0,
+      "cad_volume_mm3": 10438.5,
+      "mesh_volume_mm3": 10438.5,
+      "planarity": {
+        "worst_planarity": 0.0,
+        "repeated_corners": 0
+      },
+      "route": "mesh"
+    },
+    "slot": {
+      "triangles": 28,
+      "base": 244,
+      "points": 16,
+      "euler": 2,
+      "boundary": 0,
+      "nonmanifold": 0,
+      "volume_ratio": 0.9586,
+      "area_ratio": 0.9708,
+      "cad_volume_mm3": 4731.0,
+      "mesh_volume_mm3": 4535.3,
+      "planarity": {
+        "worst_planarity": 0.0,
+        "repeated_corners": 0
+      },
+      "route": "cad"
+    },
+    "plate.hole_check": {
+      "covered": []
+    }
+  },
+  "findings": [],
+  "passed": 77,
+  "failed": 0,
+  "seconds": 102.99
+}

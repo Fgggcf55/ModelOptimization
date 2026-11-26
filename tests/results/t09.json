@@ -1,0 +1,336 @@
+{
+  "suite": "t09",
+  "title": "GUI 桌面交互",
+  "checks": [
+    {
+      "check": "window.created",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "ui.view_stage_buttons_removed",
+      "ok": true,
+      "detail": "['打开模型', '部件处理', '全选', '清空', '按面数', '搜索', '转换所选部件', '恢复原样', 'GLB', 'FBX', '导出整套装配', '打开 STEP / STP…', '文件列表', '清空列表', 'GLB', 'FBX', '浏览…', '更多转换选项', '保存基础模型', '打开已有工作记录…', '取消任务', '选择相似', '孤立', '隐藏已转换', '聚焦', '复位', '选择文件…']"
+    },
+    {
+      "check": "ui.no_switch_attribute",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "ui.dark_palette",
+      "ok": true,
+      "detail": "#0e1418"
+    },
+    {
+      "check": "ui.dark_stylesheet",
+      "ok": true,
+      "detail": "\nQWidget { color:#dde7ec; font-family:\"Microsoft YaHei UI\",\"Noto Sans CJK SC\",\"S"
+    },
+    {
+      "check": "ui.product_title",
+      "ok": true,
+      "detail": "STP转换器 0.10.0 · 工业模型转换"
+    },
+    {
+      "check": "ui.product_brand",
+      "ok": true,
+      "detail": "got=['STP转换器'] want=['STP转换器']"
+    },
+    {
+      "check": "ui.window_icon",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "ui.no_record_row",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "ui.logo_asset_exists",
+      "ok": true,
+      "detail": "D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\app\\forgebridge\\assets\\logo.png"
+    },
+    {
+      "check": "load.finished",
+      "ok": true,
+      "detail": "seconds=1.7"
+    },
+    {
+      "check": "load.no_error",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "load.cad",
+      "ok": true,
+      "detail": "got=True want=True"
+    },
+    {
+      "check": "load.import_only",
+      "ok": true,
+      "detail": "got=True want=True"
+    },
+    {
+      "check": "load.nodes",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "load.cad_faces",
+      "ok": true,
+      "detail": "got=12 want=12"
+    },
+    {
+      "check": "tree.rows",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "load.view_or_error",
+      "ok": true,
+      "detail": "cad_view=True error=当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。"
+    },
+    {
+      "check": "load.status_busy_cleared",
+      "ok": true,
+      "detail": "got=False want=False"
+    },
+    {
+      "check": "layout.cards_found",
+      "ok": true,
+      "detail": "(2, 1)"
+    },
+    {
+      "check": "layout.metrics_flush_with_tree",
+      "ok": true,
+      "detail": "got=743 want=743"
+    },
+    {
+      "check": "selection.checked",
+      "ok": true,
+      "detail": "got=[0] want=[0]"
+    },
+    {
+      "check": "controls.ngons_present",
+      "ok": true,
+      "detail": "2"
+    },
+    {
+      "check": "controls.edits",
+      "ok": true,
+      "detail": "got='ngons' want='ngons'"
+    },
+    {
+      "check": "controls.ratio",
+      "ok": true,
+      "detail": "got=0.1 want=0.1 +-1e-09"
+    },
+    {
+      "check": "apply.finished",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "apply.no_error",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "apply.record_written",
+      "ok": true,
+      "detail": "D:\\三库\\开发库\\Moi控制\\_fbtest\\runs\\t09-gui\\out\\plate_holes.glb.forgebridge.json"
+    },
+    {
+      "check": "apply.revision",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "apply.triangles_positive",
+      "ok": true,
+      "detail": "got=True want=True"
+    },
+    {
+      "check": "apply.rules",
+      "ok": true,
+      "detail": "got='ngons' want='ngons'"
+    },
+    {
+      "check": "apply.metrics_filled",
+      "ok": true,
+      "detail": "128"
+    },
+    {
+      "check": "apply.log_mentions_parts",
+      "ok": true,
+      "detail": "口，请使用 Windows 桌面或 X11。\n模型已打开。中键拖动旋转 · Shift+中键平移 · 滚轮缩放 · 按住右键自由视角（W/S 推进）· 单击选择。\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n转换所选部件 · plate_holes.glb\n仅处理所选部件 1/1 · Open CASCADE STEP translator 7.8 6\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n选中 1 个 · 读取 CAD 定义 1 个 · 复用网格 0 个\n已应用所选部件设置。可以勾选下一组部件。"
+    },
+    {
+      "check": "apply.draft_untouched_flag",
+      "ok": true,
+      "detail": "got=False want=False"
+    },
+    {
+      "check": "apply.metric_names",
+      "ok": true,
+      "detail": "got=['已转换三角面', '已转换顶点', '已转换部件'] want=['已转换三角面', '已转换顶点', '已转换部件']"
+    },
+    {
+      "check": "apply.metric_triangles",
+      "ok": true,
+      "detail": "got='128' want='128'"
+    },
+    {
+      "check": "apply.metric_parts",
+      "ok": true,
+      "detail": "got='1 / 1' want='1 / 1'"
+    },
+    {
+      "check": "apply.priors_hidden",
+      "ok": true,
+      "detail": "['', '', '']"
+    },
+    {
+      "check": "apply.selection_note",
+      "ok": true,
+      "detail": "已选 1 个 · 三角面 1,228 → 128"
+    },
+    {
+      "check": "ui.no_surface_panel",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "ui.no_log_panel",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "export.finished",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "export.no_error",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "export.file_written",
+      "ok": true,
+      "detail": "['plate_holes.glb.cad', 'plate_holes.glb.forgebridge.json', 'plate_holes_优化.fbx', 'plate_holes_优化.fbx.report.json']"
+    },
+    {
+      "check": "export.fbx_valid",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "export.counts_match_screen",
+      "ok": true,
+      "detail": "got=128 want=128"
+    },
+    {
+      "check": "export.report_written",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "reopen.finished",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "reopen.import_only",
+      "ok": true,
+      "detail": "got=False want=False"
+    },
+    {
+      "check": "reopen.triangles",
+      "ok": true,
+      "detail": "got=128 want=128"
+    },
+    {
+      "check": "reopen.tree_rows",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "restore.finished",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "restore.triangles_zero",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "restore.rules_empty",
+      "ok": true,
+      "detail": "got={} want={}"
+    },
+    {
+      "check": "cancel.returns_to_idle",
+      "ok": true,
+      "detail": "worker did not stop"
+    },
+    {
+      "check": "cancel.no_result",
+      "ok": true,
+      "detail": "got=True want=True"
+    }
+  ],
+  "data": {
+    "view": {
+      "cad_view": true,
+      "view_error": "当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。"
+    },
+    "layout": {
+      "left_bottom": 743,
+      "metrics_bottom": 743
+    },
+    "panel": {
+      "numbers": [
+        "128",
+        "124",
+        "1 / 1"
+      ],
+      "names": [
+        "已转换三角面",
+        "已转换顶点",
+        "已转换部件"
+      ],
+      "selection_note": "已选 1 个 · 三角面 1,228 → 128"
+    },
+    "export": {
+      "file": "D:\\三库\\开发库\\Moi控制\\_fbtest\\runs\\t09-gui\\out\\plate_holes_优化.fbx",
+      "counts": {
+        "geometries": 1,
+        "models": 2,
+        "polygons": 37,
+        "quads": 29,
+        "triangles": 0,
+        "ngons": 8,
+        "side_histogram": {
+          "4": 29,
+          "10": 3,
+          "11": 1,
+          "12": 2,
+          "16": 1,
+          "5": 1
+        },
+        "engine_triangles": 128
+      },
+      "bytes": 6012,
+      "seconds": 0.6719999999622814
+    },
+    "log_tail": "打开模型 · 71898aca187d49daa2d89ca3faa183d9\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n模型已打开。中键拖动旋转 · Shift+中键平移 · 滚轮缩放 · 按住右键自由视角（W/S 推进）· 单击选择。\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n转换所选部件 · plate_holes.glb\n仅处理所选部件 1/1 · Open CASCADE STEP translator 7.8 6\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n选中 1 个 · 读取 CAD 定义 1 个 · 复用网格 0 个\n已应用所选部件设置。可以勾选下一组部件。\n导出装配 · plate_holes_优化.fbx\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n整套装配已导出：D:\\三库\\开发库\\Moi控制\\_fbtest\\runs\\t09-gui\\out\\plate_holes_优化.fbx"
+  },
+  "findings": [],
+  "passed": 56,
+  "failed": 0,
+  "seconds": 6.13
+}

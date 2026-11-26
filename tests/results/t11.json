@@ -1,0 +1,331 @@
+{
+  "suite": "t11",
+  "title": "整文件命令行",
+  "checks": [
+    {
+      "check": "default.ok",
+      "ok": true,
+      "detail": "None"
+    },
+    {
+      "check": "default.file",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "default.glb_valid",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "default.triangles_equal_base",
+      "ok": true,
+      "detail": "got=1228 want=1228"
+    },
+    {
+      "check": "reduced.ok",
+      "ok": true,
+      "detail": "None"
+    },
+    {
+      "check": "reduced.fbx_valid",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "reduced.fewer_than_base",
+      "ok": true,
+      "detail": "(128, 1228)"
+    },
+    {
+      "check": "reduced.has_ngons",
+      "ok": true,
+      "detail": "{4: 29, 10: 3, 11: 1, 12: 2, 16: 1, 5: 1}"
+    },
+    {
+      "check": "coarse.ok",
+      "ok": true,
+      "detail": "None"
+    },
+    {
+      "check": "coarse.less_than_default",
+      "ok": true,
+      "detail": "(508, 1228)"
+    },
+    {
+      "check": "overwrite.rejected",
+      "ok": true,
+      "detail": "输出文件已存在，请换一个名称。"
+    },
+    {
+      "check": "overwrite.kept_bytes",
+      "ok": true,
+      "detail": "got=b'do not touch' want=b'do not touch'"
+    },
+    {
+      "check": "overwrite.allowed",
+      "ok": true,
+      "detail": "None"
+    },
+    {
+      "check": "overwrite.new_file",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "ratio.rejected",
+      "ok": true,
+      "detail": "面数保留比例必须在 0.01 到 1.00 之间。"
+    },
+    {
+      "check": "missing_source.rejected",
+      "ok": true,
+      "detail": "请选择存在的 STEP 或 STP 文件。"
+    },
+    {
+      "check": "bad_suffix.rejected",
+      "ok": true,
+      "detail": "输出格式必须是 GLB 或 FBX。"
+    },
+    {
+      "check": "up.ok",
+      "ok": true,
+      "detail": "(None, None)"
+    },
+    {
+      "check": "up.same_extent",
+      "ok": true,
+      "detail": "got=[0.005, 0.06, 0.1] want=[0.005, 0.06, 0.1]"
+    },
+    {
+      "check": "up.axis_rotation_applied",
+      "ok": true,
+      "detail": "([0.0, 0.0, -0.05999999865889549], [0.0, 0.0, 0.0])"
+    },
+    {
+      "check": "legacy_quads.ok",
+      "ok": true,
+      "detail": "None"
+    },
+    {
+      "check": "legacy_quads.all_quads",
+      "ok": true,
+      "detail": "{4: 384}"
+    },
+    {
+      "check": "legacy_quads.engine_is_double_polygons",
+      "ok": true,
+      "detail": "got=768 want=768"
+    },
+    {
+      "check": "policy.ok",
+      "ok": true,
+      "detail": "None"
+    },
+    {
+      "check": "diagnostics.ok",
+      "ok": true,
+      "detail": "None"
+    },
+    {
+      "check": "diagnostics.dir",
+      "ok": true,
+      "detail": "D:\\三库\\开发库\\Moi控制\\_fbtest\\runs\\t11-convert\\diag.json is_dir=True"
+    },
+    {
+      "check": "diagnostics.mesh_audit",
+      "ok": true,
+      "detail": "['mesh-audit.json', 'source.xbf']"
+    },
+    {
+      "check": "diagnostics.source_xbf",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "diagnostics.json",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "report.file",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "report.has_geometry_fields",
+      "ok": true,
+      "detail": "['angle_degrees', 'bounds_m', 'cad_faces', 'elapsed_seconds', 'export_seconds', 'geometry_validation', 'linear_mm', 'mesh_audit', 'mesh_output', 'mesh_primitives', 'mesh_quality', 'mesh_seconds', 'missing_faces', 'nodes', 'output', 'output_bytes', 'preview', 'preview_geometry', 'read_seconds', 'reference_preview', 'simplification', 'size_mm', 'source', 'source_bytes', 'source_up', 'tree', 'triangles', 'vertices']"
+    }
+  ],
+  "data": {
+    "default": {
+      "triangles": 1228,
+      "seconds": 3.12,
+      "result_keys": [
+        "angle_degrees",
+        "bounds_m",
+        "cad_faces",
+        "elapsed_seconds",
+        "export_seconds",
+        "geometry_validation",
+        "linear_mm",
+        "mesh_audit",
+        "mesh_output",
+        "mesh_primitives",
+        "mesh_quality",
+        "mesh_seconds",
+        "missing_faces",
+        "nodes",
+        "output",
+        "output_bytes",
+        "preview",
+        "preview_geometry",
+        "read_seconds",
+        "reference_preview",
+        "simplification",
+        "size_mm",
+        "source",
+        "source_bytes",
+        "source_up",
+        "tree",
+        "triangles",
+        "vertices"
+      ]
+    },
+    "reduced": {
+      "counts": {
+        "geometries": 1,
+        "models": 2,
+        "polygons": 37,
+        "quads": 29,
+        "triangles": 0,
+        "ngons": 8,
+        "side_histogram": {
+          "4": 29,
+          "10": 3,
+          "11": 1,
+          "12": 2,
+          "16": 1,
+          "5": 1
+        },
+        "engine_triangles": 128
+      },
+      "base": 1228,
+      "mesh_output": {
+        "engine_triangles": 128,
+        "export_vertices": 58,
+        "side_histogram": {
+          "5": 1,
+          "10": 3,
+          "11": 1,
+          "12": 2,
+          "16": 1,
+          "4": 29
+        },
+        "max_polygon_sides": 16,
+        "vertex_scope": "FBX control points",
+        "requested_mode": "ngons",
+        "stored_mode": "ngons",
+        "triangles": 0,
+        "quads": 29,
+        "ngons": 8,
+        "polygons": 37,
+        "polygon_vertices": 202,
+        "source_triangles": 128,
+        "counts_scope": "unique_geometry",
+        "method": "cad_iso_cells_with_planar_trims",
+        "density_control": "cad_iso_cells_with_triangle_fallback",
+        "retain_ratio": 0.1,
+        "actual_triangle_retention": 0.10423452768729642,
+        "linear_mm": 0.1,
+        "angle_degrees": 12.0,
+        "preview_mode": "ngons",
+        "preview_is_fbx_readback": false,
+        "quad_note": null
+      }
+    },
+    "ratio.error": "面数保留比例必须在 0.01 到 1.00 之间。",
+    "bad_suffix.error": "输出格式必须是 GLB 或 FBX。",
+    "up": {
+      "z": [
+        [
+          0.0,
+          0.0,
+          -0.05999999865889549
+        ],
+        [
+          0.10000000149011612,
+          0.004999999888241291,
+          0.0
+        ]
+      ],
+      "y": [
+        [
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.10000000149011612,
+          0.05999999865889549,
+          0.004999999888241291
+        ]
+      ]
+    },
+    "legacy_quads": {
+      "geometries": 1,
+      "models": 2,
+      "polygons": 384,
+      "quads": 384,
+      "triangles": 0,
+      "ngons": 0,
+      "side_histogram": {
+        "4": 384
+      },
+      "engine_triangles": 768
+    },
+    "policy": null,
+    "diagnostics": {
+      "help_visible": false,
+      "entries": [
+        "mesh-audit.json",
+        "source.xbf"
+      ]
+    },
+    "report_keys": [
+      "angle_degrees",
+      "bounds_m",
+      "cad_faces",
+      "elapsed_seconds",
+      "export_seconds",
+      "geometry_validation",
+      "linear_mm",
+      "mesh_audit",
+      "mesh_output",
+      "mesh_primitives",
+      "mesh_quality",
+      "mesh_seconds",
+      "missing_faces",
+      "nodes",
+      "output",
+      "output_bytes",
+      "preview",
+      "preview_geometry",
+      "read_seconds",
+      "reference_preview",
+      "simplification",
+      "size_mm",
+      "source",
+      "source_bytes",
+      "source_up",
+      "tree",
+      "triangles",
+      "vertices"
+    ]
+  },
+  "findings": [],
+  "passed": 31,
+  "failed": 0,
+  "seconds": 36.4
+}

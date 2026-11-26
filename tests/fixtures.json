@@ -1,0 +1,17 @@
+{
+  "box": 15429,
+  "cylinder": 5664,
+  "sphere": 2123,
+  "cone": 4417,
+  "torus": 4142,
+  "plate_holes": 34245,
+  "slot": 16072,
+  "loft": 20969,
+  "fillet_box": 54206,
+  "shell_box": 30271,
+  "tiny_sphere": 2136,
+  "big_box": 15522,
+  "assembly": 25617,
+  "assembly_zh": 26307,
+  "assembly_many": 87567
+}

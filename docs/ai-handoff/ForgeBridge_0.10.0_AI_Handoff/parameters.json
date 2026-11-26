@@ -1,0 +1,608 @@
+{
+  "version": "0.10.0",
+  "source_archive_sha256": "72e68919ac1aa1df1b8db1b3930dd4f5b70f7989d2f2a9de3f7f7fc27e27f0e4",
+  "language": "zh-CN",
+  "scope": "交接所需的主要控制项、公式和工程默认。字段 key 同时包含项目现有字段名和可读的内部参数说明；不是可直接传给 CLI 的请求。",
+  "notation": {
+    "F": "该步骤的基础或输入三角数",
+    "r": "请求保留比例",
+    "R": "(1-r)^1.5",
+    "S": "(1-r)^1.25"
+  },
+  "parameters": [
+    {
+      "key": "ratio",
+      "stage": "部件规则",
+      "unit": "比例",
+      "values": {
+        "default": 1.0,
+        "min_inclusive": 0.01,
+        "max_inclusive": 1.0,
+        "ui_step": 0.01
+      },
+      "applies_when": "选择有几何的实例；小于 1 才运行减面。",
+      "decision": "以基础三角面为分母；1 允许单独处理布线。比例是目标，样件结果可以低于或高于目标。",
+      "basis": "产品默认与验证",
+      "source": {
+        "path": "app/forgebridge/simplification.py",
+        "line": 25,
+        "symbol": "validate_ratio"
+      },
+      "cli": "--retain-ratio",
+      "ui_source": {
+        "path": "app/forgebridge/gui.py",
+        "line": 126,
+        "symbol": "Window._build_controls"
+      }
+    },
+    {
+      "key": "mode",
+      "stage": "可编辑布线",
+      "unit": "枚举",
+      "values": {
+        "default": "triangles",
+        "choices": [
+          "triangles",
+          "quads_triangles",
+          "ngons"
+        ]
+      },
+      "applies_when": "桌面或 v2 部件规则。",
+      "decision": "同一已减面几何可切换布线；FBX 写真实可编辑面。模式独立校验。",
+      "basis": "产品默认与实现",
+      "source": {
+        "path": "app/forgebridge/staged.py",
+        "line": 133,
+        "symbol": "_rules"
+      },
+      "cli": "--polygon-mode"
+    },
+    {
+      "key": "up",
+      "stage": "导入与整机导出",
+      "unit": "轴",
+      "values": {
+        "default": "z",
+        "choices": [
+          "z",
+          "y"
+        ],
+        "output": "y"
+      },
+      "applies_when": "导入时设置；根节点统一变换。",
+      "decision": "按 CAD 作者的坐标约定选择，避免对每一级重复转轴。",
+      "basis": "格式约定与产品默认",
+      "source": {
+        "path": "app/forgebridge/cad_export.py",
+        "line": 104,
+        "symbol": "assemble"
+      },
+      "cli": "--up"
+    },
+    {
+      "key": "blender_compatible",
+      "stage": "FBX",
+      "unit": "布尔值",
+      "values": {
+        "default": false
+      },
+      "applies_when": "显式导出 FBX 并启用兼容选项。",
+      "decision": "必要时添加旋转辅助节点，须考虑消费者的父子路径。",
+      "basis": "消费者兼容策略",
+      "source": {
+        "path": "app/forgebridge/fbx.py",
+        "line": 347,
+        "symbol": "export"
+      },
+      "cli": "--fbx-blender-compatible"
+    },
+    {
+      "key": "CAD display deviation coefficient",
+      "stage": "原生 CAD 视口",
+      "unit": "相对系数",
+      "values": {
+        "fixed": 0.0015
+      },
+      "applies_when": "OCCT 视口的绘图属性。",
+      "decision": "控制显示细度，独立于局部基础离散与导出精度。",
+      "basis": "显示经验值",
+      "source": {
+        "path": "app/forgebridge/cad_view.py",
+        "line": 166,
+        "symbol": "CadView._init"
+      }
+    },
+    {
+      "key": "baseline linear",
+      "stage": "基础网格",
+      "unit": "mm",
+      "values": {
+        "v2_fixed": 0.1,
+        "direct_cli_default": 0.1
+      },
+      "applies_when": "所选部件第一次生成基础网格或显式整机导出。",
+      "decision": "细化基础网格会改变面数分母、耗时和缓存语义。缺少全模型最优值的标定证据。",
+      "basis": "工程默认",
+      "source": {
+        "path": "app/forgebridge/cad_source.py",
+        "line": 195,
+        "symbol": "baseline"
+      },
+      "cli": "--linear"
+    },
+    {
+      "key": "baseline angle",
+      "stage": "基础网格",
+      "unit": "°",
+      "values": {
+        "v2_fixed": 12.0,
+        "direct_cli_default": 12.0
+      },
+      "applies_when": "随基础线性偏差传给 OCCT，调用时转弧度。",
+      "decision": "作为基础网格角度基准；与随后自动角的中点同数值但用途独立。",
+      "basis": "工程默认",
+      "source": {
+        "path": "app/forgebridge/cad_source.py",
+        "line": 195,
+        "symbol": "baseline"
+      },
+      "cli": "--angle"
+    },
+    {
+      "key": "angle_deg",
+      "stage": "CAD 曲面重采样",
+      "unit": "°",
+      "values": {
+        "default": 0.0,
+        "special": {
+          "0": "自动"
+        },
+        "manual_min": 1.0,
+        "manual_max": 90.0
+      },
+      "applies_when": "ratio<1 且可用 CAD 候选。",
+      "decision": "手动角优先于比例预算搜索；大角度使规则曲面有机会更粗。",
+      "basis": "项目界面与几何决策",
+      "source": {
+        "path": "app/forgebridge/surface_settings.py",
+        "line": 26,
+        "symbol": "surface_settings"
+      },
+      "cli": "--surface-angle"
+    },
+    {
+      "key": "small_mm",
+      "stage": "CAD 曲面重采样",
+      "unit": "mm",
+      "values": {
+        "default": 0.0,
+        "min_inclusive": 0.0,
+        "max_inclusive": 100000000.0
+      },
+      "applies_when": "本方向局部段长严格小于非零门槛。",
+      "decision": "只放宽短段；等于门槛仍用基础角。",
+      "basis": "MoI 局部判断与本项目毫米实现",
+      "source": {
+        "path": "app/forgebridge/surface_settings.py",
+        "line": 15,
+        "symbol": "angular_limit"
+      },
+      "cli": "--small-feature-mm"
+    },
+    {
+      "key": "rough_deg",
+      "stage": "CAD 曲面重采样",
+      "unit": "°",
+      "values": {
+        "default": 35.0,
+        "min_inclusive": 1.0,
+        "max_inclusive": 90.0,
+        "effective": "max(angle, rough)"
+      },
+      "applies_when": "small_mm>0 且该段比门槛短。",
+      "decision": "允许粗化，绝不因粗角较小而把该段细化。",
+      "basis": "MoI 局部判断和默认粗角",
+      "source": {
+        "path": "app/forgebridge/surface_settings.py",
+        "line": 15,
+        "symbol": "angular_limit"
+      },
+      "cli": "--small-feature-angle"
+    },
+    {
+      "key": "slider_angle",
+      "stage": "CAD 自动起始角",
+      "unit": "°",
+      "values": {
+        "knots": [
+          [
+            0,
+            35
+          ],
+          [
+            0.5,
+            12
+          ],
+          [
+            1,
+            3
+          ]
+        ],
+        "interpolation": "piecewise_linear",
+        "round_decimals": 2
+      },
+      "applies_when": "angle_deg=0 且实际进行 CAD 重采样。",
+      "decision": "两段滑块来自历史 MoI 行为；将 r 当作滑块位置是 ForgeBridge 的选择。",
+      "basis": "局部参考与项目映射",
+      "source": {
+        "path": "app/forgebridge/surface_settings.py",
+        "line": 8,
+        "symbol": "slider_angle"
+      }
+    },
+    {
+      "key": "circle angle factor",
+      "stage": "CAD 曲线采样",
+      "unit": "倍数",
+      "values": {
+        "fixed": 0.95,
+        "test": "sweep/n < radians(0.95 * local_angle)"
+      },
+      "applies_when": "圆弧分段。",
+      "decision": "给切向转角留余量；严格比较与共享边同步均可能改变最终段数。",
+      "basis": "MoI 局部参考与 OCCT 实现",
+      "source": {
+        "path": "app/forgebridge/cad_cells.py",
+        "line": 254,
+        "symbol": "_curve_count"
+      }
+    },
+    {
+      "key": "CAD budget search",
+      "stage": "CAD 自动预算",
+      "unit": "三角形／°",
+      "values": {
+        "target": "ceil(F*r)+2",
+        "max_angle_deg": 90.0,
+        "stop_width_deg": 0.25
+      },
+      "applies_when": "仅自动角且预计三角数高于目标。",
+      "decision": "提高允许角度以满足预算；到上限仍可能超目标。手动角绕过搜索。",
+      "basis": "ForgeBridge 项目策略",
+      "source": {
+        "path": "app/forgebridge/cad_cells.py",
+        "line": 570,
+        "symbol": "tessellate"
+      }
+    },
+    {
+      "key": "iso check positions",
+      "stage": "曲面方向检查",
+      "unit": "参数域比例",
+      "values": {
+        "cross_fractions": [
+          0.0,
+          0.5,
+          1.0
+        ]
+      },
+      "applies_when": "对两个参数方向核对法线变化。",
+      "decision": "结合边缘和中部观察变化，再同步对边分段；属于离散检查。",
+      "basis": "工程采样选择",
+      "source": {
+        "path": "app/forgebridge/cad_cells.py",
+        "line": 304,
+        "symbol": "_axis_count"
+      }
+    },
+    {
+      "key": "CAD binding signature",
+      "stage": "候选绑定",
+      "unit": "米的量化网格",
+      "values": {
+        "quantize": "round(float32(position_m)*1e7)",
+        "spacing_m": 1e-07
+      },
+      "applies_when": "三角数匹配；单 primitive 的带索引三角网格。",
+      "decision": "局部点集签名加三角数避免按重名绑定，候选歧义时舍弃。",
+      "basis": "工程匹配策略",
+      "source": {
+        "path": "app/forgebridge/cad_cells.py",
+        "line": 168,
+        "symbol": "_signature"
+      }
+    },
+    {
+      "key": "component floor",
+      "stage": "普通网格主减面",
+      "unit": "三角形",
+      "values": {
+        "skip_below": 5,
+        "closed_floor": 4,
+        "open_floor": 1,
+        "target": "ceil(F*r)"
+      },
+      "applies_when": "每个物理连通分量。",
+      "decision": "小分量和非流形源保留；预算保证闭合与开放分量有不同的理论下限。",
+      "basis": "工程回退与拓扑约束",
+      "source": {
+        "path": "app/forgebridge/simplification.py",
+        "line": 143,
+        "symbol": "_component"
+      }
+    },
+    {
+      "key": "primary passes",
+      "stage": "普通网格主减面",
+      "unit": "原生相对误差／法线权重",
+      "values": {
+        "R": "(1-r)^1.5",
+        "detail": [
+          0.001,
+          0.5,
+          false
+        ],
+        "balanced": [
+          "0.002+0.011R",
+          0.28,
+          true
+        ],
+        "visual": [
+          "0.004+0.047R",
+          0.12,
+          true
+        ],
+        "tuple_order": [
+          "max_error",
+          "normal_weight",
+          "permissive"
+        ]
+      },
+      "applies_when": "可简化的分量，按顺序尝试，达标可提前停止。",
+      "decision": "困难目标逐档放宽，显式质量检查保留包围盒等约束；数值不是 CAD 距离。",
+      "basis": "项目经验阈值",
+      "source": {
+        "path": "app/forgebridge/simplification.py",
+        "line": 147,
+        "symbol": "_component"
+      }
+    },
+    {
+      "key": "primary budget retries",
+      "stage": "普通网格主减面",
+      "unit": "次",
+      "values": {
+        "max_secondary_tries": 8
+      },
+      "applies_when": "前面的候选曾被质量检查拒绝。",
+      "decision": "在目标与当前最佳面数之间寻找可接受候选。",
+      "basis": "项目经验阈值",
+      "source": {
+        "path": "app/forgebridge/simplification.py",
+        "line": 163,
+        "symbol": "_component"
+      }
+    },
+    {
+      "key": "Euler change",
+      "stage": "普通网格主减面",
+      "unit": "欧拉示性数",
+      "values": {
+        "default_max_absolute": 0,
+        "permissive_ratio_le": 0.25,
+        "permissive_max_absolute": 2
+      },
+      "applies_when": "仅宽松档且比例足够低时放宽。",
+      "decision": "允许有限局部拓扑变化，闭合性和材质接口另行验证。",
+      "basis": "项目保护阈值",
+      "source": {
+        "path": "app/forgebridge/simplification.py",
+        "line": 203,
+        "symbol": "_component"
+      }
+    },
+    {
+      "key": "primary shape guards",
+      "stage": "普通网格候选验收",
+      "unit": "相对变化／米",
+      "values": {
+        "R": "(1-r)^1.5",
+        "axis_bound_m": "max(axis_extent*(0.006+0.035R), diagonal*0.0015, 1e-8)",
+        "relative_area_max": "0.025+0.10R",
+        "relative_signed_volume_max": "0.03+0.13R"
+      },
+      "applies_when": "主候选与局部补片装回整个分量后；体积检验限有效闭合体。",
+      "decision": "给难压部件更大余量，同时抑制外壳收缩。",
+      "basis": "项目几何验收阈值",
+      "source": {
+        "path": "app/forgebridge/simplification.py",
+        "line": 197,
+        "symbol": "_component"
+      }
+    },
+    {
+      "key": "reference_span",
+      "stage": "小件尺度参考",
+      "unit": "m",
+      "values": {
+        "formula": "largest_scaled_shell_span / max_instance_scale_of_definition"
+      },
+      "applies_when": "v2 原 CAD 建树时测量；普通网格路径使用。",
+      "decision": "保留整机尺寸语境，避免局部操作为了尺寸参照重新读取整机。",
+      "basis": "项目尺度策略",
+      "source": {
+        "path": "app/forgebridge/cad_source.py",
+        "line": 176,
+        "symbol": "describe_assembly"
+      }
+    },
+    {
+      "key": "small component weight",
+      "stage": "独立小件二次减面",
+      "unit": "相对尺度",
+      "values": {
+        "S": "(1-r)^1.25",
+        "weight": "clip((0.12-d)/0.10,0,1)",
+        "d": "component_diagonal/reference_span",
+        "min_faces": 16
+      },
+      "applies_when": "在主减面后，尺寸权重非零且面数足够。",
+      "decision": "低于参考尺寸 12% 渐进启用，2% 达满权重；仍锁材质和边界。",
+      "basis": "项目经验阈值",
+      "source": {
+        "path": "app/forgebridge/local_detail.py",
+        "line": 328,
+        "symbol": "refine"
+      }
+    },
+    {
+      "key": "attached detail candidates",
+      "stage": "附着小结构",
+      "unit": "长度比",
+      "values": {
+        "S": "(1-r)^1.25",
+        "host": "min(diagonal,sqrt(area))",
+        "max_seed_edge": "(0.03+0.065S)*host",
+        "max_patch_diagonal": "(0.07+0.165S)*host",
+        "min_patch_triangles": 6
+      },
+      "applies_when": "主减面后还有至少 8 三角形，且细三角可分出局部区域。",
+      "decision": "把额外折叠集中在小范围密集结构。",
+      "basis": "项目经验阈值",
+      "source": {
+        "path": "app/forgebridge/local_detail.py",
+        "line": 345,
+        "symbol": "refine"
+      }
+    },
+    {
+      "key": "local budget",
+      "stage": "局部区域减面",
+      "unit": "原生相对误差／三角形",
+      "values": {
+        "target": "max(floor, ceil(F*(1-0.91*s)))",
+        "error": "0.018+0.14*s",
+        "normal_weight": "0.09-0.075*s",
+        "retry_fraction": [
+          0,
+          0.35,
+          0.65
+        ],
+        "s": "S for attached patches; S*small_weight for standalone parts"
+      },
+      "applies_when": "区域边界有效且有可折叠的内部点。",
+      "decision": "允许较强局部简化，但锁定接口，再验收定向边界、欧拉数与形状。",
+      "basis": "项目经验阈值",
+      "source": {
+        "path": "app/forgebridge/local_detail.py",
+        "line": 270,
+        "symbol": "_reduce_region"
+      }
+    },
+    {
+      "key": "quad pairing shape",
+      "stage": "普通四边面布线",
+      "unit": "边长比／°",
+      "values": {
+        "max_edge_ratio": 10.0,
+        "corner_range_deg": [
+          10.0,
+          170.0
+        ],
+        "exact_coplanar": true
+      },
+      "applies_when": "普通网格两三角配成一个凸四边形。",
+      "decision": "排除细长退化组合，同时比较两条对角线的法线插值。",
+      "basis": "布线质量阈值",
+      "source": {
+        "path": "app/forgebridge/topology.py",
+        "line": 207,
+        "symbol": "_acceptable_quad"
+      }
+    },
+    {
+      "key": "planar neighbour angle",
+      "stage": "普通 N 边布线",
+      "unit": "°",
+      "values": {
+        "max": 0.05
+      },
+      "applies_when": "初筛相邻合并候选；还须通过位置与着色容差以及整片检查。",
+      "decision": "避免绕浅曲面无界连并；调大此值不会绕过后续验证。",
+      "basis": "平面恢复经验阈值",
+      "source": {
+        "path": "app/forgebridge/polygon_merge.py",
+        "line": 143,
+        "symbol": "_plane_edges"
+      }
+    },
+    {
+      "key": "topology layout resources",
+      "stage": "布线调用",
+      "unit": "计数／字节",
+      "values": {
+        "max_output_faces": 3000000,
+        "max_source_vertices": 4000000,
+        "max_working_bytes": 536870912
+      },
+      "applies_when": "每次 build_topology，常规路径每材质 primitive。",
+      "decision": "大规模分配前估算；内存值是保护估算，不是 OS 常驻内存承诺。",
+      "basis": "工程资源保护",
+      "source": {
+        "path": "app/forgebridge/topology.py",
+        "line": 381,
+        "symbol": "build_topology"
+      }
+    },
+    {
+      "key": "FBX polygon budget",
+      "stage": "FBX 整机预估",
+      "unit": "多边形",
+      "values": {
+        "max": 6000000,
+        "skipped_layouts": [
+          "triangles",
+          "ngons"
+        ]
+      },
+      "applies_when": "累加参与扩展检查的唯一几何，混合模式按三角数，历史全四边按三倍。",
+      "decision": "避免高风险扩展一次占用过多资源；不应用为通用整机三角上限。",
+      "basis": "工程资源保护",
+      "source": {
+        "path": "app/forgebridge/fbx.py",
+        "line": 192,
+        "symbol": "_check_polygon_budget"
+      }
+    },
+    {
+      "key": "display selection and reduction",
+      "stage": "原生 CAD 视口",
+      "unit": "RGB 浮点",
+      "values": {
+        "selected": [
+          0.035,
+          0.88,
+          0.18
+        ],
+        "reduced": [
+          1.0,
+          0.26,
+          0.025
+        ],
+        "priority": [
+          "selected",
+          "reduced",
+          "source_material"
+        ]
+      },
+      "applies_when": "已减面以实际三角面低于基础面数判定。",
+      "decision": "选中时绿色优先，取消后显示已减面橙色，不写入导出材质。",
+      "basis": "产品交互决定",
+      "source": {
+        "path": "app/forgebridge/cad_view.py",
+        "line": 301,
+        "symbol": "CadView._style"
+      }
+    }
+  ]
+}

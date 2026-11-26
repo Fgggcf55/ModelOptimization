@@ -1,0 +1,86 @@
+{
+  "suite": "t09b",
+  "title": "真桌面视口",
+  "checks": [
+    {
+      "check": "window.visible",
+      "ok": true,
+      "detail": "True"
+    },
+    {
+      "check": "load.finished",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "load.no_error",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "tree.rows",
+      "ok": true,
+      "detail": "got=5 want=5"
+    },
+    {
+      "check": "view.cad_view_exists",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "capture.window_saved",
+      "ok": true,
+      "detail": "90940"
+    },
+    {
+      "check": "viewport.area_present",
+      "ok": true,
+      "detail": "[1060, 705]"
+    },
+    {
+      "check": "viewport.renders",
+      "ok": true,
+      "detail": "37"
+    },
+    {
+      "check": "selection.synced",
+      "ok": true,
+      "detail": "got=[2] want=[2]"
+    },
+    {
+      "check": "display_modes_cycled",
+      "ok": true,
+      "detail": "got=['实体', '网格', '网格＋实体'] want=['实体', '网格', '网格＋实体']"
+    },
+    {
+      "check": "display_modes_no_error",
+      "ok": true,
+      "detail": "None"
+    },
+    {
+      "check": "camera.keys_ok",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "data": {
+    "viewport": {
+      "rect": [
+        407,
+        114,
+        1060,
+        705
+      ],
+      "distinct_colours": 37,
+      "window_colours": 70
+    },
+    "shots": [
+      "D:\\三库\\开发库\\Moi控制\\_fbtest\\shots\\t09b-window.png"
+    ],
+    "log": "打开模型 · 2f57371ad7de4e2a98cfa774f1693ee7\n模型已打开。中键拖动旋转 · Shift+中键平移 · 滚轮缩放 · 按住右键自由视角（W/S 推进）· 单击选择。"
+  },
+  "findings": [],
+  "passed": 12,
+  "failed": 0,
+  "seconds": 7.74
+}

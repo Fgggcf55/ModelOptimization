@@ -1,0 +1,1070 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>STP转换器 0.10.0 · 技术交接手册</title><style>
+:root{color-scheme:light;--paper:#fff;--ink:#1c2a25;--dim:#51665d;--line:#dbe4de;--green:#145c41;--wash:#f0f6f2;--bg:#f5f7f5}
+*{box-sizing:border-box}html{scroll-behavior:auto;scroll-padding-top:20px}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.8 "Noto Sans CJK SC","PingFang SC","Microsoft YaHei","Source Han Sans SC",sans-serif;-webkit-text-size-adjust:100%}
+a{color:var(--green);text-underline-offset:3px}a:hover{color:#0b734f}a:focus-visible,summary:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid #29875d;outline-offset:3px}
+.frame{display:grid;grid-template-columns:minmax(205px,255px) minmax(0,940px);gap:clamp(30px,4.6vw,76px);max-width:1380px;margin:0 auto;padding:0 clamp(22px,4.8vw,78px)}
+aside{align-self:start;position:sticky;top:0;max-height:100vh;overflow-y:auto;padding:43px 17px 32px 0;border-right:1px solid var(--line)}
+aside header{padding:2px 12px 22px 5px}.brand{font-size:22px;font-weight:750;letter-spacing:-.03em}.version{margin-top:2px;color:var(--dim);font-size:14px}
+nav ol,.mobile ol{margin:0;padding:0;list-style:none}nav a,.mobile li a{display:block;text-decoration:none;color:#33483d;font-size:14px;padding:8px 10px;margin:2px 0;border-radius:5px;line-height:1.6}
+nav a[aria-current]{background:#e3efe7;color:#154a32;font-weight:650}nav a:hover,.mobile li a:hover{background:var(--wash)}
+main{min-width:0;padding:24px 0 96px}main>section{padding:30px 0 42px;border-bottom:1px solid var(--line);scroll-margin-top:10px}
+h1,h2,h3,h4{color:#192d22;line-height:1.38;overflow-wrap:anywhere}h1{font-size:clamp(32px,3.8vw,48px);letter-spacing:-.045em;margin:0 0 18px}
+main>section:not(:first-child)>h2:first-child{font-size:clamp(26px,3.0vw,36px);letter-spacing:-.032em;margin:0 0 18px}
+h2,h3{font-size:22px;margin:32px 0 13px}h4{font-size:18px;margin:25px 0 12px}p{margin:10px 0 14px}ol,ul{padding-left:1.7em}li{padding-left:.12em}li+li{margin-top:6px}
+.table-wrap{max-width:100%;overflow:auto;overscroll-behavior-x:contain;margin:15px 0 23px;border:1px solid var(--line);border-radius:6px}
+table{width:100%;border-collapse:separate;border-spacing:0;font-size:14.5px;line-height:1.68}
+th,td{text-align:left;vertical-align:top;padding:10px 13px;min-width:6.1em}th{color:#234331;font-weight:650;background:#edf3ee}td{border-top:1px solid #e3eae5}
+tr:nth-child(even) td{background:#fafcfb}th:first-child,td:first-child{max-width:30em}td p{margin:0}td code{font-size:.90em}
+code{font: .89em/1.62 "IBM Plex Mono","DejaVu Sans Mono",Consolas,"Microsoft YaHei",monospace;background:#eef3ef;color:#264738;padding:.07em .27em;border-radius:3px;overflow-wrap:anywhere}
+pre{margin:15px 0;padding:17px 20px;border:1px solid #d7e2da;background:#f3f7f4;color:#213b2d;border-radius:6px;overflow:auto;line-height:1.57}pre code{background:transparent;padding:0;overflow-wrap:normal;color:inherit}blockquote{background:var(--wash);border-left:3px solid #5f9573;margin:16px 0;padding:8px 18px}strong{font-weight:700}
+.flow{max-width:700px;margin:17px auto 22px;padding:12px 14px;text-align:center;background:#fafcf9;border:1px solid var(--line);border-radius:6px}.flow svg{width:auto;max-width:100%;height:auto;max-height:500px}
+.mobile{display:none}.print{margin:25px 0 0 5px;border:1px solid #bbcbbf;border-radius:5px;background:white;color:var(--green);font:inherit;font-size:13px;padding:6px 12px;cursor:pointer}
+@media(max-width:850px){.frame{display:block;padding:0 clamp(18px,4.5vw,38px)}aside{display:none}.mobile{display:block;border-bottom:1px solid var(--line);padding:8px 0}.mobile summary{cursor:pointer;padding:8px 0;font-weight:650;color:var(--green)}.mobile ol{padding:3px 0 10px}.mobile li+li{margin-top:0}main{padding-top:0}main>section{padding:27px 0 31px}}
+@media(max-width:520px){body{font-size:15.5px}.frame{padding:0 16px}th,td{padding:8px 9px;min-width:6.15em}table{font-size:13.5px}h2,h3{font-size:20px}pre{padding:12px}.flow{padding:3px}}
+@media print{@page{size:A4;margin:16mm}body{font-size:10.5pt;line-height:1.55}.frame{display:block;padding:0;max-width:none}aside,.mobile{display:none}main{padding:0}main>section{border:0;padding:0}main>section+section{break-before:page}h1{font-size:24pt}h2,h3,h4{break-after:avoid}.table-wrap,pre{overflow:visible}table{font-size:9pt}th,td{padding:5px 7px;min-width:0}tr{break-inside:avoid}thead{display:table-header-group}pre{white-space:pre-wrap;overflow-wrap:anywhere;break-inside:auto}a{color:inherit}.flow{break-inside:avoid}.print{display:none}}
+</style></head><body><div class="frame"><aside><header><div class="brand">ForgeBridge</div><div class="version">0.10.0 · 技术交接手册</div></header><nav aria-label="章节目录"><ol><li><a href="#chapter-0">阅读入口</a></li><li><a href="#chapter-1">架构、入口与视口</a></li><li><a href="#chapter-2">工作记录与局部处理</a></li><li><a href="#chapter-3">从 CAD 曲面到网格</a></li><li><a href="#chapter-4">网格减面与微小结构</a></li><li><a href="#chapter-5">多边面布线与导出</a></li><li><a href="#chapter-6">参数决策与实测对照</a></li><li><a href="#chapter-7">接手验证与排错</a></li></ol></nav><button type="button" class="print">打印手册</button></aside><div class="mobile"><details><summary>章节目录</summary><ol><li><a href="#chapter-0">阅读入口</a></li><li><a href="#chapter-1">架构、入口与视口</a></li><li><a href="#chapter-2">工作记录与局部处理</a></li><li><a href="#chapter-3">从 CAD 曲面到网格</a></li><li><a href="#chapter-4">网格减面与微小结构</a></li><li><a href="#chapter-5">多边面布线与导出</a></li><li><a href="#chapter-6">参数决策与实测对照</a></li><li><a href="#chapter-7">接手验证与排错</a></li></ol></details></div><main><section id="chapter-0"><h1 id="chapter-0-forgebridge-0100-技术交接">ForgeBridge 0.10.0 技术交接</h1>
+<p>这套文档供接手 ForgeBridge 的开发者和 AI 使用。对应 Windows x64 源码与运行包 <strong>0.10.0</strong>，核对日期为 <strong>2026-11-19</strong>。产品把 STEP/STP 工业装配转换成游戏引擎可用的 GLB 或 FBX。用户先查看 CAD 装配，再按实例分组选取、设置保留比例和布线，最后导出整机。</p>
+<h2 id="chapter-0-接手时先认清三种对象">接手时先认清三种对象</h2>
+<div class="table-wrap" tabindex="0" role="region" aria-label="可横向滚动的数据表"><table>
+<thead>
+<tr class="header">
+<th>对象</th>
+<th>项目中的含义</th>
+<th>用左把手举例</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>CAD 面</td>
+<td>有参数曲面与裁剪边界的 B-rep 面。数量取决于 CAD 模型的建模方式</td>
+<td>示例把手有 7 个 CAD 面</td>
+</tr>
+<tr class="even">
+<td>引擎三角面</td>
+<td>交给实时引擎绘制的三角形；保留比例以基础网格的三角面数为目标</td>
+<td>基础 4,076 个，保留比例 0.10 的自动档实际得到 308 个</td>
+</tr>
+<tr class="odd">
+<td>FBX 可编辑面</td>
+<td>建模软件可以单独选择的三角面、四边面或 N 边面</td>
+<td>同一批 308 个引擎三角形可写成 143 个四边面和 2 个十三边端盖，共 145 个可编辑面</td>
+</tr>
+</tbody>
+</table>
+</div><p>网格顶点与 FBX 控制点也有不同的计数口径。上述把手有 182 个处理后网格顶点和 156 个 FBX 控制点。检查硬边分裂的法线、实例数量和导出格式后，再比较两个工具的读数。</p>
+<h2 id="chapter-0-按任务阅读">按任务阅读</h2>
+<div class="table-wrap" tabindex="0" role="region" aria-label="可横向滚动的数据表"><table>
+<thead>
+<tr class="header">
+<th>要回答的问题</th>
+<th>从哪一篇开始</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>程序从哪里启动，界面和原生库怎样配合，点选怎样同步？</td>
+<td><a href="#chapter-1">01 架构、入口与视口</a></td>
+</tr>
+<tr class="even">
+<td>点一次「转换所选部件」会读哪些文件，怎样保存和恢复？</td>
+<td><a href="#chapter-2">02 工作记录与局部处理</a></td>
+</tr>
+<tr class="odd">
+<td>U 型管的直段、弯头和端盖怎样采样，哪些 CAD 可以走这条路？</td>
+<td><a href="#chapter-3">03 从 CAD 曲面到网格</a></td>
+</tr>
+<tr class="even">
+<td>普通网格怎么减面，小孔、螺钉和密集小区域怎样分配面数？</td>
+<td><a href="#chapter-4">04 网格减面与微小结构</a></td>
+</tr>
+<tr class="odd">
+<td>为什么平面可以是十三边形，孔和曲面为什么还需要分割？</td>
+<td><a href="#chapter-5">05 多边面布线与导出</a></td>
+</tr>
+<tr class="even">
+<td>0.10、0.1 mm、12°、35° 分别控制什么，哪些值来自 MoI 的局部行为？</td>
+<td><a href="#chapter-6">06 参数决策与实测对照</a></td>
+</tr>
+<tr class="odd">
+<td>怎样复跑局部工作流、诊断回退、验收修改？</td>
+<td><a href="#chapter-7">07 接手验证与排错</a></td>
+</tr>
+</tbody>
+</table>
+</div><p>程序化查询参数可读<a href="data:application/json;charset=utf-8;base64,ewogICJ2ZXJzaW9uIjogIjAuMTAuMCIsCiAgInNvdXJjZV9hcmNoaXZlX3NoYTI1NiI6ICI3MmU2ODkxOWFjMWFhMWRmMWI4ZGIxYjM5MzBkZDRmNWI3MGY3OTg5ZDJmMmE5ZGUzZjdmN2ZjMjdlMjdmMGU0IiwKICAibGFuZ3VhZ2UiOiAiemgtQ04iLAogICJzY29wZSI6ICLkuqTmjqXmiYDpnIDnmoTkuLvopoHmjqfliLbpobnjgIHlhazlvI/lkozlt6XnqIvpu5jorqTjgILlrZfmrrUga2V5IOWQjOaXtuWMheWQq+mhueebrueOsOacieWtl+auteWQjeWSjOWPr+ivu+eahOWGhemDqOWPguaVsOivtOaYju+8m+S4jeaYr+WPr+ebtOaOpeS8oOe7mSBDTEkg55qE6K+35rGC44CCIiwKICAibm90YXRpb24iOiB7CiAgICAiRiI6ICLor6XmraXpqqTnmoTln7rnoYDmiJbovpPlhaXkuInop5LmlbAiLAogICAgInIiOiAi6K+35rGC5L+d55WZ5q+U5L6LIiwKICAgICJSIjogIigxLXIpXjEuNSIsCiAgICAiUyI6ICIoMS1yKV4xLjI1IgogIH0sCiAgInBhcmFtZXRlcnMiOiBbCiAgICB7CiAgICAgICJrZXkiOiAicmF0aW8iLAogICAgICAic3RhZ2UiOiAi6YOo5Lu26KeE5YiZIiwKICAgICAgInVuaXQiOiAi5q+U5L6LIiwKICAgICAgInZhbHVlcyI6IHsKICAgICAgICAiZGVmYXVsdCI6IDEuMCwKICAgICAgICAibWluX2luY2x1c2l2ZSI6IDAuMDEsCiAgICAgICAgIm1heF9pbmNsdXNpdmUiOiAxLjAsCiAgICAgICAgInVpX3N0ZXAiOiAwLjAxCiAgICAgIH0sCiAgICAgICJhcHBsaWVzX3doZW4iOiAi6YCJ5oup5pyJ5Yeg5L2V55qE5a6e5L6L77yb5bCP5LqOIDEg5omN6L+Q6KGM5YeP6Z2i44CCIiwKICAgICAgImRlY2lzaW9uIjogIuS7peWfuuehgOS4ieinkumdouS4uuWIhuavje+8mzEg5YWB6K645Y2V54us5aSE55CG5biD57q/44CC5q+U5L6L5piv55uu5qCH77yM5qC35Lu257uT5p6c5Y+v5Lul5L2O5LqO5oiW6auY5LqO55uu5qCH44CCIiwKICAgICAgImJhc2lzIjogIuS6p+WTgem7mOiupOS4jumqjOivgSIsCiAgICAgICJzb3VyY2UiOiB7CiAgICAgICAgInBhdGgiOiAiYXBwL2ZvcmdlYnJpZGdlL3NpbXBsaWZpY2F0aW9uLnB5IiwKICAgICAgICAibGluZSI6IDI1LAogICAgICAgICJzeW1ib2wiOiAidmFsaWRhdGVfcmF0aW8iCiAgICAgIH0sCiAgICAgICJjbGkiOiAiLS1yZXRhaW4tcmF0aW8iLAogICAgICAidWlfc291cmNlIjogewogICAgICAgICJwYXRoIjogImFwcC9mb3JnZWJyaWRnZS9ndWkucHkiLAogICAgICAgICJsaW5lIjogMTI2LAogICAgICAgICJzeW1ib2wiOiAiV2luZG93Ll9idWlsZF9jb250cm9scyIKICAgICAgfQogICAgfSwKICAgIHsKICAgICAgImtleSI6ICJtb2RlIiwKICAgICAgInN0YWdlIjogIuWPr+e8lui+keW4g+e6vyIsCiAgICAgICJ1bml0IjogIuaemuS4viIsCiAgICAgICJ2YWx1ZXMiOiB7CiAgICAgICAgImRlZmF1bHQiOiAidHJpYW5nbGVzIiwKICAgICAgICAiY2hvaWNlcyI6IFsKICAgICAgICAgICJ0cmlhbmdsZXMiLAogICAgICAgICAgInF1YWRzX3RyaWFuZ2xlcyIsCiAgICAgICAgICAibmdvbnMiCiAgICAgICAgXQogICAgICB9LAogICAgICAiYXBwbGllc193aGVuIjogIuahjOmdouaIliB2MiDpg6jku7bop4TliJnjgIIiLAogICAgICAiZGVjaXNpb24iOiAi5ZCM5LiA5bey5YeP6Z2i5Yeg5L2V5Y+v5YiH5o2i5biD57q/77ybRkJYIOWGmeecn+WunuWPr+e8lui+kemdouOAguaooeW8j+eLrOeri+agoemqjOOAgiIsCiAgICAgICJiYXNpcyI6ICLkuqflk4Hpu5jorqTkuI7lrp7njrAiLAogICAgICAic291cmNlIjogewogICAgICAgICJwYXRoIjogImFwcC9mb3JnZWJyaWRnZS9zdGFnZWQucHkiLAogICAgICAgICJsaW5lIjogMTMzLAogICAgICAgICJzeW1ib2wiOiAiX3J1bGVzIgogICAgICB9LAogICAgICAiY2xpIjogIi0tcG9seWdvbi1tb2RlIgogICAgfSwKICAgIHsKICAgICAgImtleSI6ICJ1cCIsCiAgICAgICJzdGFnZSI6ICLlr7zlhaXkuI7mlbTmnLrlr7zlh7oiLAogICAgICAidW5pdCI6ICLovbQiLAogICAgICAidmFsdWVzIjogewogICAgICAgICJkZWZhdWx0IjogInoiLAogICAgICAgICJjaG9pY2VzIjogWwogICAgICAgICAgInoiLAogICAgICAgICAgInkiCiAgICAgICAgXSwKICAgICAgICAib3V0cHV0IjogInkiCiAgICAgIH0sCiAgICAgICJhcHBsaWVzX3doZW4iOiAi5a+85YWl5pe26K6+572u77yb5qC56IqC54K557uf5LiA5Y+Y5o2i44CCIiwKICAgICAgImRlY2lzaW9uIjogIuaMiSBDQUQg5L2c6ICF55qE5Z2Q5qCH57qm5a6a6YCJ5oup77yM6YG/5YWN5a+55q+P5LiA57qn6YeN5aSN6L2s6L2044CCIiwKICAgICAgImJhc2lzIjogIuagvOW8j+e6puWumuS4juS6p+WTgem7mOiupCIsCiAgICAgICJzb3VyY2UiOiB7CiAgICAgICAgInBhdGgiOiAiYXBwL2ZvcmdlYnJpZGdlL2NhZF9leHBvcnQucHkiLAogICAgICAgICJsaW5lIjogMTA0LAogICAgICAgICJzeW1ib2wiOiAiYXNzZW1ibGUiCiAgICAgIH0sCiAgICAgICJjbGkiOiAiLS11cCIKICAgIH0sCiAgICB7CiAgICAgICJrZXkiOiAiYmxlbmRlcl9jb21wYXRpYmxlIiwKICAgICAgInN0YWdlIjogIkZCWCIsCiAgICAgICJ1bml0IjogIuW4g+WwlOWAvCIsCiAgICAgICJ2YWx1ZXMiOiB7CiAgICAgICAgImRlZmF1bHQiOiBmYWxzZQogICAgICB9LAogICAgICAiYXBwbGllc193aGVuIjogIuaYvuW8j+WvvOWHuiBGQlgg5bm25ZCv55So5YW85a656YCJ6aG544CCIiwKICAgICAgImRlY2lzaW9uIjogIuW/heimgeaXtua3u+WKoOaXi+i9rOi+heWKqeiKgueCue+8jOmhu+iAg+iZkea2iOi0ueiAheeahOeItuWtkOi3r+W+hOOAgiIsCiAgICAgICJiYXNpcyI6ICLmtojotLnogIXlhbzlrrnnrZbnlaUiLAogICAgICAic291cmNlIjogewogICAgICAgICJwYXRoIjogImFwcC9mb3JnZWJyaWRnZS9mYngucHkiLAogICAgICAgICJsaW5lIjogMzQ3LAogICAgICAgICJzeW1ib2wiOiAiZXhwb3J0IgogICAgICB9LAogICAgICAiY2xpIjogIi0tZmJ4LWJsZW5kZXItY29tcGF0aWJsZSIKICAgIH0sCiAgICB7CiAgICAgICJrZXkiOiAiQ0FEIGRpc3BsYXkgZGV2aWF0aW9uIGNvZWZmaWNpZW50IiwKICAgICAgInN0YWdlIjogIuWOn+eUnyBDQUQg6KeG5Y+jIiwKICAgICAgInVuaXQiOiAi55u45a+557O75pWwIiwKICAgICAgInZhbHVlcyI6IHsKICAgICAgICAiZml4ZWQiOiAwLjAwMTUKICAgICAgfSwKICAgICAgImFwcGxpZXNfd2hlbiI6ICJPQ0NUIOinhuWPo+eahOe7mOWbvuWxnuaAp+OAgiIsCiAgICAgICJkZWNpc2lvbiI6ICLmjqfliLbmmL7npLrnu4bluqbvvIzni6znq4vkuo7lsYDpg6jln7rnoYDnprvmlaPkuI7lr7zlh7rnsr7luqbjgIIiLAogICAgICAiYmFzaXMiOiAi5pi+56S657uP6aqM5YC8IiwKICAgICAgInNvdXJjZSI6IHsKICAgICAgICAicGF0aCI6ICJhcHAvZm9yZ2VicmlkZ2UvY2FkX3ZpZXcucHkiLAogICAgICAgICJsaW5lIjogMTY2LAogICAgICAgICJzeW1ib2wiOiAiQ2FkVmlldy5faW5pdCIKICAgICAgfQogICAgfSwKICAgIHsKICAgICAgImtleSI6ICJiYXNlbGluZSBsaW5lYXIiLAogICAgICAic3RhZ2UiOiAi5Z+656GA572R5qC8IiwKICAgICAgInVuaXQiOiAibW0iLAogICAgICAidmFsdWVzIjogewogICAgICAgICJ2Ml9maXhlZCI6IDAuMSwKICAgICAgICAiZGlyZWN0X2NsaV9kZWZhdWx0IjogMC4xCiAgICAgIH0sCiAgICAgICJhcHBsaWVzX3doZW4iOiAi5omA6YCJ6YOo5Lu256ys5LiA5qyh55Sf5oiQ5Z+656GA572R5qC85oiW5pi+5byP5pW05py65a+85Ye644CCIiwKICAgICAgImRlY2lzaW9uIjogIue7huWMluWfuuehgOe9keagvOS8muaUueWPmOmdouaVsOWIhuavjeOAgeiAl+aXtuWSjOe8k+WtmOivreS5ieOAgue8uuWwkeWFqOaooeWei+acgOS8mOWAvOeahOagh+WumuivgeaNruOAgiIsCiAgICAgICJiYXNpcyI6ICLlt6XnqIvpu5jorqQiLAogICAgICAic291cmNlIjogewogICAgICAgICJwYXRoIjogImFwcC9mb3JnZWJyaWRnZS9jYWRfc291cmNlLnB5IiwKICAgICAgICAibGluZSI6IDE5NSwKICAgICAgICAic3ltYm9sIjogImJhc2VsaW5lIgogICAgICB9LAogICAgICAiY2xpIjogIi0tbGluZWFyIgogICAgfSwKICAgIHsKICAgICAgImtleSI6ICJiYXNlbGluZSBhbmdsZSIsCiAgICAgICJzdGFnZSI6ICLln7rnoYDnvZHmoLwiLAogICAgICAidW5pdCI6ICLCsCIsCiAgICAgICJ2YWx1ZXMiOiB7CiAgICAgICAgInYyX2ZpeGVkIjogMTIuMCwKICAgICAgICAiZGlyZWN0X2NsaV9kZWZhdWx0IjogMTIuMAogICAgICB9LAogICAgICAiYXBwbGllc193aGVuIjogIumaj+WfuuehgOe6v+aAp+WBj+W3ruS8oOe7mSBPQ0NU77yM6LCD55So5pe26L2s5byn5bqm44CCIiwKICAgICAgImRlY2lzaW9uIjogIuS9nOS4uuWfuuehgOe9keagvOinkuW6puWfuuWHhu+8m+S4jumaj+WQjuiHquWKqOinkueahOS4reeCueWQjOaVsOWAvOS9hueUqOmAlOeLrOeri+OAgiIsCiAgICAgICJiYXNpcyI6ICLlt6XnqIvpu5jorqQiLAogICAgICAic291cmNlIjogewogICAgICAgICJwYXRoIjogImFwcC9mb3JnZWJyaWRnZS9jYWRfc291cmNlLnB5IiwKICAgICAgICAibGluZSI6IDE5NSwKICAgICAgICAic3ltYm9sIjogImJhc2VsaW5lIgogICAgICB9LAogICAgICAiY2xpIjogIi0tYW5nbGUiCiAgICB9LAogICAgewogICAgICAia2V5IjogImFuZ2xlX2RlZyIsCiAgICAgICJzdGFnZSI6ICJDQUQg5puy6Z2i6YeN6YeH5qC3IiwKICAgICAgInVuaXQiOiAiwrAiLAogICAgICAidmFsdWVzIjogewogICAgICAgICJkZWZhdWx0IjogMC4wLAogICAgICAgICJzcGVjaWFsIjogewogICAgICAgICAgIjAiOiAi6Ieq5YqoIgogICAgICAgIH0sCiAgICAgICAgIm1hbnVhbF9taW4iOiAxLjAsCiAgICAgICAgIm1hbnVhbF9tYXgiOiA5MC4wCiAgICAgIH0sCiAgICAgICJhcHBsaWVzX3doZW4iOiAicmF0aW88MSDkuJTlj6/nlKggQ0FEIOWAmemAieOAgiIsCiAgICAgICJkZWNpc2lvbiI6ICLmiYvliqjop5LkvJjlhYjkuo7mr5TkvovpooTnrpfmkJzntKLvvJvlpKfop5Lluqbkvb/op4TliJnmm7LpnaLmnInmnLrkvJrmm7TnspfjgIIiLAogICAgICAiYmFzaXMiOiAi6aG555uu55WM6Z2i5LiO5Yeg5L2V5Yaz562WIiwKICAgICAgInNvdXJjZSI6IHsKICAgICAgICAicGF0aCI6ICJhcHAvZm9yZ2VicmlkZ2Uvc3VyZmFjZV9zZXR0aW5ncy5weSIsCiAgICAgICAgImxpbmUiOiAyNiwKICAgICAgICAic3ltYm9sIjogInN1cmZhY2Vfc2V0dGluZ3MiCiAgICAgIH0sCiAgICAgICJjbGkiOiAiLS1zdXJmYWNlLWFuZ2xlIgogICAgfSwKICAgIHsKICAgICAgImtleSI6ICJzbWFsbF9tbSIsCiAgICAgICJzdGFnZSI6ICJDQUQg5puy6Z2i6YeN6YeH5qC3IiwKICAgICAgInVuaXQiOiAibW0iLAogICAgICAidmFsdWVzIjogewogICAgICAgICJkZWZhdWx0IjogMC4wLAogICAgICAgICJtaW5faW5jbHVzaXZlIjogMC4wLAogICAgICAgICJtYXhfaW5jbHVzaXZlIjogMTAwMDAwMDAwLjAKICAgICAgfSwKICAgICAgImFwcGxpZXNfd2hlbiI6ICLmnKzmlrnlkJHlsYDpg6jmrrXplb/kuKXmoLzlsI/kuo7pnZ7pm7bpl6jmp5vjgIIiLAogICAgICAiZGVjaXNpb24iOiAi5Y+q5pS+5a6955+t5q6177yb562J5LqO6Zeo5qeb5LuN55So5Z+656GA6KeS44CCIiwKICAgICAgImJhc2lzIjogIk1vSSDlsYDpg6jliKTmlq3kuI7mnKzpobnnm67mr6vnsbPlrp7njrAiLAogICAgICAic291cmNlIjogewogICAgICAgICJwYXRoIjogImFwcC9mb3JnZWJyaWRnZS9zdXJmYWNlX3NldHRpbmdzLnB5IiwKICAgICAgICAibGluZSI6IDE1LAogICAgICAgICJzeW1ib2wiOiAiYW5ndWxhcl9saW1pdCIKICAgICAgfSwKICAgICAgImNsaSI6ICItLXNtYWxsLWZlYXR1cmUtbW0iCiAgICB9LAogICAgewogICAgICAia2V5IjogInJvdWdoX2RlZyIsCiAgICAgICJzdGFnZSI6ICJDQUQg5puy6Z2i6YeN6YeH5qC3IiwKICAgICAgInVuaXQiOiAiwrAiLAogICAgICAidmFsdWVzIjogewogICAgICAgICJkZWZhdWx0IjogMzUuMCwKICAgICAgICAibWluX2luY2x1c2l2ZSI6IDEuMCwKICAgICAgICAibWF4X2luY2x1c2l2ZSI6IDkwLjAsCiAgICAgICAgImVmZmVjdGl2ZSI6ICJtYXgoYW5nbGUsIHJvdWdoKSIKICAgICAgfSwKICAgICAgImFwcGxpZXNfd2hlbiI6ICJzbWFsbF9tbT4wIOS4lOivpeauteavlOmXqOanm+efreOAgiIsCiAgICAgICJkZWNpc2lvbiI6ICLlhYHorrjnspfljJbvvIznu53kuI3lm6Dnspfop5LovoPlsI/ogIzmioror6XmrrXnu4bljJbjgIIiLAogICAgICAiYmFzaXMiOiAiTW9JIOWxgOmDqOWIpOaWreWSjOm7mOiupOeyl+inkiIsCiAgICAgICJzb3VyY2UiOiB7CiAgICAgICAgInBhdGgiOiAiYXBwL2ZvcmdlYnJpZGdlL3N1cmZhY2Vfc2V0dGluZ3MucHkiLAogICAgICAgICJsaW5lIjogMTUsCiAgICAgICAgInN5bWJvbCI6ICJhbmd1bGFyX2xpbWl0IgogICAgICB9LAogICAgICAiY2xpIjogIi0tc21hbGwtZmVhdHVyZS1hbmdsZSIKICAgIH0sCiAgICB7CiAgICAgICJrZXkiOiAic2xpZGVyX2FuZ2xlIiwKICAgICAgInN0YWdlIjogIkNBRCDoh6rliqjotbflp4vop5IiLAogICAgICAidW5pdCI6ICLCsCIsCiAgICAgICJ2YWx1ZXMiOiB7CiAgICAgICAgImtub3RzIjogWwogICAgICAgICAgWwogICAgICAgICAgICAwLAogICAgICAgICAgICAzNQogICAgICAgICAgXSwKICAgICAgICAgIFsKICAgICAgICAgICAgMC41LAogICAgICAgICAgICAxMgogICAgICAgICAgXSwKICAgICAgICAgIFsKICAgICAgICAgICAgMSwKICAgICAgICAgICAgMwogICAgICAgICAgXQogICAgICAgIF0sCiAgICAgICAgImludGVycG9sYXRpb24iOiAicGllY2V3aXNlX2xpbmVhciIsCiAgICAgICAgInJvdW5kX2RlY2ltYWxzIjogMgogICAgICB9LAogICAgICAiYXBwbGllc193aGVuIjogImFuZ2xlX2RlZz0wIOS4lOWunumZhei/m+ihjCBDQUQg6YeN6YeH5qC344CCIiwKICAgICAgImRlY2lzaW9uIjogIuS4pOautea7keWdl+adpeiHquWOhuWPsiBNb0kg6KGM5Li677yb5bCGIHIg5b2T5L2c5ruR5Z2X5L2N572u5pivIEZvcmdlQnJpZGdlIOeahOmAieaLqeOAgiIsCiAgICAgICJiYXNpcyI6ICLlsYDpg6jlj4LogIPkuI7pobnnm67mmKDlsIQiLAogICAgICAic291cmNlIjogewogICAgICAgICJwYXRoIjogImFwcC9mb3JnZWJyaWRnZS9zdXJmYWNlX3NldHRpbmdzLnB5IiwKICAgICAgICAibGluZSI6IDgsCiAgICAgICAgInN5bWJvbCI6ICJzbGlkZXJfYW5nbGUiCiAgICAgIH0KICAgIH0sCiAgICB7CiAgICAgICJrZXkiOiAiY2lyY2xlIGFuZ2xlIGZhY3RvciIsCiAgICAgICJzdGFnZSI6ICJDQUQg5puy57q/6YeH5qC3IiwKICAgICAgInVuaXQiOiAi5YCN5pWwIiwKICAgICAgInZhbHVlcyI6IHsKICAgICAgICAiZml4ZWQiOiAwLjk1LAogICAgICAgICJ0ZXN0IjogInN3ZWVwL24gPCByYWRpYW5zKDAuOTUgKiBsb2NhbF9hbmdsZSkiCiAgICAgIH0sCiAgICAgICJhcHBsaWVzX3doZW4iOiAi5ZyG5byn5YiG5q6144CCIiwKICAgICAgImRlY2lzaW9uIjogIue7meWIh+WQkei9rOinkueVmeS9memHj++8m+S4peagvOavlOi+g+S4juWFseS6q+i+ueWQjOatpeWdh+WPr+iDveaUueWPmOacgOe7iOauteaVsOOAgiIsCiAgICAgICJiYXNpcyI6ICJNb0kg5bGA6YOo5Y+C6ICD5LiOIE9DQ1Qg5a6e546wIiwKICAgICAgInNvdXJjZSI6IHsKICAgICAgICAicGF0aCI6ICJhcHAvZm9yZ2VicmlkZ2UvY2FkX2NlbGxzLnB5IiwKICAgICAgICAibGluZSI6IDI1NCwKICAgICAgICAic3ltYm9sIjogIl9jdXJ2ZV9jb3VudCIKICAgICAgfQogICAgfSwKICAgIHsKICAgICAgImtleSI6ICJDQUQgYnVkZ2V0IHNlYXJjaCIsCiAgICAgICJzdGFnZSI6ICJDQUQg6Ieq5Yqo6aKE566XIiwKICAgICAgInVuaXQiOiAi5LiJ6KeS5b2i77yPwrAiLAogICAgICAidmFsdWVzIjogewogICAgICAgICJ0YXJnZXQiOiAiY2VpbChGKnIpKzIiLAogICAgICAgICJtYXhfYW5nbGVfZGVnIjogOTAuMCwKICAgICAgICAic3RvcF93aWR0aF9kZWciOiAwLjI1CiAgICAgIH0sCiAgICAgICJhcHBsaWVzX3doZW4iOiAi5LuF6Ieq5Yqo6KeS5LiU6aKE6K6h5LiJ6KeS5pWw6auY5LqO55uu5qCH44CCIiwKICAgICAgImRlY2lzaW9uIjogIuaPkOmrmOWFgeiuuOinkuW6puS7pea7oei2s+mihOeul++8m+WIsOS4iumZkOS7jeWPr+iDvei2heebruagh+OAguaJi+WKqOinkue7lei/h+aQnOe0ouOAgiIsCiAgICAgICJiYXNpcyI6ICJGb3JnZUJyaWRnZSDpobnnm67nrZbnlaUiLAogICAgICAic291cmNlIjogewogICAgICAgICJwYXRoIjogImFwcC9mb3JnZWJyaWRnZS9jYWRfY2VsbHMucHkiLAogICAgICAgICJsaW5lIjogNTcwLAogICAgICAgICJzeW1ib2wiOiAidGVzc2VsbGF0ZSIKICAgICAgfQogICAgfSwKICAgIHsKICAgICAgImtleSI6ICJpc28gY2hlY2sgcG9zaXRpb25zIiwKICAgICAgInN0YWdlIjogIuabsumdouaWueWQkeajgOafpSIsCiAgICAgICJ1bml0IjogIuWPguaVsOWfn+avlOS+iyIsCiAgICAgICJ2YWx1ZXMiOiB7CiAgICAgICAgImNyb3NzX2ZyYWN0aW9ucyI6IFsKICAgICAgICAgIDAuMCwKICAgICAgICAgIDAuNSwKICAgICAgICAgIDEuMAogICAgICAgIF0KICAgICAgfSwKICAgICAgImFwcGxpZXNfd2hlbiI6ICLlr7nkuKTkuKrlj4LmlbDmlrnlkJHmoLjlr7nms5Xnur/lj5jljJbjgIIiLAogICAgICAiZGVjaXNpb24iOiAi57uT5ZCI6L6557yY5ZKM5Lit6YOo6KeC5a+f5Y+Y5YyW77yM5YaN5ZCM5q2l5a+56L655YiG5q6177yb5bGe5LqO56a75pWj5qOA5p+l44CCIiwKICAgICAgImJhc2lzIjogIuW3peeoi+mHh+agt+mAieaLqSIsCiAgICAgICJzb3VyY2UiOiB7CiAgICAgICAgInBhdGgiOiAiYXBwL2ZvcmdlYnJpZGdlL2NhZF9jZWxscy5weSIsCiAgICAgICAgImxpbmUiOiAzMDQsCiAgICAgICAgInN5bWJvbCI6ICJfYXhpc19jb3VudCIKICAgICAgfQogICAgfSwKICAgIHsKICAgICAgImtleSI6ICJDQUQgYmluZGluZyBzaWduYXR1cmUiLAogICAgICAic3RhZ2UiOiAi5YCZ6YCJ57uR5a6aIiwKICAgICAgInVuaXQiOiAi57Gz55qE6YeP5YyW572R5qC8IiwKICAgICAgInZhbHVlcyI6IHsKICAgICAgICAicXVhbnRpemUiOiAicm91bmQoZmxvYXQzMihwb3NpdGlvbl9tKSoxZTcpIiwKICAgICAgICAic3BhY2luZ19tIjogMWUtMDcKICAgICAgfSwKICAgICAgImFwcGxpZXNfd2hlbiI6ICLkuInop5LmlbDljLnphY3vvJvljZUgcHJpbWl0aXZlIOeahOW4pue0ouW8leS4ieinkue9keagvOOAgiIsCiAgICAgICJkZWNpc2lvbiI6ICLlsYDpg6jngrnpm4bnrb7lkI3liqDkuInop5LmlbDpgb/lhY3mjInph43lkI3nu5HlrprvvIzlgJnpgInmrafkuYnml7boiI3lvIPjgIIiLAogICAgICAiYmFzaXMiOiAi5bel56iL5Yy56YWN562W55WlIiwKICAgICAgInNvdXJjZSI6IHsKICAgICAgICAicGF0aCI6ICJhcHAvZm9yZ2VicmlkZ2UvY2FkX2NlbGxzLnB5IiwKICAgICAgICAibGluZSI6IDE2OCwKICAgICAgICAic3ltYm9sIjogIl9zaWduYXR1cmUiCiAgICAgIH0KICAgIH0sCiAgICB7CiAgICAgICJrZXkiOiAiY29tcG9uZW50IGZsb29yIiwKICAgICAgInN0YWdlIjogIuaZrumAmue9keagvOS4u+WHj+mdoiIsCiAgICAgICJ1bml0IjogIuS4ieinkuW9oiIsCiAgICAgICJ2YWx1ZXMiOiB7CiAgICAgICAgInNraXBfYmVsb3ciOiA1LAogICAgICAgICJjbG9zZWRfZmxvb3IiOiA0LAogICAgICAgICJvcGVuX2Zsb29yIjogMSwKICAgICAgICAidGFyZ2V0IjogImNlaWwoRipyKSIKICAgICAgfSwKICAgICAgImFwcGxpZXNfd2hlbiI6ICLmr4/kuKrniannkIbov57pgJrliIbph4/jgIIiLAogICAgICAiZGVjaXNpb24iOiAi5bCP5YiG6YeP5ZKM6Z2e5rWB5b2i5rqQ5L+d55WZ77yb6aKE566X5L+d6K+B6Zet5ZCI5LiO5byA5pS+5YiG6YeP5pyJ5LiN5ZCM55qE55CG6K665LiL6ZmQ44CCIiwKICAgICAgImJhc2lzIjogIuW3peeoi+WbnumAgOS4juaLk+aJkee6puadnyIsCiAgICAgICJzb3VyY2UiOiB7CiAgICAgICAgInBhdGgiOiAiYXBwL2ZvcmdlYnJpZGdlL3NpbXBsaWZpY2F0aW9uLnB5IiwKICAgICAgICAibGluZSI6IDE0MywKICAgICAgICAic3ltYm9sIjogIl9jb21wb25lbnQiCiAgICAgIH0KICAgIH0sCiAgICB7CiAgICAgICJrZXkiOiAicHJpbWFyeSBwYXNzZXMiLAogICAgICAic3RhZ2UiOiAi5pmu6YCa572R5qC85Li75YeP6Z2iIiwKICAgICAgInVuaXQiOiAi5Y6f55Sf55u45a+56K+v5beu77yP5rOV57q/5p2D6YeNIiwKICAgICAgInZhbHVlcyI6IHsKICAgICAgICAiUiI6ICIoMS1yKV4xLjUiLAogICAgICAgICJkZXRhaWwiOiBbCiAgICAgICAgICAwLjAwMSwKICAgICAgICAgIDAuNSwKICAgICAgICAgIGZhbHNlCiAgICAgICAgXSwKICAgICAgICAiYmFsYW5jZWQiOiBbCiAgICAgICAgICAiMC4wMDIrMC4wMTFSIiwKICAgICAgICAgIDAuMjgsCiAgICAgICAgICB0cnVlCiAgICAgICAgXSwKICAgICAgICAidmlzdWFsIjogWwogICAgICAgICAgIjAuMDA0KzAuMDQ3UiIsCiAgICAgICAgICAwLjEyLAogICAgICAgICAgdHJ1ZQogICAgICAgIF0sCiAgICAgICAgInR1cGxlX29yZGVyIjogWwogICAgICAgICAgIm1heF9lcnJvciIsCiAgICAgICAgICAibm9ybWFsX3dlaWdodCIsCiAgICAgICAgICAicGVybWlzc2l2ZSIKICAgICAgICBdCiAgICAgIH0sCiAgICAgICJhcHBsaWVzX3doZW4iOiAi5Y+v566A5YyW55qE5YiG6YeP77yM5oyJ6aG65bqP5bCd6K+V77yM6L6+5qCH5Y+v5o+Q5YmN5YGc5q2i44CCIiwKICAgICAgImRlY2lzaW9uIjogIuWbsOmavuebruagh+mAkOaho+aUvuWuve+8jOaYvuW8j+i0qOmHj+ajgOafpeS/neeVmeWMheWbtOebkuetiee6puadn++8m+aVsOWAvOS4jeaYryBDQUQg6Led56a744CCIiwKICAgICAgImJhc2lzIjogIumhueebrue7j+mqjOmYiOWAvCIsCiAgICAgICJzb3VyY2UiOiB7CiAgICAgICAgInBhdGgiOiAiYXBwL2ZvcmdlYnJpZGdlL3NpbXBsaWZpY2F0aW9uLnB5IiwKICAgICAgICAibGluZSI6IDE0NywKICAgICAgICAic3ltYm9sIjogIl9jb21wb25lbnQiCiAgICAgIH0KICAgIH0sCiAgICB7CiAgICAgICJrZXkiOiAicHJpbWFyeSBidWRnZXQgcmV0cmllcyIsCiAgICAgICJzdGFnZSI6ICLmma7pgJrnvZHmoLzkuLvlh4/pnaIiLAogICAgICAidW5pdCI6ICLmrKEiLAogICAgICAidmFsdWVzIjogewogICAgICAgICJtYXhfc2Vjb25kYXJ5X3RyaWVzIjogOAogICAgICB9LAogICAgICAiYXBwbGllc193aGVuIjogIuWJjemdoueahOWAmemAieabvuiiq+i0qOmHj+ajgOafpeaLkue7neOAgiIsCiAgICAgICJkZWNpc2lvbiI6ICLlnKjnm67moIfkuI7lvZPliY3mnIDkvbPpnaLmlbDkuYvpl7Tlr7vmib7lj6/mjqXlj5flgJnpgInjgIIiLAogICAgICAiYmFzaXMiOiAi6aG555uu57uP6aqM6ZiI5YC8IiwKICAgICAgInNvdXJjZSI6IHsKICAgICAgICAicGF0aCI6ICJhcHAvZm9yZ2VicmlkZ2Uvc2ltcGxpZmljYXRpb24ucHkiLAogICAgICAgICJsaW5lIjogMTYzLAogICAgICAgICJzeW1ib2wiOiAiX2NvbXBvbmVudCIKICAgICAgfQogICAgfSwKICAgIHsKICAgICAgImtleSI6ICJFdWxlciBjaGFuZ2UiLAogICAgICAic3RhZ2UiOiAi5pmu6YCa572R5qC85Li75YeP6Z2iIiwKICAgICAgInVuaXQiOiAi5qyn5ouJ56S65oCn5pWwIiwKICAgICAgInZhbHVlcyI6IHsKICAgICAgICAiZGVmYXVsdF9tYXhfYWJzb2x1dGUiOiAwLAogICAgICAgICJwZXJtaXNzaXZlX3JhdGlvX2xlIjogMC4yNSwKICAgICAgICAicGVybWlzc2l2ZV9tYXhfYWJzb2x1dGUiOiAyCiAgICAgIH0sCiAgICAgICJhcHBsaWVzX3doZW4iOiAi5LuF5a695p2+5qGj5LiU5q+U5L6L6Laz5aSf5L2O5pe25pS+5a6944CCIiwKICAgICAgImRlY2lzaW9uIjogIuWFgeiuuOaciemZkOWxgOmDqOaLk+aJkeWPmOWMlu+8jOmXreWQiOaAp+WSjOadkOi0qOaOpeWPo+WPpuihjOmqjOivgeOAgiIsCiAgICAgICJiYXNpcyI6ICLpobnnm67kv53miqTpmIjlgLwiLAogICAgICAic291cmNlIjogewogICAgICAgICJwYXRoIjogImFwcC9mb3JnZWJyaWRnZS9zaW1wbGlmaWNhdGlvbi5weSIsCiAgICAgICAgImxpbmUiOiAyMDMsCiAgICAgICAgInN5bWJvbCI6ICJfY29tcG9uZW50IgogICAgICB9CiAgICB9LAogICAgewogICAgICAia2V5IjogInByaW1hcnkgc2hhcGUgZ3VhcmRzIiwKICAgICAgInN0YWdlIjogIuaZrumAmue9keagvOWAmemAiemqjOaUtiIsCiAgICAgICJ1bml0IjogIuebuOWvueWPmOWMlu+8j+exsyIsCiAgICAgICJ2YWx1ZXMiOiB7CiAgICAgICAgIlIiOiAiKDEtcileMS41IiwKICAgICAgICAiYXhpc19ib3VuZF9tIjogIm1heChheGlzX2V4dGVudCooMC4wMDYrMC4wMzVSKSwgZGlhZ29uYWwqMC4wMDE1LCAxZS04KSIsCiAgICAgICAgInJlbGF0aXZlX2FyZWFfbWF4IjogIjAuMDI1KzAuMTBSIiwKICAgICAgICAicmVsYXRpdmVfc2lnbmVkX3ZvbHVtZV9tYXgiOiAiMC4wMyswLjEzUiIKICAgICAgfSwKICAgICAgImFwcGxpZXNfd2hlbiI6ICLkuLvlgJnpgInkuI7lsYDpg6jooaXniYfoo4Xlm57mlbTkuKrliIbph4/lkI7vvJvkvZPnp6/mo4DpqozpmZDmnInmlYjpl63lkIjkvZPjgIIiLAogICAgICAiZGVjaXNpb24iOiAi57uZ6Zq+5Y6L6YOo5Lu25pu05aSn5L2Z6YeP77yM5ZCM5pe25oqR5Yi25aSW5aOz5pS257yp44CCIiwKICAgICAgImJhc2lzIjogIumhueebruWHoOS9lemqjOaUtumYiOWAvCIsCiAgICAgICJzb3VyY2UiOiB7CiAgICAgICAgInBhdGgiOiAiYXBwL2ZvcmdlYnJpZGdlL3NpbXBsaWZpY2F0aW9uLnB5IiwKICAgICAgICAibGluZSI6IDE5NywKICAgICAgICAic3ltYm9sIjogIl9jb21wb25lbnQiCiAgICAgIH0KICAgIH0sCiAgICB7CiAgICAgICJrZXkiOiAicmVmZXJlbmNlX3NwYW4iLAogICAgICAic3RhZ2UiOiAi5bCP5Lu25bC65bqm5Y+C6ICDIiwKICAgICAgInVuaXQiOiAibSIsCiAgICAgICJ2YWx1ZXMiOiB7CiAgICAgICAgImZvcm11bGEiOiAibGFyZ2VzdF9zY2FsZWRfc2hlbGxfc3BhbiAvIG1heF9pbnN0YW5jZV9zY2FsZV9vZl9kZWZpbml0aW9uIgogICAgICB9LAogICAgICAiYXBwbGllc193aGVuIjogInYyIOWOnyBDQUQg5bu65qCR5pe25rWL6YeP77yb5pmu6YCa572R5qC86Lev5b6E5L2/55So44CCIiwKICAgICAgImRlY2lzaW9uIjogIuS/neeVmeaVtOacuuWwuuWvuOivreWig++8jOmBv+WFjeWxgOmDqOaTjeS9nOS4uuS6huWwuuWvuOWPgueFp+mHjeaWsOivu+WPluaVtOacuuOAgiIsCiAgICAgICJiYXNpcyI6ICLpobnnm67lsLrluqbnrZbnlaUiLAogICAgICAic291cmNlIjogewogICAgICAgICJwYXRoIjogImFwcC9mb3JnZWJyaWRnZS9jYWRfc291cmNlLnB5IiwKICAgICAgICAibGluZSI6IDE3NiwKICAgICAgICAic3ltYm9sIjogImRlc2NyaWJlX2Fzc2VtYmx5IgogICAgICB9CiAgICB9LAogICAgewogICAgICAia2V5IjogInNtYWxsIGNvbXBvbmVudCB3ZWlnaHQiLAogICAgICAic3RhZ2UiOiAi54us56uL5bCP5Lu25LqM5qyh5YeP6Z2iIiwKICAgICAgInVuaXQiOiAi55u45a+55bC65bqmIiwKICAgICAgInZhbHVlcyI6IHsKICAgICAgICAiUyI6ICIoMS1yKV4xLjI1IiwKICAgICAgICAid2VpZ2h0IjogImNsaXAoKDAuMTItZCkvMC4xMCwwLDEpIiwKICAgICAgICAiZCI6ICJjb21wb25lbnRfZGlhZ29uYWwvcmVmZXJlbmNlX3NwYW4iLAogICAgICAgICJtaW5fZmFjZXMiOiAxNgogICAgICB9LAogICAgICAiYXBwbGllc193aGVuIjogIuWcqOS4u+WHj+mdouWQju+8jOWwuuWvuOadg+mHjemdnumbtuS4lOmdouaVsOi2s+Wkn+OAgiIsCiAgICAgICJkZWNpc2lvbiI6ICLkvY7kuo7lj4LogIPlsLrlr7ggMTIlIOa4kOi/m+WQr+eUqO+8jDIlIOi+vua7oeadg+mHje+8m+S7jemUgeadkOi0qOWSjOi+ueeVjOOAgiIsCiAgICAgICJiYXNpcyI6ICLpobnnm67nu4/pqozpmIjlgLwiLAogICAgICAic291cmNlIjogewogICAgICAgICJwYXRoIjogImFwcC9mb3JnZWJyaWRnZS9sb2NhbF9kZXRhaWwucHkiLAogICAgICAgICJsaW5lIjogMzI4LAogICAgICAgICJzeW1ib2wiOiAicmVmaW5lIgogICAgICB9CiAgICB9LAogICAgewogICAgICAia2V5IjogImF0dGFjaGVkIGRldGFpbCBjYW5kaWRhdGVzIiwKICAgICAgInN0YWdlIjogIumZhOedgOWwj+e7k+aehCIsCiAgICAgICJ1bml0IjogIumVv+W6puavlCIsCiAgICAgICJ2YWx1ZXMiOiB7CiAgICAgICAgIlMiOiAiKDEtcileMS4yNSIsCiAgICAgICAgImhvc3QiOiAibWluKGRpYWdvbmFsLHNxcnQoYXJlYSkpIiwKICAgICAgICAibWF4X3NlZWRfZWRnZSI6ICIoMC4wMyswLjA2NVMpKmhvc3QiLAogICAgICAgICJtYXhfcGF0Y2hfZGlhZ29uYWwiOiAiKDAuMDcrMC4xNjVTKSpob3N0IiwKICAgICAgICAibWluX3BhdGNoX3RyaWFuZ2xlcyI6IDYKICAgICAgfSwKICAgICAgImFwcGxpZXNfd2hlbiI6ICLkuLvlh4/pnaLlkI7ov5jmnInoh7PlsJEgOCDkuInop5LlvaLvvIzkuJTnu4bkuInop5Llj6/liIblh7rlsYDpg6jljLrln5/jgIIiLAogICAgICAiZGVjaXNpb24iOiAi5oqK6aKd5aSW5oqY5Y+g6ZuG5Lit5Zyo5bCP6IyD5Zu05a+G6ZuG57uT5p6E44CCIiwKICAgICAgImJhc2lzIjogIumhueebrue7j+mqjOmYiOWAvCIsCiAgICAgICJzb3VyY2UiOiB7CiAgICAgICAgInBhdGgiOiAiYXBwL2ZvcmdlYnJpZGdlL2xvY2FsX2RldGFpbC5weSIsCiAgICAgICAgImxpbmUiOiAzNDUsCiAgICAgICAgInN5bWJvbCI6ICJyZWZpbmUiCiAgICAgIH0KICAgIH0sCiAgICB7CiAgICAgICJrZXkiOiAibG9jYWwgYnVkZ2V0IiwKICAgICAgInN0YWdlIjogIuWxgOmDqOWMuuWfn+WHj+mdoiIsCiAgICAgICJ1bml0IjogIuWOn+eUn+ebuOWvueivr+W3ru+8j+S4ieinkuW9oiIsCiAgICAgICJ2YWx1ZXMiOiB7CiAgICAgICAgInRhcmdldCI6ICJtYXgoZmxvb3IsIGNlaWwoRiooMS0wLjkxKnMpKSkiLAogICAgICAgICJlcnJvciI6ICIwLjAxOCswLjE0KnMiLAogICAgICAgICJub3JtYWxfd2VpZ2h0IjogIjAuMDktMC4wNzUqcyIsCiAgICAgICAgInJldHJ5X2ZyYWN0aW9uIjogWwogICAgICAgICAgMCwKICAgICAgICAgIDAuMzUsCiAgICAgICAgICAwLjY1CiAgICAgICAgXSwKICAgICAgICAicyI6ICJTIGZvciBhdHRhY2hlZCBwYXRjaGVzOyBTKnNtYWxsX3dlaWdodCBmb3Igc3RhbmRhbG9uZSBwYXJ0cyIKICAgICAgfSwKICAgICAgImFwcGxpZXNfd2hlbiI6ICLljLrln5/ovrnnlYzmnInmlYjkuJTmnInlj6/mipjlj6DnmoTlhoXpg6jngrnjgIIiLAogICAgICAiZGVjaXNpb24iOiAi5YWB6K646L6D5by65bGA6YOo566A5YyW77yM5L2G6ZSB5a6a5o6l5Y+j77yM5YaN6aqM5pS25a6a5ZCR6L6555WM44CB5qyn5ouJ5pWw5LiO5b2i54q244CCIiwKICAgICAgImJhc2lzIjogIumhueebrue7j+mqjOmYiOWAvCIsCiAgICAgICJzb3VyY2UiOiB7CiAgICAgICAgInBhdGgiOiAiYXBwL2ZvcmdlYnJpZGdlL2xvY2FsX2RldGFpbC5weSIsCiAgICAgICAgImxpbmUiOiAyNzAsCiAgICAgICAgInN5bWJvbCI6ICJfcmVkdWNlX3JlZ2lvbiIKICAgICAgfQogICAgfSwKICAgIHsKICAgICAgImtleSI6ICJxdWFkIHBhaXJpbmcgc2hhcGUiLAogICAgICAic3RhZ2UiOiAi5pmu6YCa5Zub6L656Z2i5biD57q/IiwKICAgICAgInVuaXQiOiAi6L656ZW/5q+U77yPwrAiLAogICAgICAidmFsdWVzIjogewogICAgICAgICJtYXhfZWRnZV9yYXRpbyI6IDEwLjAsCiAgICAgICAgImNvcm5lcl9yYW5nZV9kZWciOiBbCiAgICAgICAgICAxMC4wLAogICAgICAgICAgMTcwLjAKICAgICAgICBdLAogICAgICAgICJleGFjdF9jb3BsYW5hciI6IHRydWUKICAgICAgfSwKICAgICAgImFwcGxpZXNfd2hlbiI6ICLmma7pgJrnvZHmoLzkuKTkuInop5LphY3miJDkuIDkuKrlh7jlm5vovrnlvaLjgIIiLAogICAgICAiZGVjaXNpb24iOiAi5o6S6Zmk57uG6ZW/6YCA5YyW57uE5ZCI77yM5ZCM5pe25q+U6L6D5Lik5p2h5a+56KeS57q/55qE5rOV57q/5o+S5YC844CCIiwKICAgICAgImJhc2lzIjogIuW4g+e6v+i0qOmHj+mYiOWAvCIsCiAgICAgICJzb3VyY2UiOiB7CiAgICAgICAgInBhdGgiOiAiYXBwL2ZvcmdlYnJpZGdlL3RvcG9sb2d5LnB5IiwKICAgICAgICAibGluZSI6IDIwNywKICAgICAgICAic3ltYm9sIjogIl9hY2NlcHRhYmxlX3F1YWQiCiAgICAgIH0KICAgIH0sCiAgICB7CiAgICAgICJrZXkiOiAicGxhbmFyIG5laWdoYm91ciBhbmdsZSIsCiAgICAgICJzdGFnZSI6ICLmma7pgJogTiDovrnluIPnur8iLAogICAgICAidW5pdCI6ICLCsCIsCiAgICAgICJ2YWx1ZXMiOiB7CiAgICAgICAgIm1heCI6IDAuMDUKICAgICAgfSwKICAgICAgImFwcGxpZXNfd2hlbiI6ICLliJ3nrZvnm7jpgrvlkIjlubblgJnpgInvvJvov5jpobvpgJrov4fkvY3nva7kuI7nnYDoibLlrrnlt67ku6Xlj4rmlbTniYfmo4Dmn6XjgIIiLAogICAgICAiZGVjaXNpb24iOiAi6YG/5YWN57uV5rWF5puy6Z2i5peg55WM6L+e5bm277yb6LCD5aSn5q2k5YC85LiN5Lya57uV6L+H5ZCO57ut6aqM6K+B44CCIiwKICAgICAgImJhc2lzIjogIuW5s+mdouaBouWkjee7j+mqjOmYiOWAvCIsCiAgICAgICJzb3VyY2UiOiB7CiAgICAgICAgInBhdGgiOiAiYXBwL2ZvcmdlYnJpZGdlL3BvbHlnb25fbWVyZ2UucHkiLAogICAgICAgICJsaW5lIjogMTQzLAogICAgICAgICJzeW1ib2wiOiAiX3BsYW5lX2VkZ2VzIgogICAgICB9CiAgICB9LAogICAgewogICAgICAia2V5IjogInRvcG9sb2d5IGxheW91dCByZXNvdXJjZXMiLAogICAgICAic3RhZ2UiOiAi5biD57q/6LCD55SoIiwKICAgICAgInVuaXQiOiAi6K6h5pWw77yP5a2X6IqCIiwKICAgICAgInZhbHVlcyI6IHsKICAgICAgICAibWF4X291dHB1dF9mYWNlcyI6IDMwMDAwMDAsCiAgICAgICAgIm1heF9zb3VyY2VfdmVydGljZXMiOiA0MDAwMDAwLAogICAgICAgICJtYXhfd29ya2luZ19ieXRlcyI6IDUzNjg3MDkxMgogICAgICB9LAogICAgICAiYXBwbGllc193aGVuIjogIuavj+asoSBidWlsZF90b3BvbG9nee+8jOW4uOinhOi3r+W+hOavj+adkOi0qCBwcmltaXRpdmXjgIIiLAogICAgICAiZGVjaXNpb24iOiAi5aSn6KeE5qih5YiG6YWN5YmN5Lyw566X77yb5YaF5a2Y5YC85piv5L+d5oqk5Lyw566X77yM5LiN5pivIE9TIOW4uOmpu+WGheWtmOaJv+ivuuOAgiIsCiAgICAgICJiYXNpcyI6ICLlt6XnqIvotYTmupDkv53miqQiLAogICAgICAic291cmNlIjogewogICAgICAgICJwYXRoIjogImFwcC9mb3JnZWJyaWRnZS90b3BvbG9neS5weSIsCiAgICAgICAgImxpbmUiOiAzODEsCiAgICAgICAgInN5bWJvbCI6ICJidWlsZF90b3BvbG9neSIKICAgICAgfQogICAgfSwKICAgIHsKICAgICAgImtleSI6ICJGQlggcG9seWdvbiBidWRnZXQiLAogICAgICAic3RhZ2UiOiAiRkJYIOaVtOacuumihOS8sCIsCiAgICAgICJ1bml0IjogIuWkmui+ueW9oiIsCiAgICAgICJ2YWx1ZXMiOiB7CiAgICAgICAgIm1heCI6IDYwMDAwMDAsCiAgICAgICAgInNraXBwZWRfbGF5b3V0cyI6IFsKICAgICAgICAgICJ0cmlhbmdsZXMiLAogICAgICAgICAgIm5nb25zIgogICAgICAgIF0KICAgICAgfSwKICAgICAgImFwcGxpZXNfd2hlbiI6ICLntK/liqDlj4LkuI7mianlsZXmo4Dmn6XnmoTllK/kuIDlh6DkvZXvvIzmt7flkIjmqKHlvI/mjInkuInop5LmlbDvvIzljoblj7Llhajlm5vovrnmjInkuInlgI3jgIIiLAogICAgICAiZGVjaXNpb24iOiAi6YG/5YWN6auY6aOO6Zmp5omp5bGV5LiA5qyh5Y2g55So6L+H5aSa6LWE5rqQ77yb5LiN5bqU55So5Li66YCa55So5pW05py65LiJ6KeS5LiK6ZmQ44CCIiwKICAgICAgImJhc2lzIjogIuW3peeoi+i1hOa6kOS/neaKpCIsCiAgICAgICJzb3VyY2UiOiB7CiAgICAgICAgInBhdGgiOiAiYXBwL2ZvcmdlYnJpZGdlL2ZieC5weSIsCiAgICAgICAgImxpbmUiOiAxOTIsCiAgICAgICAgInN5bWJvbCI6ICJfY2hlY2tfcG9seWdvbl9idWRnZXQiCiAgICAgIH0KICAgIH0sCiAgICB7CiAgICAgICJrZXkiOiAiZGlzcGxheSBzZWxlY3Rpb24gYW5kIHJlZHVjdGlvbiIsCiAgICAgICJzdGFnZSI6ICLljp/nlJ8gQ0FEIOinhuWPoyIsCiAgICAgICJ1bml0IjogIlJHQiDmta7ngrkiLAogICAgICAidmFsdWVzIjogewogICAgICAgICJzZWxlY3RlZCI6IFsKICAgICAgICAgIDAuMDM1LAogICAgICAgICAgMC44OCwKICAgICAgICAgIDAuMTgKICAgICAgICBdLAogICAgICAgICJyZWR1Y2VkIjogWwogICAgICAgICAgMS4wLAogICAgICAgICAgMC4yNiwKICAgICAgICAgIDAuMDI1CiAgICAgICAgXSwKICAgICAgICAicHJpb3JpdHkiOiBbCiAgICAgICAgICAic2VsZWN0ZWQiLAogICAgICAgICAgInJlZHVjZWQiLAogICAgICAgICAgInNvdXJjZV9tYXRlcmlhbCIKICAgICAgICBdCiAgICAgIH0sCiAgICAgICJhcHBsaWVzX3doZW4iOiAi5bey5YeP6Z2i5Lul5a6e6ZmF5LiJ6KeS6Z2i5L2O5LqO5Z+656GA6Z2i5pWw5Yik5a6a44CCIiwKICAgICAgImRlY2lzaW9uIjogIumAieS4reaXtue7v+iJsuS8mOWFiO+8jOWPlua2iOWQjuaYvuekuuW3suWHj+mdouapmeiJsu+8jOS4jeWGmeWFpeWvvOWHuuadkOi0qOOAgiIsCiAgICAgICJiYXNpcyI6ICLkuqflk4HkuqTkupLlhrPlrpoiLAogICAgICAic291cmNlIjogewogICAgICAgICJwYXRoIjogImFwcC9mb3JnZWJyaWRnZS9jYWRfdmlldy5weSIsCiAgICAgICAgImxpbmUiOiAzMDEsCiAgICAgICAgInN5bWJvbCI6ICJDYWRWaWV3Ll9zdHlsZSIKICAgICAgfQogICAgfQogIF0KfQo=" download="parameters.json">机器可读参数表</a>，其中包含字段名、单位、范围或公式、适用路径、取值依据和源码位置。各篇用 <code>文件.py:行号 · 符号</code> 标注位置，未加目录的 Python 文件均位于交付包的 <code>app/forgebridge/</code>。这些行号绑定 0.10.0，升级后可按符号重新定位。</p>
+<h2 id="chapter-0-可以交给下一位-ai-的任务说明">可以交给下一位 AI 的任务说明</h2>
+<blockquote>
+<p>阅读入口和与当前任务对应的章节，打开同版源码中的定位点。先说明将修改 CAD 采样、三角网格减面、可编辑布线还是导出表示。用相同的输入和节点 ID 比较修改前后，分别报告引擎三角面、可编辑面、顶点或控制点，以及本次读取的 CAD 定义数。涉及视觉质量时，保留同机位的实体和叠线对比，再检查孔、折边和材质缝。若结论来自单一样件，请注明样件与参数。</p>
+</blockquote>
+<h2 id="chapter-0-版本与证据">版本与证据</h2>
+<div class="table-wrap" tabindex="0" role="region" aria-label="可横向滚动的数据表"><table>
+<thead>
+<tr class="header">
+<th>项目</th>
+<th>核对结果</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>源码包</td>
+<td><code>ForgeBridge_0.10.0_Windows_x64_Runtime_Source.zip</code>，109,592,325 字节</td>
+</tr>
+<tr class="even">
+<td>源码包 SHA-256</td>
+<td><code>72e68919ac1aa1df1b8db1b3930dd4f5b70f7989d2f2a9de3f7f7fc27e27f0e4</code></td>
+</tr>
+<tr class="odd">
+<td>当前工作记录</td>
+<td><code>forgebridge.cad.v2</code>；0.9 系列使用的 <code>forgebridge.parts.v1</code> 有独立读取路径</td>
+</tr>
+<tr class="even">
+<td>证据口径</td>
+<td>源码给出条件和数值；本次重跑给出把手等样件的结果；历史交付验证给出大装配与引擎回读结果；MoI 行为来自既有研究记录和公开手册</td>
+</tr>
+<tr class="odd">
+<td>测试环境</td>
+<td>本次从交付包提取 Python 与 C++ 源码，在 Linux 编译同版 meshoptimizer 运行几何验证。0.10.0 发布时已做 Linux 桌面交互、Godot 4.3 导入和 Windows x64 包静态校验，Windows 真机运行仍待验证</td>
+</tr>
+</tbody>
+</table>
+</div><p><a href="https://chatgpt.com/library?file_id=libfile_37b4812ddf548191be5dc4b2ab770cc3&amp;account_id=personal">对应版本的源码和 Windows 程序</a></p>
+</section><section id="chapter-1"><h2 id="chapter-1-01-架构入口与视口">01　架构、入口与视口</h2>
+<h3 id="chapter-1-运行时分工">运行时分工</h3>
+<p>ForgeBridge 是 Windows 离线桌面应用。程序从本机读取 STEP 和工作记录。Godot、Blender 用于验证导出文件；用户运行转换器所需的解释器、Qt、OCCT 和减面库已随运行包提供。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="可横向滚动的数据表"><table>
+<thead>
+<tr class="header">
+<th>层</th>
+<th>实现与职责</th>
+<th>定位</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>启动与桌面</td>
+<td><code>STP转换器.exe</code> 引导随包的 <code>runtime/pythonw.exe</code>。<code>app/launcher.py</code> 进入 <code>gui.main</code>；<code>Start.cmd</code> 也直接启动同一模块。Python 3.12.10、PySide6 Essentials 6.8.3 负责界面、任务与进度</td>
+<td><code>gui.py:853 · main</code>、<code>gui.py:753 · Window._start_job</code></td>
+</tr>
+<tr class="even">
+<td>CAD 表示与显示</td>
+<td>cadquery-ocp-novtk 7.8.1.1.post1 提供 Open CASCADE 的 Python 绑定。原生 C++ 负责 STEP/XCAF 读写、几何求值、CAD 曲面离散和 AIS 三维显示</td>
+<td><code>cad_source.py:22 · read_step</code>、<code>cad_view.py:202 · CadView.set_scene</code></td>
+</tr>
+<tr class="odd">
+<td>几何策略与导出</td>
+<td>Python 与 NumPy 2.3.5 实现部件规则、CAD 采样策略、校验、网格数组、布线恢复、GLB 装配与二进制 FBX 写入</td>
+<td><code>cad_workspace.py:125 · part_variant</code>、<code>cad_cells.py:563 · tessellate</code>、<code>cad_export.py:88 · assemble</code>、<code>fbx.py:331 · export</code></td>
+</tr>
+<tr class="even">
+<td>原生减面</td>
+<td>meshoptimizer v1.3 的 C++ 源码在 <code>third_party/meshoptimizer/src/</code>。Python 通过 <code>ctypes</code> 调用随包的 <code>app/forgebridge/native/meshoptimizer.dll</code></td>
+<td><code>meshopt_backend.py:31 · simplify_indices</code>，<code>third_party/meshoptimizer/build.py</code></td>
+</tr>
+<tr class="odd">
+<td>传统命令行</td>
+<td><code>Convert.cmd</code> 运行 <code>forgebridge.convert</code>，一次转换完整文件；<code>forgebridge.staged</code> 提供可分步调用的工作记录接口</td>
+<td><code>convert.py:214 · main</code>、<code>staged.py:421 · main</code></td>
+</tr>
+</tbody>
+</table>
+</div><p><code>.cmd</code> 用于 Windows 启动和传参；JSON 用于工作记录、进程事件和报告。源包包含应用与 meshoptimizer 源码；第三方解释器和 CAD/Qt 运行库的版本及授权见 <code>requirements.txt</code>、<code>licenses/THIRD_PARTY.txt</code>。</p>
+<h3 id="chapter-1-源码目录速查">源码目录速查</h3>
+<div class="table-wrap" tabindex="0" role="region" aria-label="可横向滚动的数据表"><table>
+<thead>
+<tr class="header">
+<th>如果要动这块</th>
+<th>先读</th>
+<th>再读</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>界面、场景树、工作进程消息</td>
+<td><code>gui.py</code>、<code>part_tree.py</code></td>
+<td><code>workspace_ui.py</code> 管控件与样式，<code>staged.py</code> 分派命令</td>
+</tr>
+<tr class="even">
+<td>CAD 原件与装配</td>
+<td><code>cad_source.py</code>、<code>cad_workspace.py</code></td>
+<td><code>cad_view.py</code> 管原生视口，<code>cad_export.py</code> 管整机矩阵、二进制与材质引用</td>
+</tr>
+<tr class="odd">
+<td>基础离散与精度修复</td>
+<td><code>meshing.py</code>、<code>repair.py</code></td>
+<td><code>conformity.py</code>、<code>coverage.py</code> 检查边和覆盖；<code>precision.py</code>、<code>edge_precision.py</code>、<code>geometric_precision.py</code>、<code>normal_correction.py</code> 处理单精度、短边和圆锥异常，<code>triangulation_update.py</code> 管替换与回滚</td>
+</tr>
+<tr class="even">
+<td>自适应采样、普通减面与多边面</td>
+<td><code>surface_settings.py</code>、<code>cad_cells.py</code>、<code>simplification.py</code></td>
+<td><code>meshopt_backend.py</code>、<code>local_detail.py</code>、<code>topology.py</code>、<code>polygon_merge.py</code></td>
+</tr>
+<tr class="odd">
+<td>读取、显示与写出游戏网格</td>
+<td><code>glb.py</code>、<code>preview_geometry.py</code>、<code>fbx.py</code></td>
+<td><code>preview.py</code> 管实时网格预览，<code>viewport_pick.py</code> 管命中，<code>mesh_variants.py</code> 管实例几何变体，<code>output_quality.py</code> 管审计</td>
+</tr>
+<tr class="even">
+<td>整文件转换与诊断</td>
+<td><code>convert.py</code>、<code>step_scene.py</code></td>
+<td><code>verify_preview.py</code> 提供预览验证入口，旧式批量脚本在程序根目录 <code>batch_convert.py</code></td>
+</tr>
+</tbody>
+</table>
+</div><h3 id="chapter-1-一次桌面操作怎样走到内核">一次桌面操作怎样走到内核</h3>
+<div class="table-wrap" tabindex="0" role="region" aria-label="可横向滚动的数据表"><table>
+<thead>
+<tr class="header">
+<th>用户操作</th>
+<th>UI 到后端</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>打开 STEP/STP</td>
+<td><code>Window.add_files</code> 排队 → <code>Window.next</code> → <code>staged load</code> → <code>cad_workspace.load</code></td>
+<td>索引 CAD 定义、实例和边界，返回场景树。图形进程用原生 CAD 视口显示</td>
+</tr>
+<tr class="even">
+<td>第一次应用所选设置</td>
+<td><code>Window._record_task</code> → <code>staged commit</code>，请求带有 <code>edits</code> → <code>process(action='apply')</code></td>
+<td>从草稿产生持久工作记录，仅为当前所选部件准备几何</td>
+</tr>
+<tr class="odd">
+<td>后续改一组或恢复</td>
+<td><code>staged apply</code>，按实例 ID 提交。恢复请求还带 <code>reset=true</code></td>
+<td>减面规则及已处理几何按组更新；恢复的实例重新显示原始 CAD</td>
+</tr>
+<tr class="even">
+<td>导出整套</td>
+<td><code>staged export</code> → <code>cad_workspace._export</code> → <code>cad_export.assemble</code>；选择 FBX 时继续调用 <code>fbx.export</code></td>
+<td>按当前规则补齐装配，发布文件和报告</td>
+</tr>
+<tr class="odd">
+<td>打开已有记录</td>
+<td><code>staged open</code> → <code>process_record</code> 按 schema 分派</td>
+<td>v2 恢复 CAD 与所选变体；v1 读取原有基础网格工作流</td>
+</tr>
+</tbody>
+</table>
+</div><p>GUI 用 <code>QProcess</code> 启动 Python 工作进程。后端将 <code>FORGEBRIDGE:</code> 前缀和单行 UTF-8 JSON 写到标准输出；<code>event</code> 可为 <code>progress</code>、<code>done</code> 或 <code>error</code> 等。界面取 <code>done.result</code> 更新树、视图和状态。CAD 显示对象由桌面进程持有；打开视图所需的显卡工作与导出网格的工作进程可以独立定位。源码见 <code>gui.py:774 · Window.read_output</code>、<code>gui.py:791 · Window.finished</code>、<code>convert.py:12 · emit</code>。</p>
+<h3 id="chapter-1-两个视口和两组开关">两个视口和两组开关</h3>
+<p>初次打开与局部优化后使用 <code>CadView</code>。未转换实例用 <code>XCAFPrs_AISObject</code> 显示曲面；已转换实例用 <code>MeshPresentation</code> 装载对应部件的网格、材质与多边形边。更新部件时，视口比较实例的几何键和布线类型，复用未变化的显示对象。完整文件预览与旧项目走 Qt OpenGL 网格视口 <code>Preview</code>。FBX 的界面预览使用导出阶段生成的装配 GLB 和部件布线，验证写出的 FBX 时仍需独立回读。源码见 <code>gui.py:261 · Window._switch_mesh</code>、<code>cad_view.py:43 · MeshPresentation</code>、<code>preview_geometry.py:166 · load_geometry</code>。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="可横向滚动的数据表"><table>
+<thead>
+<tr class="header">
+<th>控件</th>
+<th>控制什么</th>
+<th>显示依据</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>原始 CAD／部件处理结果／导出预览</td>
+<td>当前比较的数据阶段</td>
+<td>CAD 定义、按实例替换后的混合场景、已生成的整机预览</td>
+</tr>
+<tr class="even">
+<td>实体／网格／网格＋实体</td>
+<td>同一数据的绘制方式</td>
+<td>原始 CAD 画面边界并关闭 U/V 等参显示线；处理后按所选面型画边；叠加模式同时绘制填充和边</td>
+</tr>
+</tbody>
+</table>
+</div><p>OCCT 给着色曲面生成显示用三角片。首次打开时，ForgeBridge 写入的部件是保有解析曲面和裁剪边的 XBF，工作流不生成基础 GLB。视口的相对偏差系数 <code>0.0015</code> 只影响显示，导出有独立的离散参数。<a href="https://dev.opencascade.org/doc/refman/html/class_prs3d___drawer.html">OCCT 显示参数参考</a></p>
+<h3 id="chapter-1-选择颜色与相机">选择、颜色与相机</h3>
+<p>场景树的 <code>checked_nodes</code> 保存实例 ID。选父节点会展开为可选后代实例。CAD 点击通过 <code>AIS_InteractiveContext.MoveTo</code> 的命中对象映射回实例 ID；完整网格预览通过射线命中实例。Ctrl 点击切换，Shift 点击追加，空白普通点击清空。树与视口共用同一组选中状态。已选优先显示绿色；取消选择后，实际三角面数低于其基础三角数的实例显示橙色。只改布线而三角面数相同的部件不会因此变橙。颜色仅用于视口，导出仍采用模型的材质。源码见 <code>part_tree.py:165 · PartTree.pick_occurrence</code>、<code>cad_view.py:369 · CadView._pick</code>、<code>cad_view.py:299 · CadView._style</code>、<code>viewport_pick.py:63 · pick_node</code>。</p>
+<p>视口导航按 Godot 4 的场景视图手感：<strong>中键拖动环绕</strong>（pivot 不动）、<strong>Shift+中键平移</strong>、<strong>Ctrl+中键拖动缩放</strong>、<strong>滚轮每格 ×/÷ 1.08</strong>；<strong>按住右键</strong>进入自由视角（鼠标被捕获、光标隐藏），<code>W/S</code> 推进/拉远、<code>A/D</code> 左右平移、<code>Q/E</code> 上下，<code>Shift</code> 加速 3 倍、<code>Alt</code> 减速到 1/3（正交视图没有透视，沿视线的平移看不出来，所以 W/S 改为改变视距，等于推近/拉远）。中键水平方向是“抓着模型转”——近侧表面跟着光标走，与竖直方向一致。单击选择，<code>F</code> 聚焦所选，<code>Home</code> 回到默认视角并查看整个装配，<code>Esc</code> 停止导航并清空选择。俯仰硬夹 ±90°、无 roll；缩放是乘性的；平移按当前视图比例换算成世界位移，所以毫米级零件上也是“抓哪移哪”。自由视角期间松开右键会丢弃随后的一帧位移，避免光标跳变把镜头甩飞。两个视口（OCCT 的 <code>CadView</code> 和 OpenGL 的 <code>_Canvas</code>）共用 <code>navigation.py</code> 的 <code>Navigator</code> 一套状态与数学，只是分别把结果写进 <code>V3d_View.Camera()</code> 与自建的视图/投影矩阵。高 DPI 下命中坐标乘以 <code>devicePixelRatioF()</code>。若画面能显示却点不准，先检查此换算和树里使用的实例 ID。源码见 <code>navigation.py:54 · Navigator</code>、<code>cad_view.py:470 · CadView.mousePressEvent</code>、<code>cad_view.py:545 · CadView.wheelEvent</code>、<code>preview.py:367 · _Canvas.mouseMoveEvent</code>。</p>
+<p><strong>场景树标题行</strong>有「全选／清空／按面数／搜索」：<strong>按面数</strong>打开后，同一层级内先列子装配，再按当前三角面降序列已转换部件，最后列未转换部件，勾选、展开与搜索状态都保持；<strong>搜索</strong>按名称过滤，命中的节点连同父级、子级一起显示。视口右上角另有<strong>选择相似</strong>（按共享 CAD 定义选中同款部件，没有共享定义时退化为同名同面数匹配）、<strong>孤立</strong>（Alt+Q，只显示所选，再按一次恢复）、<strong>隐藏已转换</strong>（隐藏所有已有布线设置的部件）。部件名取 STEP 产品名：实例标签是 <code>0:1:1:2</code> 这类引用路径时回退到产品名，实例号是纯数字时拼成「产品名-序号」，同级重名再加 <code>-1</code>/<code>-2</code>。</p>
+<p><a href="#chapter-2">下一篇　工作记录与局部处理</a></p>
+</section><section id="chapter-2"><h2 id="chapter-2-02-工作记录与局部处理">02　工作记录与局部处理</h2>
+<h3 id="chapter-2-一份几何多次装配">一份几何，多次装配</h3>
+<p><code>cad_source.read_step</code> 用 <code>STEPCAFControl_Reader</code> 读入名称、颜色、装配和 B-rep，工作单位设为毫米。<code>XCAFPrs_DocumentExplorer</code> 遍历实例树。每个树节点得到当前项目内的整数 <code>id</code>；叶节点另有 <code>definition</code>，指向实际几何。两个名称相同的螺钉可以是不同实例，同一份定义也可以在装配的不同位置被引用。规则按实例 <code>id</code> 保存，几何按 <code>definition</code> 共享。重新导入生成新项目时，应重新解析节点，不能将旧项目里的整数 ID 直接套用。源码见 <code>cad_source.py:22 · read_step</code>、<code>cad_source.py:124 · describe_assembly</code>。</p>
+<p>每份定义写成一个 <code>&lt;definition&gt;.xbf</code>，保存独立的 XCAF 文档、其 CAD 形体与面级外观。节点保存相对于父节点的 3 × 4 变换，遍历顺序为先父后子；平移单位为毫米，行优先。定义与实例颜色有差异时，节点另存 <code>color</code>。本版读取后保留可单独加载的原始部件定义。显示完整装配和最终导出整机都需要遍历全树。</p>
+<h3 id="chapter-2-状态与磁盘文件">状态与磁盘文件</h3>
+<div class="table-wrap" tabindex="0" role="region" aria-label="可横向滚动的数据表"><table>
+<thead>
+<tr class="header">
+<th>时刻</th>
+<th>持久状态或草稿</th>
+<th>主要磁盘动作</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>仅打开</td>
+<td><code>draft=true</code>、<code>revision=0</code>、空 <code>rules</code> 和 <code>variants</code></td>
+<td>草稿内 <code>scene.forgebridge.json</code> 加 <code>parts/identity</code>、多个 XBF。首开不生成 GLB</td>
+</tr>
+<tr class="even">
+<td>第一次应用</td>
+<td>持久记录 <code>&lt;基础名&gt;.forgebridge.json</code>，<code>draft=false</code></td>
+<td>将原始 CAD 目录迁移为工作目录，读取选中的冷缓存定义，保存所选网格和规则。仅应用设置时，<code>&lt;基础名&gt;</code> 自身不一定是已经存在的 GLB 文件</td>
+</tr>
+<tr class="odd">
+<td>后续应用或恢复</td>
+<td><code>revision</code> 每次成功的 apply 加 1</td>
+<td>修改所选实例的 <code>rules</code> 和 <code>variants</code>。恢复操作移除对应两个条目；其他实例继续保留</td>
+</tr>
+<tr class="even">
+<td>重新打开记录</td>
+<td>依据 schema、项目 UUID 与 <code>identity</code> 找到工作目录</td>
+<td>可由缓存还原 CAD 与已处理几何。工作目录完整时，原 STEP 可以离线</td>
+</tr>
+<tr class="odd">
+<td>保存基础模型／导出整套</td>
+<td>生成实体输出文件和 <code>.report.json</code></td>
+<td>基础模型使用原始基础网格；整套导出使用已应用规则，给其他有 CAD 面的节点补齐网格。普通 export 本身不增加规则修订号</td>
+</tr>
+<tr class="even">
+<td>关闭窗口</td>
+<td>该窗口的未保存草稿及短期显示目录被清理</td>
+<td>已提交的工作记录与其 CAD 部件目录可继续使用</td>
+</tr>
+</tbody>
+</table>
+</div><p>Windows 默认缓存根为 <code>%LOCALAPPDATA%\ForgeBridge\CAD</code>，<code>FORGEBRIDGE_CAD_HOME</code> 可以指定其他根。同盘首次保存通常把目录改名为工作记录旁的 <code>&lt;基础名&gt;.cad</code>。跨盘时，为避免首次局部处理复制整机，真实缓存留在应用数据根的 <code>projects/&lt;项目 UUID&gt;</code>，记录置 <code>store_external=true</code>。移动到另一台电脑时，把真实目录完整复制到记录旁，并按记录的 <code>store</code> 字段命名，保留其中的 <code>identity</code>。保存后，界面文件提示可查看实际目录。源码见 <code>cad_workspace.py:24 · home</code>、<code>cad_workspace.py:43 · store_for</code>、<code>cad_workspace.py:177 · _persist</code>、<code>gui.py:842 · Window.closeEvent</code>。</p>
+<p>应用 1.00 会为该实例保留一份基础网格状态，可以继续选布线。点击「恢复原样」会移除该实例的规则和变体引用，使其回到原始 CAD 显示。</p>
+<h3 id="chapter-2-记录请求与结果的三个层次">记录、请求与结果的三个层次</h3>
+<p><code>forgebridge.cad.v2</code> 的记录主要包含 <code>id</code>、<code>revision</code>、<code>tree</code>、<code>up</code>、<code>rules</code>、<code>variants</code>、<code>store</code>、<code>draft</code>、<code>preferred_format</code>、<code>blender_compatible</code> 和源文件信息。树中保存 <code>id/parent/name/local/definition/cad_faces/reference_span</code>。下面是左把手的实际规则和部分结果字段，截取用于说明字段含义。</p>
+<pre class="json"><code>{
+  "rules": {"2": {"ratio": 0.1, "mode": "ngons"}},
+  "variants": {"2": {
+    "node": 0, "source_triangles": 4076, "triangles": 308,
+    "source_vertices": 2438, "vertices": 182
+  }}
+}</code></pre>
+<p>实际 <code>variants["2"]</code> 还含几何缓存 <code>key</code>、<code>surface_parameters</code> 与 <code>cad_fallback</code>。这里 <code>"2"</code> 是整机实例 ID，<code>definition=1</code> 是独立 CAD 定义，<code>node=0</code> 是该部件局部 GLB 里的节点号。三者用途不同。<code>surface_parameters.angle_deg</code> 记录 CAD 路线实际使用的角度，包括自动预算调整后的结果；请求字段 <code>rough_deg</code> 在结果中叫 <code>rough_angle_deg</code>。工作进程的 <code>done.result</code> 还带 <code>project</code>、<code>store</code>、派生树行和统计。磁盘报告的数据结构与 <code>done.result</code> 有区别。源码见 <code>cad_workspace.py:77 · _rows</code>、<code>cad_workspace.py:88 · describe</code>、<code>cad_workspace.py:207 · _export</code>。</p>
+<h3 id="chapter-2-为什么第二组不用重新读取整机">为什么第二组不用重新读取整机</h3>
+<ol type="1">
+<li><code>process(action='apply')</code> 读取记录和树元数据，校验修订号，把 <code>edits</code> 的键映射为叶节点。随后只对这些实例调用 <code>part_variant</code>。树刷新可以遍历元数据。</li>
+<li>基础几何键对 <code>[程序版本, 定义编号, 实例覆盖色]</code> 求 SHA-256。每个项目有自己带 UUID 的目录；相同定义的相同颜色可以复用一份基础 GLB。变更有效实例颜色会产生另一个基础键。</li>
+<li><code>ratio=1</code> 时使用基础键；减面几何键另含 <code>[基础键, ratio, (angle_deg, small_mm, rough_deg), reference_span]</code>。已有网格和 <code>.result.json</code> 时跳过几何计算。基础缓存缺失时才从 XBF 读形体并离散；基础缓存命中时，换角度仍可能从已编码的 CAD 曲面重新采样。</li>
+<li>面型模式独立校验。非三角模式会按 <code>&lt;几何键&gt;.&lt;mode&gt;.checked</code> 记录校验结果，所以只换布线可复用减面几何；第一次使用该布局仍要计算或验证布线。预览与 FBX 写出根据面型构建需要的边和多边形。</li>
+<li>首次发布与后续更新都会检查修订号。记录按临时文件替换，发布整组输出时若遇到重名会回滚这次创建的成员。并发编辑后收到修订冲突，应先重新打开记录，再基于新修订提交。源码见 <code>cad_workspace.py:125 · part_variant</code>、<code>cad_workspace.py:278 · process</code>、<code>staged.py:128 · _check_revision</code>、<code>staged.py:70 · _publish_bundle</code>。</li>
+</ol>
+<h3 id="chapter-2-怎样读局部处理日志">怎样读局部处理日志</h3>
+<div class="table-wrap" tabindex="0" role="region" aria-label="可横向滚动的数据表"><table>
+<thead>
+<tr class="header">
+<th>字段</th>
+<th>正确的统计单位</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>scope.selected</code></td>
+<td>此次申请处理的装配实例 ID</td>
+</tr>
+<tr class="even">
+<td><code>scope.cad_definitions_read</code></td>
+<td>本次为构建基础网格从 XBF 读取的定义编号序列。两个覆色不同的实例可能出现同一编号两次</td>
+</tr>
+<tr class="odd">
+<td><code>scope.computed</code></td>
+<td>新计算的几何结果数；已有基础 GLB 时，仍可能需要生成新的减面结果</td>
+</tr>
+<tr class="even">
+<td><code>scope.reused</code></td>
+<td>命中的已有结果数，包括同批次前一个实例刚写入的缓存</td>
+</tr>
+<tr class="odd">
+<td><code>result.triangles</code>、<code>result.vertices</code></td>
+<td>v2 按已转换实例加总。整套导出时全装配计数请读 <code>file_counts</code> 或 <code>export_totals</code></td>
+</tr>
+<tr class="even">
+<td><code>file_counts.side_histogram</code></td>
+<td>面边数到数量的映射，统计口径见 <a href="#chapter-5">布线与导出</a></td>
+</tr>
+</tbody>
+</table>
+</div><p>若看到 <code>cad_definitions_read=[]</code> 且 <code>computed=1</code>，本次仍做了计算，只是复用了现有基础几何。v1 使用 <code>staged._working</code> 和整机基础网格；要改局部读取性能，先检查记录首行附近的 <code>schema</code>。源码见 <code>staged.py:324 · process_record</code>、<code>staged.py:184 · _working</code>。</p>
+<p><a href="#chapter-3">下一篇　从 CAD 曲面到网格</a></p>
+</section><section id="chapter-3"><h2 id="chapter-3-03-从-cad-曲面到网格">03　从 CAD 曲面到网格</h2>
+<h3 id="chapter-3-为所选部件建立基础">为所选部件建立基础</h3>
+<p>只有显式转换部件、保存基础模型或整机导出需要补齐几何时，才会进入 <code>cad_source.baseline</code>。它读取一份 XBF，设置长度单位与可能的实例覆盖色，用 OCCT 得到该部件的基础三角网格，然后通过 <code>RWGltf_CafWriter</code> 写局部 GLB、归一化坐标、做结构校验，同时尝试绑定可重采样的 CAD 形体。v2 部件基础值为 <strong>0.1 mm 线性偏差、12° 角度偏差</strong>，这两项控制后续计数的基准密度。直接整文件 CLI 有独立的 <code>--linear</code>、<code>--angle</code> 参数。源码见 <code>cad_source.py:180 · baseline</code>、<code>meshing.py:5 · mesh_document</code>、<code>glb.py:12 · normalize_axes</code>。</p>
+<p>基础网格承担三个任务。它给保留比例提供分母，给普通三角网格减面提供输入，也给 CAD 重采样结果提供连通性对照。因此首开显示 7 个 CAD 面的把手，在第一次转换前没有可用的基础三角面数。</p>
+<h4 id="chapter-3-缺面接缝和精度">缺面、接缝和精度</h4>
+<p><code>BRepMesh_IncrementalMesh</code> 采用绝对线性偏差，传给 OCCT 的角度以弧度表示。程序逐面检查是否存在三角剖分、是否为空，清理精确零面积的原生三角形。发现缺面时，局部重试依序考虑闭合曲面切分、精确 NURBS 重网格、完整圆锥扇形和精细裁剪平面。前两类尝试 1 倍和 0.25 倍线性偏差，圆锥用原偏差，精细平面用 0.025 倍。修复后的边再尝试共享边一致化，并在适用条件下检查修复实体的覆盖。另有针对 float32 退化、圆锥翻面和锥顶错误法线的专项处理。源码见 <code>repair.py:316 · recover_face</code>、<code>conformity.py:350 · conform_repaired_edges</code>、<code>coverage.py:42 · audit_repaired_solid_coverage</code>、<code>precision.py:205 · repair_float32_degeneracy</code>、<code>geometric_precision.py:96 · repair_quantized_cone_inversions</code>、<code>normal_correction.py:249 · correct_wrong_nappe_pole_normals</code>。</p>
+<p>v2 基础流程在 <code>missing_faces</code> 或 <code>unresolved_witnessed_partial_faces</code> 非零时终止；结构校验还检查索引、数组、节点等。修复与采样覆盖是分条件执行的，合格输出仍需针对目标模型复核外观、公差和孔。源码见 <code>cad_source.py:180 · baseline</code>、<code>output_quality.py:359 · require_valid_structure</code>。</p>
+<h3 id="chapter-3-路线选择">路线选择</h3>
+<p>对于可处理的三角 primitive，部件几何按下图生成。未选实例继续保留原有状态。</p>
+<figure class="flow"><svg role="img" aria-label="部件保持基础网格、CAD 重采样与网格回退的判断流程" width="400pt" height="450pt"
+ viewBox="0.00 0.00 399.66 450.16" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(10.08 440.08)">
+<title>cad</title>
+<!-- A&#45;&gt;B -->
+<g id="edge1" class="edge">
+<title>A&#45;&gt;B</title>
+<path fill="none" stroke="#5c786b" stroke-width="1.2" d="M237,-393.75C237,-388.57 237,-382.72 237,-376.89"/>
+<polygon fill="#5c786b" stroke="#5c786b" stroke-width="1.2" points="239.63,-376.53 237,-369.03 234.38,-376.53 239.63,-376.53"/>
+</g>
+<!-- B&#45;&gt;C -->
+<g id="edge3" class="edge">
+<title>B&#45;&gt;C</title>
+<path fill="none" stroke="#5c786b" stroke-width="1.2" d="M215.21,-321.18C203.01,-309.52 187.68,-294.87 174.64,-282.41"/>
+<polygon fill="#5c786b" stroke="#5c786b" stroke-width="1.2" points="176.45,-280.51 169.21,-277.22 172.82,-284.3 176.45,-280.51"/>
+<text text-anchor="middle" x="203" y="-296.2" font-family="Noto Sans CJK SC" font-size="11.00" fill="#38584b">是</text>
+</g>
+<!-- B&#45;&gt;E -->
+<g id="edge2" class="edge">
+<title>B&#45;&gt;E</title>
+<path fill="none" stroke="#5c786b" stroke-width="1.2" d="M265.31,-322.58C279.09,-311.8 294.84,-297.28 305,-281 315.65,-263.95 321.49,-241.85 324.62,-225.04"/>
+<polygon fill="#5c786b" stroke="#5c786b" stroke-width="1.2" points="327.27,-225.09 325.95,-217.26 322.1,-224.21 327.27,-225.09"/>
+<text text-anchor="middle" x="301" y="-296.2" font-family="Noto Sans CJK SC" font-size="11.00" fill="#38584b">否</text>
+</g>
+<!-- C&#45;&gt;D -->
+<g id="edge4" class="edge">
+<title>C&#45;&gt;D</title>
+<path fill="none" stroke="#5c786b" stroke-width="1.2" d="M166.09,-232.12C180.74,-215.33 200.91,-192.21 215.82,-175.12"/>
+<polygon fill="#5c786b" stroke="#5c786b" stroke-width="1.2" points="218.11,-176.5 221.06,-169.12 214.15,-173.05 218.11,-176.5"/>
+<text text-anchor="middle" x="215" y="-196.2" font-family="Noto Sans CJK SC" font-size="11.00" fill="#38584b">是</text>
+</g>
+<!-- C&#45;&gt;F -->
+<g id="edge5" class="edge">
+<title>C&#45;&gt;F</title>
+<path fill="none" stroke="#5c786b" stroke-width="1.2" d="M147.39,-228.83C148.06,-204.26 149.92,-165.87 155,-133 156.45,-123.59 158.77,-113.39 161.05,-104.48"/>
+<polygon fill="#5c786b" stroke="#5c786b" stroke-width="1.2" points="163.64,-104.95 163.02,-97.03 158.56,-103.61 163.64,-104.95"/>
+<text text-anchor="middle" x="161" y="-148.2" font-family="Noto Sans CJK SC" font-size="11.00" fill="#38584b">否</text>
+</g>
+<!-- D&#45;&gt;F -->
+<g id="edge7" class="edge">
+<title>D&#45;&gt;F</title>
+<path fill="none" stroke="#5c786b" stroke-width="1.2" d="M213.93,-132.86C209.5,-129.11 204.99,-125.05 201,-121 195.52,-115.44 190.01,-109.02 185.12,-102.93"/>
+<polygon fill="#5c786b" stroke="#5c786b" stroke-width="1.2" points="187.15,-101.27 180.45,-97 183.03,-104.52 187.15,-101.27"/>
+<text text-anchor="middle" x="224" y="-112.2" font-family="Noto Sans CJK SC" font-size="11.00" fill="#38584b">候选回退</text>
+</g>
+<!-- D&#45;&gt;G -->
+<g id="edge6" class="edge">
+<title>D&#45;&gt;G</title>
+<path fill="none" stroke="#5c786b" stroke-width="1.2" d="M243.92,-132.75C245.45,-128.94 246.91,-124.88 248,-121 255.27,-95.14 259.51,-64.6 261.78,-43.73"/>
+<polygon fill="#5c786b" stroke="#5c786b" stroke-width="1.2" points="264.39,-43.96 262.55,-36.23 259.17,-43.42 264.39,-43.96"/>
+<text text-anchor="middle" x="270.5" y="-76.2" font-family="Noto Sans CJK SC" font-size="11.00" fill="#38584b">通过</text>
+</g>
+<!-- E&#45;&gt;G -->
+<g id="edge8" class="edge">
+<title>E&#45;&gt;G</title>
+<path fill="none" stroke="#5c786b" stroke-width="1.2" d="M324.07,-180.73C317.8,-154.35 304.43,-102.69 287,-61 284.47,-54.94 281.3,-48.61 278.14,-42.77"/>
+<polygon fill="#5c786b" stroke="#5c786b" stroke-width="1.2" points="280.41,-41.44 274.47,-36.17 275.82,-44 280.41,-41.44"/>
+</g>
+<!-- F&#45;&gt;G -->
+<g id="edge9" class="edge">
+<title>F&#45;&gt;G</title>
+<path fill="none" stroke="#5c786b" stroke-width="1.2" d="M195.77,-60.93C206.41,-54.39 218.69,-46.85 229.86,-39.98"/>
+<polygon fill="#5c786b" stroke="#5c786b" stroke-width="1.2" points="231.28,-42.19 236.3,-36.03 228.53,-37.72 231.28,-42.19"/>
+</g>
+<!-- A -->
+<g id="node1" class="node">
+<title>A</title>
+<path fill="#e9f3ee" stroke="#94b7ab" stroke-width="1.25" d="M295.5,-430C295.5,-430 178.5,-430 178.5,-430 172.5,-430 166.5,-424 166.5,-418 166.5,-418 166.5,-406 166.5,-406 166.5,-400 172.5,-394 178.5,-394 178.5,-394 295.5,-394 295.5,-394 301.5,-394 307.5,-400 307.5,-406 307.5,-406 307.5,-418 307.5,-418 307.5,-424 301.5,-430 295.5,-430"/>
+<text text-anchor="middle" x="237" y="-408.6" font-family="Noto Sans CJK SC" font-size="13.00" fill="#173a2f">所选部件的基础几何</text>
+</g>
+<!-- B -->
+<g id="node2" class="node">
+<title>B</title>
+<polygon fill="#faf0de" stroke="#94b7ab" stroke-width="1.25" points="237,-369 111,-343 237,-317 363,-343 237,-369"/>
+<text text-anchor="middle" x="237" y="-339.6" font-family="Noto Sans CJK SC" font-size="13.00" fill="#173a2f">保留比例小于 1？</text>
+</g>
+<!-- C -->
+<g id="node3" class="node">
+<title>C</title>
+<polygon fill="#faf0de" stroke="#94b7ab" stroke-width="1.25" points="147,-281 0,-255 147,-229 294,-255 147,-281"/>
+<text text-anchor="middle" x="147" y="-251.6" font-family="Noto Sans CJK SC" font-size="13.00" fill="#173a2f">有匹配的 CAD 候选？</text>
+</g>
+<!-- D -->
+<g id="node4" class="node">
+<title>D</title>
+<path fill="#e9f3ee" stroke="#94b7ab" stroke-width="1.25" d="M282,-169C282,-169 190,-169 190,-169 184,-169 178,-163 178,-157 178,-157 178,-145 178,-145 178,-139 184,-133 190,-133 190,-133 282,-133 282,-133 288,-133 294,-139 294,-145 294,-145 294,-157 294,-157 294,-163 288,-169 282,-169"/>
+<text text-anchor="middle" x="236" y="-147.6" font-family="Noto Sans CJK SC" font-size="13.00" fill="#173a2f">曲面采样与校验</text>
+</g>
+<!-- E -->
+<g id="node5" class="node">
+<title>E</title>
+<path fill="#e9f3ee" stroke="#94b7ab" stroke-width="1.25" d="M367.5,-217C367.5,-217 288.5,-217 288.5,-217 282.5,-217 276.5,-211 276.5,-205 276.5,-205 276.5,-193 276.5,-193 276.5,-187 282.5,-181 288.5,-181 288.5,-181 367.5,-181 367.5,-181 373.5,-181 379.5,-187 379.5,-193 379.5,-193 379.5,-205 379.5,-205 379.5,-211 373.5,-217 367.5,-217"/>
+<text text-anchor="middle" x="328" y="-195.6" font-family="Noto Sans CJK SC" font-size="13.00" fill="#173a2f">沿用基础网格</text>
+</g>
+<!-- F -->
+<g id="node6" class="node">
+<title>F</title>
+<path fill="#e9f3ee" stroke="#94b7ab" stroke-width="1.25" d="M207.5,-97C207.5,-97 128.5,-97 128.5,-97 122.5,-97 116.5,-91 116.5,-85 116.5,-85 116.5,-73 116.5,-73 116.5,-67 122.5,-61 128.5,-61 128.5,-61 207.5,-61 207.5,-61 213.5,-61 219.5,-67 219.5,-73 219.5,-73 219.5,-85 219.5,-85 219.5,-91 213.5,-97 207.5,-97"/>
+<text text-anchor="middle" x="168" y="-75.6" font-family="Noto Sans CJK SC" font-size="13.00" fill="#173a2f">普通网格减面</text>
+</g>
+<!-- G -->
+<g id="node7" class="node">
+<title>G</title>
+<path fill="#204c3b" stroke="#204c3b" stroke-width="1.25" d="M303.5,-36C303.5,-36 224.5,-36 224.5,-36 218.5,-36 212.5,-30 212.5,-24 212.5,-24 212.5,-12 212.5,-12 212.5,-6 218.5,0 224.5,0 224.5,0 303.5,0 303.5,0 309.5,0 315.5,-6 315.5,-12 315.5,-12 315.5,-24 315.5,-24 315.5,-30 309.5,-36 303.5,-36"/>
+<text text-anchor="middle" x="264" y="-14.6" font-family="Noto Sans CJK SC" font-size="13.00" fill="white">保存部件变体</text>
+</g>
+</g>
+</svg>
+</figure>
+
+<div class="table-wrap" tabindex="0" role="region" aria-label="可横向滚动的数据表"><table>
+<thead>
+<tr class="header">
+<th>判断位置</th>
+<th>通过后的动作</th>
+<th>未满足时</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>cad_cells.capture</code></td>
+<td>检查部件全部相关面的裁剪类型，以三角数和局部点集签名标记候选，压缩保存可恢复的二进制 B-rep</td>
+<td>全部为原生平面、曲面有极点或不受支持的裁剪等情况下，可能只得到基础网格</td>
+</tr>
+<tr class="even">
+<td><code>cad_cells.bind</code></td>
+<td>只对单 primitive、带索引的三角网格，按三角数和点集签名绑定候选；同位置但歧义的候选不绑定</td>
+<td>同一网格的多个材质 primitive 通常走普通网格路径，避免各材质边各自采样</td>
+</tr>
+<tr class="odd">
+<td><code>simplify_glb</code></td>
+<td>对可处理的三角 primitive，若有候选且 <code>ratio&lt;1</code>，尝试 <code>tessellate</code></td>
+<td>捕获已枚举的候选几何异常后转普通减面；缺少候选时直接转普通减面。不支持的额外顶点属性、形变目标、蒙皮或动画等另按原样复制</td>
+</tr>
+</tbody>
+</table>
+</div><p>候选资格按整个待处理几何判定。平面允许包含内孔，也识别经平面性检查的 B 样条或 Bézier 平面；非平面要求一个完整的矩形参数域、单裁剪环和四条独立等参侧边。斜切边、曲面内孔、退化极点、单侧分成多条裁剪边等会使该部件退出此路线。源码见 <code>cad_cells.py:174 · capture</code>、<code>cad_cells.py:206 · bind</code>、<code>cad_cells.py:125 · _faces</code>、<code>cad_cells.py:79 · _domain_side</code>、<code>simplification.py:287 · simplify_glb</code>。</p>
+<h3 id="chapter-3-u-型把手的-uv-采样">U 型把手的 UV 采样</h3>
+<p>U、V 是曲面上的两个参数方向。它们在弯头上分别反映不同方向的曲率。只凭部件在整机里占多大，无法推算圆管沿截面应该留几段。</p>
+<ol type="1">
+<li>先对 CAD 边取样。直线只要一个线段；圆弧根据扫角和允许切向变化选段，检查每段扫角是否严格小于 <code>0.95 × 局部允许角</code>。一般曲线按弧长取样并检查切向变化，必要时倍增段数。源码见 <code>cad_cells.py:223 · _parameters</code>、<code>cad_cells.py:241 · _curve_count</code>。</li>
+<li>在每个曲面方向的横向位置 <code>0、0.5、1</code> 取三条等参线，还要核对曲面法线转角。若启用小特征阈值，该方向上的局部段长严格小于 <code>small_mm</code> 时，放宽到 <code>max(基础角, rough_deg)</code>。这让细管的圆周可以更粗，而较长弯段仍受自己的条件控制。源码见 <code>cad_cells.py:301 · _axis_count</code>、<code>surface_settings.py:14 · angular_limit</code>。</li>
+<li>通过并查集同步矩形相对边的分段数，共享 CAD 边只产生一组样点；等价边取所需最大值。每个规则单元先产生两个三角形，并记录所属 CAD 面的 <code>grid</code> 区段；平面按轮廓（含内环）处理并标记为 <code>plane</code>。这些区段是后续恢复四边形和端盖的依据。源码见 <code>cad_cells.py:506 · _grid_counts</code>、<code>cad_cells.py:403 · _grid_mesh</code>、<code>cad_cells.py:343 · _plane_mesh</code>。</li>
+<li>自动模式以保留比例对应的角度开始。若几何估算超出 <code>ceil(基础三角数 × ratio) + 2</code>，先试 90°，可满足预算时二分搜索，直到区间不大于 0.25°。若 90° 仍无法达到目标，可以接受仍然比基础网格少的结果。手填角度跳过预算放宽；新网格若没有减少基础三角数则退出此路线。源码见 <code>cad_cells.py:563 · tessellate</code>。</li>
+<li>写回米制 float32 顶点，验证有限坐标、绕序相对法线的方向，再比较几何顶点连通分量数、欧拉示性数、非流形边数和有无开放边。接缝上的法线可以分裂，共享关系记入 <code>forgebridgeCadSeams</code>。这组指标针对离散拓扑，无法给出整个连续曲面的最大距离误差。源码见 <code>cad_cells.py:459 · _append_face</code>、<code>cad_cells.py:486 · _boundary_signature</code>。</li>
+</ol>
+<h4 id="chapter-3-怎么知道走的是哪一条路">怎么知道走的是哪一条路</h4>
+<p>已转换部件的 <code>surface_parameters</code> 非空，通常可以看到 <code>angle_deg</code>、<code>slider_angle_deg</code>、<code>budget_adjusted</code>、<code>grid_faces</code>、<code>plane_faces</code>。局部 GLB 的 primitive extras 中还会有 <code>forgebridgeCadRuns</code>、<code>forgebridgeCadSeams</code>、<code>forgebridgeCadParameters</code>。若实际尝试重采样后遇到受支持的异常，可以看到 <code>forgebridgeCadFallback</code>。如果一开始就没有可绑定的候选，两种证据都可能为空。本次 10 mm 半径球体就是这一情形，基础 1,844 个三角面，普通减面后为 184 个。</p>
+<p><a href="#chapter-4">下一篇　网格减面与微小结构</a></p>
+</section><section id="chapter-4"><h2 id="chapter-4-04-网格减面与微小结构">04　网格减面与微小结构</h2>
+<h3 id="chapter-4-普通三角网格怎样减少顶点和面">普通三角网格怎样减少顶点和面</h3>
+<p>CAD 重采样不适用时，ForgeBridge 对基础 GLB 的材质 primitive 分别减面。它按相同空间位置建立用于检查的拓扑，并用并查集识别连通分量；送入原生库的数组仍保留硬边、法线分裂出的不同顶点。不同材质共享的位置被标记为锁点。少于 5 个三角形的分量或源拓扑已有非流形边的分量按原样保留。源码见 <code>simplification.py:249 · simplify_primitive</code>、<code>simplification.py:98 · _shared_positions</code>、<code>simplification.py:113 · _component</code>。</p>
+<p>底层调用 <code>meshopt_simplifyWithAttributes</code>。C++ 对候选边按位置与属性的二次误差代价排序，再在连通和锁点条件允许时执行边折叠。一次折叠把对一端的索引重定向到现有顶点，删除随之退化的三角形。Python 只保留被引用的顶点与其原法线，重编号索引。这个路径产生的顶点坐标来自输入；CAD 曲面重采样路径则会在曲面上计算新的点。原生流程可从 <code>third_party/meshoptimizer/src/simplifier.cpp</code> 中的 <code>fillFaceQuadrics</code>、<code>pickEdgeCollapses</code>、<code>rankEdgeCollapses</code>、<code>performEdgeCollapses</code> 追踪，Python 边界见 <code>meshopt_backend.py:31 · simplify_indices</code>。</p>
+<h3 id="chapter-4-由比例决定尝试强度">由比例决定尝试强度</h3>
+<p>设部件的请求保留比例为 <code>r</code>，<code>R=(1-r)^1.5</code>。某个分量有 <code>F</code> 个三角形，其目标为 <code>ceil(F×r)</code>，闭合分量下限 4，开放分量下限 1，并且不超过原数。不同分量各自尝试；相同 <code>r</code> 在两件不同零件上可以产生不同的实际保留率。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="可横向滚动的数据表"><table>
+<thead>
+<tr class="header">
+<th>尝试顺序</th>
+<th style="text-align: right;">原生相对误差预算</th>
+<th style="text-align: right;">每个法线分量的权重</th>
+<th>边界处理</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>detail</code></td>
+<td style="text-align: right;">0.001</td>
+<td style="text-align: right;">0.50</td>
+<td>锁定开放边界，采用常规拓扑约束</td>
+</tr>
+<tr class="even">
+<td><code>balanced</code></td>
+<td style="text-align: right;"><code>0.002 + 0.011R</code></td>
+<td style="text-align: right;">0.28</td>
+<td>允许更宽松的重新连边，继续保护已标记的材质边</td>
+</tr>
+<tr class="odd">
+<td><code>visual</code></td>
+<td style="text-align: right;"><code>0.004 + 0.047R</code></td>
+<td style="text-align: right;">0.12</td>
+<td>给位置更大余量、降低法线权重，仍须通过外层几何检查</td>
+</tr>
+</tbody>
+</table>
+</div><p>只保留通过检查且比当前最佳候选更少面的结果。达到目标附近即可结束；过低预算的候选被拒绝后，还可在目标和当前最佳面数间最多再试 8 次。提高原生误差预算不一定会减少面数，拒绝可能发生在下一层。源码见 <code>simplification.py:113 · _component</code>。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="可横向滚动的数据表"><table>
+<thead>
+<tr class="header">
+<th>外层检查</th>
+<th>0.10.0 的决定</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>连通与方向性约束</td>
+<td>保留一个连通分量，禁止新增非流形边，闭合性须一致；索引有效，且候选三角面积须为正</td>
+</tr>
+<tr class="even">
+<td>拓扑变化</td>
+<td>通常要求欧拉示性数不变；宽松档且 <code>r≤0.25</code> 时，允许差的绝对值最多为 2。欧拉示性数相同也不能证明每条局部布线相同</td>
+</tr>
+<tr class="odd">
+<td>材质和范围</td>
+<td>锁定材质接缝顶点和受保护的边。包围盒按轴比较，主要容许量为 <code>max(轴长×(0.006+0.035R), 对角线×0.0015, 1e-8)</code>，网格坐标单位为米</td>
+</tr>
+<tr class="even">
+<td>面积与体积</td>
+<td>相对面积变化最多 <code>0.025+0.10R</code>；体积有效的闭合件相对有符号体积变化最多 <code>0.03+0.13R</code>。极薄近零体积需要另行判断</td>
+</tr>
+</tbody>
+</table>
+</div><p>原生误差是 meshoptimizer 的归一化误差度量，不能换算成「距 CAD 表面最多多少毫米」。这些公式也没有使用摄像机距离、分辨率或设备帧率。当前产品将取舍交给分组设置和人工视检。源码见 <code>simplification.py:287 · simplify_glb</code>。<a href="https://github.com/zeux/meshoptimizer">meshoptimizer 上游说明</a></p>
+<h3 id="chapter-4-微小结构有两种情形">微小结构有两种情形</h3>
+<p><strong>独立小件。</strong> 在 CAD 阶段计算装配中最大的单一壳体尺度，必要时以面为单位；计入实例缩放，并为各定义保存局部单位下的 <code>reference_span</code>（米）。这避免拿两个遥远零件之间的空隙当成部件尺寸。普通减面还可结合场景中各连通网格的基准。设当前分量对角线与参考尺度之比为 <code>d</code>，小件权重为 <code>clip((0.12-d)/0.10,0,1)</code>。当 <code>d≥12%</code> 权重为零；<code>d≤2%</code> 达满权重。独立分量至少需要 16 个当前三角形才尝试该分支。源码见 <code>cad_source.py:102 · _body_span</code>、<code>cad_source.py:124 · describe_assembly</code>、<code>local_detail.py:23 · instance_references</code>、<code>local_detail.py:313 · refine</code>。</p>
+<p><strong>附着在大面上的小台阶、小孔和凹槽。</strong> 程序在主减面后寻找小边长三角形构成的局部区域。设 <code>S=(1-r)^1.25</code>，宿主尺度取 <code>min(对角线, sqrt(表面积))</code>。局部三角形最长边限为 <code>(0.03+0.065S)×宿主尺度</code>；候选区域至少 6 面，对角线不超过 <code>(0.07+0.165S)×宿主尺度</code>。只在通过这些筛选的区域进一步折叠，锁定接口边和材质缝，对近似旋转凹槽保留少量深度、肩部和轮廓锚点。补片还要重新检查定向边界、连通、面积与体积等。外壳再次检查，失败则保留上一步候选。源码见 <code>local_detail.py:313 · refine</code>、<code>local_detail.py:235 · _reduce_region</code>、<code>local_detail.py:140 · _profile_anchors</code>。</p>
+<h4 id="chapter-4-一块带通孔和盲孔的板">一块带通孔和盲孔的板</h4>
+<p>本次用相同 2,432 个基础三角面、<code>r=0.10</code> 做了对照。前两行在验证脚本里刻意不传 CAD 候选，以单独观察网格路线。关闭局部处理仅用于这次实验，桌面界面没有这个开关。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="可横向滚动的数据表"><table>
+<thead>
+<tr class="header">
+<th>路线</th>
+<th style="text-align: right;">结果三角面</th>
+<th style="text-align: right;">网格顶点</th>
+<th>如何解释</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>仅普通主减面</td>
+<td style="text-align: right;">244</td>
+<td style="text-align: right;">266</td>
+<td>用作局部处理前的参照</td>
+</tr>
+<tr class="even">
+<td>普通主减面＋局部处理</td>
+<td style="text-align: right;">108</td>
+<td style="text-align: right;">127</td>
+<td>识别出 2 个附着区域，再减少 136 个三角面</td>
+</tr>
+<tr class="odd">
+<td>交付版正常自动选择路线</td>
+<td style="text-align: right;">212</td>
+<td style="text-align: right;">228</td>
+<td>此板具备 CAD 候选，实际走曲面采样，最终角约 75.80°</td>
+</tr>
+</tbody>
+</table>
+</div><p>同一块板也能获得上述不同结果。排查「细小结构面数过多」时，应先看该部件有没有 <code>surface_parameters</code>。CAD 分支的曲面密度由采样控制；<code>local_detail</code> 只在普通网格减面路径生效。对照说明处理范围与数量变化，孔径和视觉接受度仍需用目标视距复核。</p>
+<p><a href="#chapter-5">下一篇　多边面布线与导出</a></p>
+</section><section id="chapter-5"><h2 id="chapter-5-05-多边面布线与导出">05　多边面布线与导出</h2>
+<p>部件处理有两项彼此独立的决定。减面决定空间点及引擎三角网格；布线决定哪些内部边可以在建模软件里消失。改面型可以改变 FBX 的可编辑面数，同时沿用同一份减面几何。视口调用和 FBX 写出共用 <code>build_topology</code> 的布线逻辑。源码见 <code>topology.py:381 · build_topology</code>、<code>preview_geometry.py:60 · _polygon_geometry</code>、<code>fbx.py:331 · export</code>。</p>
+<h3 id="chapter-5-三种公开面型">三种公开面型</h3>
+<div class="table-wrap" tabindex="0" role="region" aria-label="可横向滚动的数据表"><table>
+<thead>
+<tr class="header">
+<th>界面选择</th>
+<th><code>mode</code></th>
+<th>部件处理</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>全三角面</td>
+<td><code>triangles</code></td>
+<td>使用输入三角形及其排列</td>
+</tr>
+<tr class="even">
+<td>四边面和三角面</td>
+<td><code>quads_triangles</code></td>
+<td>有 CAD 单元记录时优先恢复规则四边单元；普通三角网格只合并满足条件的相邻三角对，其余保持三角</td>
+</tr>
+<tr class="odd">
+<td>允许多边面</td>
+<td><code>ngons</code></td>
+<td>恢复 CAD 曲面网格四边单元，在平面上提取尽可能完整的简单轮廓。可以得到 5、13 或更多边的面</td>
+</tr>
+</tbody>
+</table>
+</div><p>底层 <code>MODES</code> 还有历史 <code>quads</code> 模式，旧式整文件 CLI 可用，但分组 UI 和 v2 部件规则只接受表中三种。历史模式通过共享边中点和三角形重心把每个三角形细分成 3 个四边面，会增加面数。源码见 <code>staged.py:133 · _rules</code>、<code>topology.py:322 · _all_quads</code>。</p>
+<h3 id="chapter-5-从三角形恢复可编辑边">从三角形恢复可编辑边</h3>
+<p><strong>有 CAD 来源的规则曲面。</strong> <code>forgebridgeCadRuns</code> 把三角形分成 <code>grid</code> 和 <code>plane</code> 段。<code>grid</code> 中两个三角形共享原 CAD 单元对角线，按记录恢复一个四边面。计算另一条对角线若会造成折叠，就保留原来两个三角面。四边单元可以有受检查的翘曲；端盖交给平面算法。管身绕圆周和弯头都需要若干片来表达法线变化。对实心把手，平端盖可以各是一块十三边面。源码见 <code>topology.py:433 · _cad_layout</code>。</p>
+<p><strong>普通网格中的四边面。</strong> 共享边两侧的三角形须形成凸四边形，点严格共面、法线插值能兼容更换对角线。还会排除边长比超过 10 或角小于约 10°、大于约 170° 的细长组合。这些门槛属于普通网格配对；不能据此推断所有 CAD 单元都必须严格共面。源码见 <code>topology.py:247 · _mixed</code>、<code>topology.py:198 · _acceptable_quad</code>、<code>topology.py:218 · _normal_field_compatible</code>。</p>
+<p><strong>普通网格中的 N 边面。</strong> 对恰有两面拥有且方向相反的公共边，先用面法线夹角 <strong>0.05°</strong>、float32 舍入量级的平面容差及法线插值筛选。对整个候选区域再做一次共面和着色场检查，避免许多近似平面沿圆柱慢慢合成一张面。程序提取外圈，检查简单轮廓与三角覆盖，移除合格的内部边及不再引用的内部点。带孔或不满足条件的区域沿已有三角边分割，然后尝试再次合并相邻合格区域；无法合并的三角形保留。带孔平面有 CAD 轴时优先尝试来自孔框中心的方向。该流程没有「最多五边」或「最多十三边」的规则，也没有求全局最少面数的最优性证明。源码见 <code>polygon_merge.py:134 · _plane_edges</code>、<code>polygon_merge.py:244 · _patch_deviation</code>、<code>polygon_merge.py:298 · _cut_candidates</code>、<code>polygon_merge.py:430 · _pieces</code>、<code>polygon_merge.py:539 · merge</code>。</p>
+<p>带孔端盖若直接用它的外圈写成一个普通面，填充后孔会消失，这种情况下内外轮廓之间需要保留部分分割。凹多边形填充要依据其轮廓三角化；线框只显示多边形边界。把手端盖实例中，每个简单十三边面可填充为 11 个三角形，因此 143 个四边面与 2 个十三边面对应 <code>143×2 + 2×11 = 308</code> 个引擎三角形。</p>
+<h3 id="chapter-5-保存到-glb-和-fbx">保存到 GLB 和 FBX</h3>
+<div class="table-wrap" tabindex="0" role="region" aria-label="可横向滚动的数据表"><table>
+<thead>
+<tr class="header">
+<th>项目</th>
+<th>GLB</th>
+<th>FBX</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>实际写入</td>
+<td>本程序将曲面几何写为 glTF 2.0 三角 primitive；可编辑 N 边轮廓不会成为标准 glTF 面元</td>
+<td>自写的 FBX 二进制 7400 写出每个多边形的角点序列。末角索引以 <code>-index-1</code> 表示，法线可按面角写出</td>
+</tr>
+<tr class="even">
+<td>完整装配</td>
+<td>共享部件变体只附加一次，偏移修正 accessor、bufferView、材质和纹理索引；实例节点按原父子关系引用 mesh</td>
+<td>从已组装的 GLB 取几何；按节点面型可拆出不同布局变体。材质 primitive 和几何节点可能增加文件节点总数</td>
+</tr>
+<tr class="odd">
+<td>坐标</td>
+<td>输出 Y 向上、单位米。Z 向上源数据在根应用 <code>(x,y,z) → (x,z,-y)</code>，局部平移毫米转米</td>
+<td>顶点以米表示，<code>UnitScaleFactor=100</code>；重定位精度检查和可选 Blender 旋转辅助节点用于保持消费者的几何和装配变换</td>
+</tr>
+<tr class="even">
+<td>精度与边缘</td>
+<td>硬边法线可能要求同一空间点在属性数组中出现多次</td>
+<td>有 CAD 接缝记录时可共享控制点，同时保留不同面的面角法线。新多边面会检验消费者以 float32 读取时的退化和朝向</td>
+</tr>
+<tr class="odd">
+<td>验证</td>
+<td>查看 <code>file_counts.engine_triangles</code>，在目标引擎导入后按实例求和</td>
+<td>查看 <code>polygons/quads/ngons/side_histogram</code>；用 Blender 回读真实文件检验可编辑面，用 Godot 检验最终三角面</td>
+</tr>
+</tbody>
+</table>
+</div><p>全装配 GLB 的二进制按块组装并 4 字节对齐。FBX 的 Blender 兼容选项默认关闭，遇到特定近奇异欧拉旋转时才插入辅助节点。依赖节点路径的下游系统应同时核对父子关系和实际世界变换。源码见 <code>cad_export.py:88 · assemble</code>、<code>cad_export.py:33 · _append_part</code>、<code>fbx.py:150 · _weld_cad_controls</code>、<code>fbx.py:89 · _prepare_geometry_origin</code>、<code>fbx.py:290 · _BlenderRotationScene</code>。<a href="https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html">glTF 2.0 图元规范</a></p>
+<h3 id="chapter-5-大件导出为何有时提前报限">大件导出为何有时提前报限</h3>
+<p><code>build_topology</code> 每次按 primitive 做资源预估，默认保护值为 300 万输出面、400 万输入顶点、512 MiB 估算工作内存。历史全四边模式还需计算新增顶点。FBX 另对涉及四边混合／旧全四边的唯一几何累加预估，超过 600 万触发保护；该累加跳过三角与 N 边布局，并非所有整机导出一律限制 600 万三角面。GLB 容器总长须小于 2³² 字节。源码见 <code>topology.py:381 · build_topology</code>、<code>fbx.py:170 · _check_polygon_budget</code>、<code>cad_export.py:88 · assemble</code>。</p>
+<p><a href="#chapter-6">下一篇　参数决策与实测对照</a></p>
+</section><section id="chapter-6"><h2 id="chapter-6-06-参数决策与实测对照">06　参数决策与实测对照</h2>
+<h3 id="chapter-6-先从单位判断">先从单位判断</h3>
+<p>在部件面板输入 <strong>0.10</strong>，目标是保留基础三角面数的 <strong>10%</strong>。建立基础网格用的 <strong>0.1 mm</strong> 是长度偏差。视口还使用相对偏差系数 <strong>0.0015</strong>。它们分别作用于优化目标、基础离散和屏幕显示，改变一项不会自动改变另外两项。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="可横向滚动的数据表"><table>
+<thead>
+<tr class="header">
+<th>控制量</th>
+<th>交付版取值</th>
+<th>生效条件与取舍</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><code>ratio</code>／<code>--retain-ratio</code></td>
+<td>默认 1.00，范围 0.01–1.00；UI 步长 0.01</td>
+<td>1.00 保留基础三角几何，仍可选择布线。越小越倾向于减少面数；手填曲面角和质量检查均会影响实际结果。比例范围及其映射属于 ForgeBridge 产品决定</td>
+</tr>
+<tr class="even">
+<td><code>mode</code></td>
+<td>默认 <code>triangles</code>；另有 <code>quads_triangles</code>、<code>ngons</code></td>
+<td>编辑布线优先看 FBX；游戏引擎耗费优先看实际引擎三角数、顶点和材质。面型不进入减面几何键</td>
+</tr>
+<tr class="odd">
+<td>基础线性／角度偏差</td>
+<td>v2 固定 0.1 mm／12°；整文件 CLI 可单独传 <code>--linear</code>、<code>--angle</code></td>
+<td>建立可重复比较的基准网格。改它会同时改变初始面数、耗时和保留比例的分母。现有源码没有证明这组值对所有机械件最优</td>
+</tr>
+<tr class="even">
+<td><code>angle_deg</code>／<code>--surface-angle</code></td>
+<td>默认 0 表示自动，手动范围 1–90°</td>
+<td>CAD 采样才使用。手动角跳过按比例放宽的搜索；较大值允许更粗的圆周与弯头。<code>ratio=1</code> 时不进入重采样</td>
+</tr>
+<tr class="odd">
+<td><code>small_mm</code>／<code>--small-feature-mm</code></td>
+<td>默认 0 关闭，范围 0–100,000,000 mm</td>
+<td>以各方向的局部段长比较阈值。门槛越大，越多采样段有资格使用粗角；它不是按装配树层数或整件包围盒分类</td>
+</tr>
+<tr class="even">
+<td><code>rough_deg</code>／<code>--small-feature-angle</code></td>
+<td>默认 35°，范围 1–90°</td>
+<td>仅在 <code>small_mm&gt;0</code> 且局部长度严格小于门槛时，取基础角与粗角的较大值。粗角小于基础角时不会使该区域更密</td>
+</tr>
+<tr class="odd">
+<td><code>up</code></td>
+<td>默认 <code>z</code>，另可选 <code>y</code></td>
+<td>取决于源文件的向上轴，导出统一 Y 向上。模型横躺时先核对这个字段</td>
+</tr>
+<tr class="even">
+<td><code>blender_compatible</code></td>
+<td>默认关闭，仅 FBX</td>
+<td>针对特定欧拉旋转的消费者兼容策略，可能插入辅助节点。对节点路径有要求时同时核验层级</td>
+</tr>
+</tbody>
+</table>
+</div><p>界面值、字段校验与生效路线见 <code>gui.py:706 · Window._edit_options</code>、<code>surface_settings.py:18 · surface_settings</code>、<code>simplification.py:25 · validate_ratio</code>、<code>cad_source.py:180 · baseline</code>、<code>cad_cells.py:563 · tessellate</code>。</p>
+<h3 id="chapter-6-自动角度怎么算">自动角度怎么算</h3>
+<p>把 <code>r</code> 作为滑块归一化位置。<code>r≤0.5</code> 时为 <code>35−46r</code> 度，<code>r&gt;0.5</code> 时为 <code>21−18r</code> 度，起始角保留两位小数。控制点 0、0.5、1 分别对应 35°、12°、3°。UI 最低只能设 0.01；<code>r=1</code> 的数学映射值 3° 也不会触发实际重采样。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="可横向滚动的数据表"><table>
+<thead>
+<tr class="header">
+<th style="text-align: right;"><code>r</code></th>
+<th style="text-align: right;">自动起始角</th>
+<th>解释</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td style="text-align: right;">0.01</td>
+<td style="text-align: right;">34.54°</td>
+<td>对示例把手，自动预算随后放宽到 90°</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">0.10</td>
+<td style="text-align: right;">30.40°</td>
+<td>对示例把手无需放宽；对带孔板则继续放宽到约 75.80°</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">0.25</td>
+<td style="text-align: right;">23.50°</td>
+<td>调整保留率也会改变自动角的起点</td>
+</tr>
+<tr class="even">
+<td style="text-align: right;">0.50</td>
+<td style="text-align: right;">12.00°</td>
+<td>两段插值的交点</td>
+</tr>
+<tr class="odd">
+<td style="text-align: right;">0.75</td>
+<td style="text-align: right;">7.50°</td>
+<td>较密的初始采样</td>
+</tr>
+</tbody>
+</table>
+</div><p>全圆、单一有效角度为 <code>A</code> 时，<code>ceil(360/(0.95×A))</code> 给出近似的分段起点；实际代码还要通过严格的逐段角度比较、法线检查与共享边同步。12°、35°、60° 对应的这一公式值分别为 32、11、7。比如 <code>small_mm=5</code>、基础角 12°、粗角 60° 时，长度 4.99 mm、5.00 mm、5.01 mm 的判断结果依次为 60°、12°、12°。源码见 <code>surface_settings.py:8 · slider_angle</code>、<code>surface_settings.py:14 · angular_limit</code>、<code>cad_cells.py:241 · _curve_count</code>。</p>
+<h3 id="chapter-6-哪些取值有-moi-依据">哪些取值有 MoI 依据</h3>
+<div class="table-wrap" tabindex="0" role="region" aria-label="可横向滚动的数据表"><table>
+<thead>
+<tr class="header">
+<th>依据</th>
+<th>可以追溯的行为</th>
+<th>ForgeBridge 自己决定的部分</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>MoI v4 的既有 REA 研究记录</td>
+<td>滑块两段插值及 35°／12°／3°；小尺寸阈值默认关闭、粗角 35°；按 U/V 各自比较局部尺寸；圆弧候选使用 0.95 系数</td>
+<td>把用户输入的保留比例接到该滑块；以 OCCT 的等弧长样点和法线估算局部变化</td>
+</tr>
+<tr class="even">
+<td>MoI 的局部裁剪与写面证据</td>
+<td>记录中的一个孔分割分支比较孔框中心的两个方向；FBX 写面循环接受变化的角点数</td>
+<td>以当前已有三角边寻找可行切割，验收区域共面、法线及覆盖；用本项目的 FBX 编码器输出</td>
+</tr>
+<tr class="odd">
+<td>ForgeBridge 代码与样件回归</td>
+<td>自动角可二分放宽至 90°、容差区间 0.25°、目标余量 2 三角；三档 meshoptimizer 预算；小件 2%–12% 的权重区间；局部轮廓保护</td>
+<td>这些属于本项目的策略或经验阈值。今后调参应对照样件与目标视距，不能据此声称具有普适最优值</td>
+</tr>
+</tbody>
+</table>
+</div><p>现有材料支持的是上述<strong>局部参数和决策</strong>。任意裁剪 NURBS 的完整 UV 递归树、全部异常分支及 MoI 整程序同输入的面数与耗时，均没有端到端等价证据。ForgeBridge 的普通平面合并、meshoptimizer 封装、误差验收和整机缓存有各自的源码。历史研究文档中的早期首开步骤已由 0.10.0 的原生 CAD 首屏取代。<a href="https://chatgpt.com/library?file_id=libfile_296952baa7cc819188a23796ab1a54b8&amp;account_id=personal">MoI v4 局部行为研究记录</a> · <a href="https://moi3d.com/4.0/docs/moi_command_reference11.htm">MoI 官方网格选项手册</a></p>
+<h3 id="chapter-6-同一个把手五种结果">同一个把手，五种结果</h3>
+<p>双把手安装板的左把手基础为 <strong>4,076 三角形、2,438 个网格顶点、7 个 CAD 面</strong>。下表是本次用 0.10.0 重跑的部件几何。前四行均写出单件 FBX，并用 Blender 4.3.2 重新导入文件，核对可编辑面、边数分布、控制点和三角数。最后一行专测自动预算上限。</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="可横向滚动的数据表"><table>
+<thead>
+<tr class="header">
+<th>设置</th>
+<th style="text-align: right;">实际基础角</th>
+<th style="text-align: right;">引擎三角面</th>
+<th style="text-align: right;">网格顶点</th>
+<th style="text-align: right;">FBX 可编辑面</th>
+<th style="text-align: right;">FBX 控制点</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>0.10，自动，允许多边面</td>
+<td style="text-align: right;">30.40°</td>
+<td style="text-align: right;">308</td>
+<td style="text-align: right;">182</td>
+<td style="text-align: right;">145（143 四边＋2 个十三边）</td>
+<td style="text-align: right;">156</td>
+</tr>
+<tr class="even">
+<td>同参数，只换四边＋三角</td>
+<td style="text-align: right;">30.40°</td>
+<td style="text-align: right;">308</td>
+<td style="text-align: right;">182</td>
+<td style="text-align: right;">155（153 四边＋2 三角）</td>
+<td style="text-align: right;">156</td>
+</tr>
+<tr class="odd">
+<td>0.10，手动 12°，小于 5 mm 时用 60°，允许多边面</td>
+<td style="text-align: right;">12°</td>
+<td style="text-align: right;">220</td>
+<td style="text-align: right;">126</td>
+<td style="text-align: right;">107（105 四边＋2 个七边）</td>
+<td style="text-align: right;">112</td>
+</tr>
+<tr class="even">
+<td>0.10，手动 60°，允许多边面</td>
+<td style="text-align: right;">60°</td>
+<td style="text-align: right;">108</td>
+<td style="text-align: right;">70</td>
+<td style="text-align: right;">51（49 四边＋2 个七边）</td>
+<td style="text-align: right;">56</td>
+</tr>
+<tr class="odd">
+<td>0.01，自动，允许多边面</td>
+<td style="text-align: right;">90°</td>
+<td style="text-align: right;">76</td>
+<td style="text-align: right;">50</td>
+<td style="text-align: right;">此轮未单独统计</td>
+<td style="text-align: right;">此轮未单独统计</td>
+</tr>
+</tbody>
+</table>
+</div><p>这同时说明比例可从两侧偏离。0.10 的名义目标约 408，实际 308；0.01 的名义目标约 41，实际 76，此时角度已经到上限。端盖边数、共享边和局部采样条件都会限制可用的离散结果。</p>
+<h3 id="chapter-6-实际调参顺序">实际调参顺序</h3>
+<ol type="1">
+<li><strong>先定交付口径。</strong> 需要人工编辑端盖和布线，保存 FBX 并记录可编辑面；需要评估 Godot 性能，比较实导后的三角面、顶点及实例。让比较使用相同的装配范围、摄像机距离和画面尺寸。</li>
+<li><strong>先改一个部件。</strong> 记录 <code>ratio</code>、实际 <code>surface_parameters</code>、原始和结果计数。自动档足够时保留它；把手需要更粗时，用手动角做一轮对照。</li>
+<li><strong>区分局部过密和整体过粗。</strong> 细管圆周过密、弯头整体仍需平滑时，优先试局部尺寸与粗角组合。若普通网格路线在小孔附近过密，应检查 <code>local_detail</code> 的候选和接口锁点。</li>
+<li><strong>留出人工验收依据。</strong> 对比远景、相同近景和叠线，检查轮廓、孔的可见性、接缝和反光。历史把手研究中，60° 档单向采样最大距离约 1.584 mm，自动档约 0.421 mm；这是该历史样件的采样结果，不能当作当前任意模型的误差界。<a href="https://chatgpt.com/library?file_id=libfile_296952baa7cc819188a23796ab1a54b8&amp;account_id=personal">历史测量口径</a></li>
+</ol>
+<p><a href="#chapter-7">下一篇　接手验证与排错</a></p>
+</section><section id="chapter-7"><h2 id="chapter-7-07-接手验证与排错">07　接手验证与排错</h2>
+<h3 id="chapter-7-从零验证一轮局部工作流">从零验证一轮局部工作流</h3>
+<p>下面是 Windows PowerShell 示例。在解压的 <code>ForgeBridge_0.10.0</code> 根目录运行，每次生成新的临时目录，原 STEP 和既有项目不会被覆盖。第一段生成一个直径 20 mm、高 40 mm 的圆柱，不需要下载任何测试模型。也可以把 <code>$source</code> 换成自己的 STEP，按表中 ID 指定要处理的部件。几何和分步接口已在 Linux 同版源码上运行；以下 PowerShell 写法未在 Windows 真机上执行。</p>
+<pre class="powershell"><code>$py = (Resolve-Path '.\runtime\python.exe').Path
+$run = Join-Path ([IO.Path]::GetTempPath()) ('ForgeBridge-' + [Guid]::NewGuid())
+[void][IO.Directory]::CreateDirectory($run)
+$source = Join-Path $run 'cylinder.step'
+$draft = Join-Path $run 'draft'
+$work = Join-Path $run 'work'
+$req = Join-Path $run 'request.json'
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+[Console]::OutputEncoding = $utf8
+$OutputEncoding = $utf8
+$env:PYTHONIOENCODING = 'utf-8'
+
+@'
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
+from OCP.IFSelect import IFSelect_RetDone
+from OCP.STEPControl import STEPControl_AsIs, STEPControl_Writer
+import sys
+writer = STEPControl_Writer()
+assert writer.Transfer(BRepPrimAPI_MakeCylinder(10., 40.).Shape(), STEPControl_AsIs) == IFSelect_RetDone
+assert writer.Write(sys.argv[1]) == IFSelect_RetDone
+'@ | &amp; $py - $source
+if ($LASTEXITCODE -ne 0) { throw '圆柱生成失败' }
+
+function Invoke-Stage([string[]]$StageArgs) {
+    $lines = @(&amp; $py -m forgebridge.staged @StageArgs)
+    if ($LASTEXITCODE -ne 0) { throw ($lines -join [Environment]::NewLine) }
+    $events = @($lines | Where-Object { $_.StartsWith('FORGEBRIDGE:') } |
+        ForEach-Object { $_.Substring('FORGEBRIDGE:'.Length) | ConvertFrom-Json })
+    $last = $events | Where-Object { $_.event -eq 'done' } | Select-Object -Last 1
+    if ($null -eq $last) { throw '工作进程没有返回 done 事件' }
+    return $last.result
+}
+$opened = Invoke-Stage -StageArgs @('load', $source, $draft, '--up', 'z')
+$opened.tree | Format-Table id,parent,name,definition,cad_faces</code></pre>
+<p>对该圆柱，首次打开应见 3 个 CAD 面、0 个转换三角面，草稿中没有 GLB。下段选取圆柱的唯一几何实例。若替换为装配，请根据上表把 <code>$id</code> 改为实际实例 ID；按名称选择可能碰到重名零件。</p>
+<pre class="powershell"><code>$id = [string](@($opened.tree | Where-Object { $_.cad_faces -gt 0 })[0].id)
+$edits = @{}
+$edits[$id] = @{ ratio = 0.10; mode = 'ngons' }
+function Save-Request($data) {
+    $json = ConvertTo-Json -InputObject $data -Depth 8
+    [IO.File]::WriteAllText($req, $json, $utf8)
+}
+Save-Request @{ revision=$opened.revision; edits=$edits; output_format='FBX' }
+$baseName = Join-Path $run 'assembly.glb'
+$saved = Invoke-Stage -StageArgs @('commit', $opened.project, $baseName,
+    '--work', $work, '--request', $req)
+$saved.scope | ConvertTo-Json -Depth 6
+
+Save-Request @{ revision=$saved.revision; edits=$edits; output_format='FBX' }
+$again = Invoke-Stage -StageArgs @('apply', $saved.project, '--work', $work, '--request', $req)
+$again.scope | ConvertTo-Json -Depth 6
+
+Save-Request @{ revision=$again.revision; output_format='FBX' }
+$file = Join-Path $run 'assembly-final.fbx'
+$exported = Invoke-Stage -StageArgs @('export', $again.project, $file,
+    '--work', $work, '--request', $req)
+$exported.file_counts | ConvertTo-Json -Depth 6
+$exported.output</code></pre>
+<p><code>commit</code> 带 <code>edits</code> 时，<code>assembly.glb</code> 用作工作记录命名依据。这一步产生 <code>assembly.glb.forgebridge.json</code> 并只处理选中的实例；真正整机文件在显式 <code>export</code> 时写出。重复执行相同设置应见 <code>cad_definitions_read=[]</code>、<code>computed=0</code>、<code>reused=1</code>。请求文件使用无 BOM 的 UTF-8，以匹配 <code>staged.main</code> 的读取方式。</p>
+<h3 id="chapter-7-一次复核应该留下哪些证据">一次复核应该留下哪些证据</h3>
+<div class="table-wrap" tabindex="0" role="region" aria-label="可横向滚动的数据表"><table>
+<thead>
+<tr class="header">
+<th>检查</th>
+<th>在 0.10.0 可对照的结果</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>初开与首个部件</td>
+<td>双把手安装板 8 个节点、7 个有曲面的实例、合计 84 个 CAD 面；初开 0 个转换三角面、草稿 0 个 GLB。左把手 ID 2 对应 CAD 定义 1</td>
+</tr>
+<tr class="even">
+<td>布线与导入</td>
+<td>仅左把手应用 0.10 自动多边面后，整套为 9,532 个引擎三角面。0.10.0 发布验证在 Godot 4.3 中回读 GLB 和 FBX，均为 7 个网格部件、9,532 个三角面。本次重跑后再用 Blender 4.3.2 回读 FBX，得到 9,369 个可编辑面、7,826 个控制点和 9,532 个三角面</td>
+</tr>
+<tr class="odd">
+<td>大装配局部读取</td>
+<td>发布验证样件 1,685 个节点、1,428 个有曲面的实例、1,314 份独立 CAD 定义。两组各选四个实例，两次分别读 3 份定义；重复第一组读 0 份，复用 4 次。独立工作进程验证时只向它提供这 6 份定义，记录仍含全树</td>
+</tr>
+<tr class="even">
+<td>大装配完整导出</td>
+<td>同一装配上述两组应用后，按实例计，基础 6,061,466 个三角面，GLB 和 FBX 报告均为 6,047,740 个引擎三角面。该行是发布时的导出报告，大装配的这个数没有在本次重新使用 Godot 回读</td>
+</tr>
+<tr class="odd">
+<td>视口与工程</td>
+<td>发布验证覆盖原生 CAD 的单选、多选、三种显示、绿橙优先级、150% 缩放拾取、相机交互、恢复单件、新旧记录共存及 FBX 跨盘预览。打包的第三方 Windows 库仅做静态完整性校验</td>
+</tr>
+<tr class="even">
+<td>默认路径与替代路径</td>
+<td>双把手示例的三种角度见 <a href="#chapter-6">参数决策</a>；规则曲面、带极点球体与微小凹槽的路径分别见 <a href="#chapter-3">CAD 采样</a> 和 <a href="#chapter-4">普通网格减面</a></td>
+</tr>
+</tbody>
+</table>
+</div><p>对自己的模型，可固定相机和目标显示分辨率，同屏核对原始 CAD、处理后实体、叠加线框，并用目标引擎回读。除了面数，把硬边反光、孔洞是否贯通、装配相对位置、实例数、材质缝和多选状态列入同一轮验收。比较性能时分别记录首次 STEP 解析、首次视图绘制、局部冷／热缓存和显式整机导出时间；不同硬件的单次耗时不可直接比较。</p>
+<h3 id="chapter-7-从症状找到源码">从症状找到源码</h3>
+<div class="table-wrap" tabindex="0" role="region" aria-label="可横向滚动的数据表"><table>
+<thead>
+<tr class="header">
+<th>症状</th>
+<th>第一项检查</th>
+<th>继续定位</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>打开文件后就看到大量三角对角线</td>
+<td>读 <code>schema</code>，确认打开的是 STEP/STP 还是 v1 网格记录，再看数据阶段和可视化方式</td>
+<td><code>gui.py:261 · Window._switch_mesh</code>、<code>cad_view.py:279 · CadView._display</code></td>
+</tr>
+<tr class="even">
+<td>选一个部件，日志像在读全机</td>
+<td>检查工作进程动作是否是 <code>apply</code>，以及 <code>scope.selected</code> 和 <code>cad_definitions_read</code>。根节点的叶子集合可能等于整个装配</td>
+<td><code>cad_workspace.py:278 · process</code>、<code>part_tree.py:63 · PartTree.set_parts</code></td>
+</tr>
+<tr class="odd">
+<td>设置了角度，把手面数却几乎不变</td>
+<td>检查 <code>ratio&lt;1</code>、<code>surface_parameters</code>、<code>cad_fallback</code> 和 primitive 个数。若绑定前就退出，回退原因可以为空</td>
+<td><code>cad_cells.py:206 · bind</code>、<code>simplification.py:287 · simplify_glb</code></td>
+</tr>
+<tr class="even">
+<td>遇到 <code>NCollection_IndexedMap::FindKey</code></td>
+<td>先区分基础 STEP 读取／离散与可选 CAD 重采样。后者对列举的 OCP 异常可局部回退。若基础阶段或导出阶段失败，保留阶段、实例 ID 和错误原文继续排查</td>
+<td><code>cad_cells.py:541 · _read_cached_shape</code>、<code>cad_source.py:180 · baseline</code></td>
+</tr>
+<tr class="odd">
+<td>FBX 在引擎里全是三角形</td>
+<td>查看实际文件写入报告的 <code>side_histogram</code>，再用建模软件以可编辑面方式回读。GPU 导入器可以再次三角化</td>
+<td><code>fbx.py:331 · export</code>、<code>topology.py:66 · polygon_buffers</code></td>
+</tr>
+<tr class="even">
+<td>预览正确但整机输出错位、重名件一起变化</td>
+<td>检查规则键为实例 ID、父子局部变换仅应用一次、Z/Y 转换只在根进行、FBX 辅助节点设置</td>
+<td><code>cad_export.py:13 · local_matrix</code>、<code>cad_export.py:88 · assemble</code>、<code>mesh_variants.py:61 · LayoutScene</code></td>
+</tr>
+<tr class="odd">
+<td>移动工作记录后打不开</td>
+<td>核对配套目录名、<code>identity</code>、是否跨盘保存，确认树条目指向的 XBF 仍存在</td>
+<td><code>cad_workspace.py:43 · store_for</code></td>
+</tr>
+<tr class="even">
+<td>导出报告面数对，结构仍有视觉问题</td>
+<td>检查端盖内孔、接缝、单精度朝向与强制回退。结构校验、单向距离采样和视觉验收回答的是不同问题</td>
+<td><code>output_quality.py:240 · audit</code>、<code>fbx.py:196 · _validate_polygon_float32</code></td>
+</tr>
+</tbody>
+</table>
+</div><h3 id="chapter-7-交给下一位开发者的修改入口">交给下一位开发者的修改入口</h3>
+<ul>
+<li>改首开、缓存或选取范围，先走 <code>staged load → commit → apply → export</code> 这一条真实入口，同时测试同定义多实例、改同一组两次和修改另一组。</li>
+<li>改细管密度，先核对 CAD 候选资格、实际角度与共享边分段。改细槽凹陷，先核对真实分支及 <code>local_detail</code> 的触发条件。改端盖多边面，优先在平面合并和导出布线上验证，无须一开始就调质量容差。</li>
+<li>改缓存所代表的几何语义时，检查版本参与的几何键以及旧 <code>variants.key</code> 的直接引用方式。用已有记录验证升级，明确是否保留旧结果或需要重新对选中部件应用规则。</li>
+<li>提交结论应注明源包版本、节点 ID、实际分支、参数、前后计数、冷／热读取量、导出后回读结果，以及尚未实机验证的环境。源码包未附测试模型或开发测试目录；上面的圆柱可就地生成。</li>
+</ul>
+<p><a href="#chapter-0">返回阅读入口</a></p>
+</section></main></div><script>
+const links=[...document.querySelectorAll('nav a')], sections=[...document.querySelectorAll('main>section')];
+function mark(){let last=0;for(let i=0;i<sections.length;i++){if(sections[i].getBoundingClientRect().top<innerHeight*.32)last=i;else break}
+links.forEach((a,i)=>i===last?a.setAttribute('aria-current','location'):a.removeAttribute('aria-current'))}
+let queued=false;addEventListener('scroll',()=>{if(!queued){queued=true;requestAnimationFrame(()=>{mark();queued=false})}},{passive:true});mark();
+document.querySelector('.print').addEventListener('click',()=>window.print());
+document.querySelector('.mobile').addEventListener('click',e=>{if(e.target.closest('a'))e.currentTarget.querySelector('details').open=false});
+</script></body></html>

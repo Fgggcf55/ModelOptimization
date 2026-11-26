@@ -1,0 +1,802 @@
+{
+  "suite": "t05",
+  "title": "GLB/FBX 导出校验",
+  "checks": [
+    {
+      "check": "box.glb_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "box.glb_no_nan",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "box.glb_report_instance_weighted",
+      "ok": true,
+      "detail": "got=12 want=12"
+    },
+    {
+      "check": "box.glb_report_vertices",
+      "ok": true,
+      "detail": "got=24 want=24"
+    },
+    {
+      "check": "box.glb_unique_triangles",
+      "ok": true,
+      "detail": "got=12 want=12"
+    },
+    {
+      "check": "box.glb_nodes",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "box.glb_parent_links",
+      "ok": true,
+      "detail": "got={0: None} want={0: None}"
+    },
+    {
+      "check": "box.glb_mesh_per_variant",
+      "ok": true,
+      "detail": "{(0, 'a38118021c9bf2106d120a43e3fcc43c28049181dd1b5f56f4ebece26ec45624'): {0}}"
+    },
+    {
+      "check": "box.glb_mesh_count",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "box.glb_normals_unit",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "box.glb_accessor_1_minmax",
+      "ok": true,
+      "detail": "([0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.1, 0.06, 0.03], [0.10000000149011612, 0.05999999865889549, 0.029999999329447746])"
+    },
+    {
+      "check": "box.glb_material_indices",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "box.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "box.fbx_version",
+      "ok": true,
+      "detail": "got=7400 want=7400"
+    },
+    {
+      "check": "box.fbx_unit_scale",
+      "ok": true,
+      "detail": "got=100.0 want=100.0 +-1e-09"
+    },
+    {
+      "check": "box.fbx_engine_unique",
+      "ok": true,
+      "detail": "got=12 want=12"
+    },
+    {
+      "check": "box.fbx_report_instance_weighted",
+      "ok": true,
+      "detail": "got=12 want=12"
+    },
+    {
+      "check": "box.fbx_geometry_per_variant",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "box.fbx_matches_glb_bounds",
+      "ok": true,
+      "detail": "([0.0, 0.0, -0.05999999865889549], [0.10000000149011612, 0.029999999329447746, 0.0], [0.0, 0.0, -0.05999999865889549], [0.10000000149011612, 0.02999999932944775, 1.8369701576615463e-18])"
+    },
+    {
+      "check": "box.glb_placement",
+      "ok": true,
+      "detail": "([0.0, 0.0, -0.05999999865889549], [0.10000000149011612, 0.029999999329447746, 0.0], [0.0, 0.0, -0.05999999865889549], [0.10000000149011612, 0.029999999329447746, 0.0])"
+    },
+    {
+      "check": "box.fbx_placement",
+      "ok": true,
+      "detail": "([0.0, 0.0, -0.05999999865889549], [0.10000000149011612, 0.02999999932944775, 1.8369701576615463e-18], [0.0, 0.0, -0.05999999865889549], [0.10000000149011612, 0.029999999329447746, 0.0])"
+    },
+    {
+      "check": "cylinder.glb_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "cylinder.glb_no_nan",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "cylinder.glb_report_instance_weighted",
+      "ok": true,
+      "detail": "got=24 want=24"
+    },
+    {
+      "check": "cylinder.glb_report_vertices",
+      "ok": true,
+      "detail": "got=28 want=28"
+    },
+    {
+      "check": "cylinder.glb_unique_triangles",
+      "ok": true,
+      "detail": "got=24 want=24"
+    },
+    {
+      "check": "cylinder.glb_nodes",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "cylinder.glb_parent_links",
+      "ok": true,
+      "detail": "got={0: None} want={0: None}"
+    },
+    {
+      "check": "cylinder.glb_mesh_per_variant",
+      "ok": true,
+      "detail": "{(0, '168274dd2f07914581ecac76295a53dd1ee2d1761c0bbc08f70db2a4e2ac29b6'): {0}}"
+    },
+    {
+      "check": "cylinder.glb_mesh_count",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "cylinder.glb_normals_unit",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "cylinder.glb_accessor_0_minmax",
+      "ok": true,
+      "detail": "([-0.009009689092636108, -0.009749279357492924, 0.0], [-0.009009689092636108, -0.009749279357492924, 0.0], [0.009999999776482582, 0.009749279357492924, 0.03999999910593033], [0.009999999776482582, 0.009749279357492924, 0.03999999910593033])"
+    },
+    {
+      "check": "cylinder.glb_material_indices",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "cylinder.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "cylinder.fbx_version",
+      "ok": true,
+      "detail": "got=7400 want=7400"
+    },
+    {
+      "check": "cylinder.fbx_unit_scale",
+      "ok": true,
+      "detail": "got=100.0 want=100.0 +-1e-09"
+    },
+    {
+      "check": "cylinder.fbx_engine_unique",
+      "ok": true,
+      "detail": "got=24 want=24"
+    },
+    {
+      "check": "cylinder.fbx_report_instance_weighted",
+      "ok": true,
+      "detail": "got=24 want=24"
+    },
+    {
+      "check": "cylinder.fbx_geometry_per_variant",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "cylinder.fbx_matches_glb_bounds",
+      "ok": true,
+      "detail": "([-0.009009689092636108, 0.0, -0.009749279357492924], [0.009999999776482582, 0.03999999910593033, 0.009749279357492924], [-0.009009689092636108, -5.969711879573537e-19, -0.009749279357492924], [0.009999999776482582, 0.03999999910593033, 0.009749279357492925])"
+    },
+    {
+      "check": "cylinder.glb_placement",
+      "ok": true,
+      "detail": "([-0.009009689092636108, 0.0, -0.009749279357492924], [0.009999999776482582, 0.03999999910593033, 0.009749279357492924], [-0.009009689092636108, 0.0, -0.009749279357492924], [0.009999999776482582, 0.03999999910593033, 0.009749279357492924])"
+    },
+    {
+      "check": "cylinder.fbx_placement",
+      "ok": true,
+      "detail": "([-0.009009689092636108, -5.969711879573537e-19, -0.009749279357492924], [0.009999999776482582, 0.03999999910593033, 0.009749279357492925], [-0.009009689092636108, 0.0, -0.009749279357492924], [0.009999999776482582, 0.03999999910593033, 0.009749279357492924])"
+    },
+    {
+      "check": "cylinder.glb_cad_extras",
+      "ok": true,
+      "detail": "['forgebridgeCadParameters', 'forgebridgeCadRuns', 'forgebridgeCadSeams']"
+    },
+    {
+      "check": "cylinder.glb_cad_runs_nonempty",
+      "ok": true,
+      "detail": "3"
+    },
+    {
+      "check": "plate_holes.glb_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "plate_holes.glb_no_nan",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "plate_holes.glb_report_instance_weighted",
+      "ok": true,
+      "detail": "got=128 want=128"
+    },
+    {
+      "check": "plate_holes.glb_report_vertices",
+      "ok": true,
+      "detail": "got=124 want=124"
+    },
+    {
+      "check": "plate_holes.glb_unique_triangles",
+      "ok": true,
+      "detail": "got=128 want=128"
+    },
+    {
+      "check": "plate_holes.glb_nodes",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "plate_holes.glb_parent_links",
+      "ok": true,
+      "detail": "got={0: None} want={0: None}"
+    },
+    {
+      "check": "plate_holes.glb_mesh_per_variant",
+      "ok": true,
+      "detail": "{(0, 'd2773c4b5d54484a581f3ddea0f407c85ab8032e6dec2f6308cb4537a01bdea7'): {0}}"
+    },
+    {
+      "check": "plate_holes.glb_mesh_count",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "plate_holes.glb_normals_unit",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "plate_holes.glb_accessor_0_minmax",
+      "ok": true,
+      "detail": "([0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.10000000149011612, 0.05999999865889549, 0.004999999888241291], [0.10000000149011612, 0.05999999865889549, 0.004999999888241291])"
+    },
+    {
+      "check": "plate_holes.glb_material_indices",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "plate_holes.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "plate_holes.fbx_version",
+      "ok": true,
+      "detail": "got=7400 want=7400"
+    },
+    {
+      "check": "plate_holes.fbx_unit_scale",
+      "ok": true,
+      "detail": "got=100.0 want=100.0 +-1e-09"
+    },
+    {
+      "check": "plate_holes.fbx_engine_unique",
+      "ok": true,
+      "detail": "got=128 want=128"
+    },
+    {
+      "check": "plate_holes.fbx_report_instance_weighted",
+      "ok": true,
+      "detail": "got=128 want=128"
+    },
+    {
+      "check": "plate_holes.fbx_geometry_per_variant",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "plate_holes.fbx_matches_glb_bounds",
+      "ok": true,
+      "detail": "([0.0, 0.0, -0.05999999865889549], [0.10000000149011612, 0.004999999888241291, 0.0], [0.0, 0.0, -0.05999999865889549], [0.10000000149011612, 0.0049999998882412945, 3.0616169294359104e-19])"
+    },
+    {
+      "check": "plate_holes.glb_placement",
+      "ok": true,
+      "detail": "([0.0, 0.0, -0.05999999865889549], [0.10000000149011612, 0.004999999888241291, 0.0], [0.0, 0.0, -0.05999999865889549], [0.10000000149011612, 0.004999999888241291, 0.0])"
+    },
+    {
+      "check": "plate_holes.fbx_placement",
+      "ok": true,
+      "detail": "([0.0, 0.0, -0.05999999865889549], [0.10000000149011612, 0.0049999998882412945, 3.0616169294359104e-19], [0.0, 0.0, -0.05999999865889549], [0.10000000149011612, 0.004999999888241291, 0.0])"
+    },
+    {
+      "check": "plate_holes.glb_cad_extras",
+      "ok": true,
+      "detail": "['forgebridgeCadParameters', 'forgebridgeCadRuns', 'forgebridgeCadSeams']"
+    },
+    {
+      "check": "plate_holes.glb_cad_runs_nonempty",
+      "ok": true,
+      "detail": "12"
+    },
+    {
+      "check": "assembly.glb_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "assembly.glb_no_nan",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "assembly.glb_report_instance_weighted",
+      "ok": true,
+      "detail": "got=60 want=60"
+    },
+    {
+      "check": "assembly.glb_report_vertices",
+      "ok": true,
+      "detail": "got=80 want=80"
+    },
+    {
+      "check": "assembly.glb_unique_triangles",
+      "ok": true,
+      "detail": "got=36 want=36"
+    },
+    {
+      "check": "assembly.glb_nodes",
+      "ok": true,
+      "detail": "got=5 want=5"
+    },
+    {
+      "check": "assembly.glb_parent_links",
+      "ok": true,
+      "detail": "got={0: None, 1: 0, 2: 1, 3: 1, 4: 0} want={0: None, 1: 0, 2: 1, 3: 1, 4: 0}"
+    },
+    {
+      "check": "assembly.glb_mesh_per_variant",
+      "ok": true,
+      "detail": "{(0, 'b2e6f454a4fe938578f99956a243c57e0f260089894e447f97e0c2e2f638b5a2'): {0}, (1, '59be0a194c9c05102272a4f19e56cf262b85317f3a7fe5aa7369b280d080ebb1'): {1}}"
+    },
+    {
+      "check": "assembly.glb_mesh_count",
+      "ok": true,
+      "detail": "got=2 want=2"
+    },
+    {
+      "check": "assembly.glb_normals_unit",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "assembly.glb_accessor_0_minmax",
+      "ok": true,
+      "detail": "([-0.002702906494960189, -0.002924783620983362, 0.0], [-0.002702906494960189, -0.002924783620983362, 0.0], [0.003000000026077032, 0.002924783620983362, 0.012000000104308128], [0.003000000026077032, 0.002924783620983362, 0.012000000104308128])"
+    },
+    {
+      "check": "assembly.glb_material_indices",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "assembly.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "assembly.fbx_version",
+      "ok": true,
+      "detail": "got=7400 want=7400"
+    },
+    {
+      "check": "assembly.fbx_unit_scale",
+      "ok": true,
+      "detail": "got=100.0 want=100.0 +-1e-09"
+    },
+    {
+      "check": "assembly.fbx_engine_unique",
+      "ok": true,
+      "detail": "got=36 want=36"
+    },
+    {
+      "check": "assembly.fbx_report_instance_weighted",
+      "ok": true,
+      "detail": "got=60 want=60"
+    },
+    {
+      "check": "assembly.fbx_geometry_per_variant",
+      "ok": true,
+      "detail": "got=2 want=2"
+    },
+    {
+      "check": "assembly.fbx_matches_glb_bounds",
+      "ok": true,
+      "detail": "([-0.002702906494960189, 0.0, -0.04292478362098336], [0.04999999955296516, 0.01700000010430813, 0.002924783620983362], [-0.002702906494960189, 0.0, -0.04292478362098336], [0.04999999955296516, 0.01700000010430813, 0.0029247836209833635])"
+    },
+    {
+      "check": "assembly.glb_placement",
+      "ok": true,
+      "detail": "([-0.002702906494960189, 0.0, -0.04292478362098336], [0.04999999955296516, 0.01700000010430813, 0.002924783620983362], [-0.002702906494960189, 0.0, -0.04292478362098336], [0.04999999955296516, 0.01700000010430813, 0.002924783620983362])"
+    },
+    {
+      "check": "assembly.fbx_placement",
+      "ok": true,
+      "detail": "([-0.002702906494960189, 0.0, -0.04292478362098336], [0.04999999955296516, 0.01700000010430813, 0.0029247836209833635], [-0.002702906494960189, 0.0, -0.04292478362098336], [0.04999999955296516, 0.01700000010430813, 0.002924783620983362])"
+    },
+    {
+      "check": "assembly_many.glb_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "assembly_many.glb_no_nan",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "assembly_many.glb_report_instance_weighted",
+      "ok": true,
+      "detail": "got=1440 want=1440"
+    },
+    {
+      "check": "assembly_many.glb_report_vertices",
+      "ok": true,
+      "detail": "got=2880 want=2880"
+    },
+    {
+      "check": "assembly_many.glb_unique_triangles",
+      "ok": true,
+      "detail": "got=12 want=12"
+    },
+    {
+      "check": "assembly_many.glb_nodes",
+      "ok": true,
+      "detail": "got=122 want=122"
+    },
+    {
+      "check": "assembly_many.glb_parent_links",
+      "ok": true,
+      "detail": "got={0: None, 1: 0, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1, 7: 1, 8: 1, 9: 1, 10: 1, 11: 1, 12: 1, 13: 1, 14: 1, 15: 1, 16: 1, 17: 1, 18: 1, 19: 1, 20: 1, 21: 1, 22: 1, 23: 1, 24: 1, 25: 1, 26: 1, 27: 1, 28: 1, 29: 1, 30: 1, 31: 1, 32: 1, 33: 1, 34: 1, 35: 1, 36: 1, 37: 1, 38: 1, 39: 1, 40: 1, 41: 1, 42: 1, 43: 1, 44: 1, 45: 1, 46: 1, 47: 1, 48: 1, 49: 1, 50: 1, 51: 1, 52: 1, 53: 1, 54: 1, 55: 1, 56: 1, 57: 1, 58: 1, 59: 1, 60: 1, 61: 1, 62: 1, 63: 1, 64: 1, 65: 1, 66: 1, 67: 1, 68: 1, 69: 1, 70: 1, 71: 1, 72: 1, 73: 1, 74: 1, 75: 1, 76: 1, 77: 1, 78: 1, 79: 1, 80: 1, 81: 1, 82: 1, 83: 1, 84: 1, 85: 1, 86: 1, 87: 1, 88: 1, 89: 1, 90: 1, 91: 1, 92: 1, 93: 1, 94: 1, 95: 1, 96: 1, 97: 1, 98: 1, 99: 1, 100: 1, 101: 1, 102: 1, 103: 1, 104: 1, 105: 1, 106: 1, 107: 1, 108: 1, 109: 1, 110: 1, 111: 1, 112: 1, 113: 1, 114: 1, 115: 1, 116: 1, 117: 1, 118: 1, 119: 1, 120: 1, 121: 1} want={0: None, 1: 0, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1, 7: 1, 8: 1, 9: 1, 10: 1, 11: 1, 12: 1, 13: 1, 14: 1, 15: 1, 16: 1, 17: 1, 18: 1, 19: 1, 20: 1, 21: 1, 22: 1, 23: 1, 24: 1, 25: 1, 26: 1, 27: 1, 28: 1, 29: 1, 30: 1, 31: 1, 32: 1, 33: 1, 34: 1, 35: 1, 36: 1, 37: 1, 38: 1, 39: 1, 40: 1, 41: 1, 42: 1, 43: 1, 44: 1, 45: 1, 46: 1, 47: 1, 48: 1, 49: 1, 50: 1, 51: 1, 52: 1, 53: 1, 54: 1, 55: 1, 56: 1, 57: 1, 58: 1, 59: 1, 60: 1, 61: 1, 62: 1, 63: 1, 64: 1, 65: 1, 66: 1, 67: 1, 68: 1, 69: 1, 70: 1, 71: 1, 72: 1, 73: 1, 74: 1, 75: 1, 76: 1, 77: 1, 78: 1, 79: 1, 80: 1, 81: 1, 82: 1, 83: 1, 84: 1, 85: 1, 86: 1, 87: 1, 88: 1, 89: 1, 90: 1, 91: 1, 92: 1, 93: 1, 94: 1, 95: 1, 96: 1, 97: 1, 98: 1, 99: 1, 100: 1, 101: 1, 102: 1, 103: 1, 104: 1, 105: 1, 106: 1, 107: 1, 108: 1, 109: 1, 110: 1, 111: 1, 112: 1, 113: 1, 114: 1, 115: 1, 116: 1, 117: 1, 118: 1, 119: 1, 120: 1, 121: 1}"
+    },
+    {
+      "check": "assembly_many.glb_mesh_per_variant",
+      "ok": true,
+      "detail": "{(0, '033323a0509f56fa5aeb8b7391a59b4a15a674479d33561a3fccae381b031a5b'): {0}}"
+    },
+    {
+      "check": "assembly_many.glb_mesh_count",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "assembly_many.glb_normals_unit",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "assembly_many.glb_accessor_1_minmax",
+      "ok": true,
+      "detail": "([0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.008, 0.008, 0.004], [0.00800000037997961, 0.00800000037997961, 0.004000000189989805])"
+    },
+    {
+      "check": "assembly_many.glb_material_indices",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "assembly_many.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "assembly_many.fbx_version",
+      "ok": true,
+      "detail": "got=7400 want=7400"
+    },
+    {
+      "check": "assembly_many.fbx_unit_scale",
+      "ok": true,
+      "detail": "got=100.0 want=100.0 +-1e-09"
+    },
+    {
+      "check": "assembly_many.fbx_engine_unique",
+      "ok": true,
+      "detail": "got=12 want=12"
+    },
+    {
+      "check": "assembly_many.fbx_report_instance_weighted",
+      "ok": true,
+      "detail": "got=1440 want=1440"
+    },
+    {
+      "check": "assembly_many.fbx_geometry_per_variant",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "assembly_many.fbx_matches_glb_bounds",
+      "ok": true,
+      "detail": "([0.0, 0.0, -0.11800000037997961], [0.09800000037997961, 0.004000000189989805, 0.0], [0.0, 0.0, -0.11800000037997961], [0.09800000037997961, 0.004000000189989813, 2.44929371462991e-19])"
+    },
+    {
+      "check": "assembly_many.glb_placement",
+      "ok": true,
+      "detail": "([0.0, 0.0, -0.11800000037997961], [0.09800000037997961, 0.004000000189989805, 0.0], [0.0, 0.0, -0.11800000037997961], [0.09800000037997961, 0.004000000189989805, 0.0])"
+    },
+    {
+      "check": "assembly_many.fbx_placement",
+      "ok": true,
+      "detail": "([0.0, 0.0, -0.11800000037997961], [0.09800000037997961, 0.004000000189989813, 2.44929371462991e-19], [0.0, 0.0, -0.11800000037997961], [0.09800000037997961, 0.004000000189989805, 0.0])"
+    },
+    {
+      "check": "up_y.box_dims",
+      "ok": true,
+      "detail": "got=[0.03, 0.06, 0.1] want=[0.03, 0.06, 0.1]"
+    },
+    {
+      "check": "up_z.box_dims",
+      "ok": true,
+      "detail": "got=[0.03, 0.06, 0.1] want=[0.03, 0.06, 0.1]"
+    },
+    {
+      "check": "up_z.rotated_relative_to_source",
+      "ok": true,
+      "detail": "([0.0, 0.0, 0.0], [0.0, 0.0, -0.05999999865889549])"
+    }
+  ],
+  "data": {
+    "box": {
+      "nodes": 1,
+      "glb": {
+        "triangles": 12,
+        "vertices": 24,
+        "meshes": 1,
+        "materials": 0
+      },
+      "fbx": {
+        "geometries": 1,
+        "models": 2,
+        "polygons": 6,
+        "controls": 24
+      },
+      "glb_result": {
+        "vertices": 24,
+        "engine_triangles": 12,
+        "triangles": 12,
+        "quads": 0,
+        "ngons": 0,
+        "polygons": 12,
+        "side_histogram": {
+          "3": 12
+        }
+      },
+      "fbx_result": {
+        "vertices": 24,
+        "engine_triangles": 12,
+        "triangles": 0,
+        "quads": 6,
+        "ngons": 0,
+        "polygons": 6,
+        "side_histogram": {
+          "4": 6
+        }
+      }
+    },
+    "cylinder": {
+      "nodes": 1,
+      "glb": {
+        "triangles": 24,
+        "vertices": 28,
+        "meshes": 1,
+        "materials": 0
+      },
+      "fbx": {
+        "geometries": 1,
+        "models": 2,
+        "polygons": 9,
+        "controls": 14
+      },
+      "glb_result": {
+        "vertices": 28,
+        "engine_triangles": 24,
+        "triangles": 24,
+        "quads": 0,
+        "ngons": 0,
+        "polygons": 24,
+        "side_histogram": {
+          "3": 24
+        }
+      },
+      "fbx_result": {
+        "vertices": 14,
+        "engine_triangles": 24,
+        "triangles": 0,
+        "quads": 7,
+        "ngons": 2,
+        "polygons": 9,
+        "side_histogram": {
+          "7": 2,
+          "4": 7
+        }
+      }
+    },
+    "plate_holes": {
+      "nodes": 1,
+      "glb": {
+        "triangles": 128,
+        "vertices": 124,
+        "meshes": 1,
+        "materials": 0
+      },
+      "fbx": {
+        "geometries": 1,
+        "models": 2,
+        "polygons": 37,
+        "controls": 58
+      },
+      "glb_result": {
+        "vertices": 124,
+        "engine_triangles": 128,
+        "triangles": 128,
+        "quads": 0,
+        "ngons": 0,
+        "polygons": 128,
+        "side_histogram": {
+          "3": 128
+        }
+      },
+      "fbx_result": {
+        "vertices": 58,
+        "engine_triangles": 128,
+        "triangles": 0,
+        "quads": 29,
+        "ngons": 8,
+        "polygons": 37,
+        "side_histogram": {
+          "5": 1,
+          "10": 3,
+          "11": 1,
+          "12": 2,
+          "16": 1,
+          "4": 29
+        }
+      }
+    },
+    "assembly": {
+      "nodes": 5,
+      "glb": {
+        "triangles": 36,
+        "vertices": 52,
+        "meshes": 2,
+        "materials": 2
+      },
+      "fbx": {
+        "geometries": 2,
+        "models": 8,
+        "polygons": 15,
+        "controls": 14
+      },
+      "glb_result": {
+        "vertices": 80,
+        "engine_triangles": 60,
+        "triangles": 60,
+        "quads": 0,
+        "ngons": 0,
+        "polygons": 60,
+        "side_histogram": {
+          "3": 60
+        }
+      },
+      "fbx_result": {
+        "vertices": 52,
+        "engine_triangles": 60,
+        "triangles": 0,
+        "quads": 20,
+        "ngons": 4,
+        "polygons": 24,
+        "side_histogram": {
+          "7": 4,
+          "4": 20
+        }
+      }
+    },
+    "assembly_many": {
+      "nodes": 122,
+      "glb": {
+        "triangles": 12,
+        "vertices": 24,
+        "meshes": 1,
+        "materials": 1
+      },
+      "fbx": {
+        "geometries": 1,
+        "models": 242,
+        "polygons": 6,
+        "controls": 24
+      },
+      "glb_result": {
+        "vertices": 2880,
+        "engine_triangles": 1440,
+        "triangles": 1440,
+        "quads": 0,
+        "ngons": 0,
+        "polygons": 1440,
+        "side_histogram": {
+          "3": 1440
+        }
+      },
+      "fbx_result": {
+        "vertices": 2880,
+        "engine_triangles": 1440,
+        "triangles": 0,
+        "quads": 720,
+        "ngons": 0,
+        "polygons": 720,
+        "side_histogram": {
+          "4": 720
+        }
+      }
+    },
+    "up_y_bounds": {
+      "lo": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "hi": [
+        0.10000000149011612,
+        0.05999999865889549,
+        0.029999999329447746
+      ]
+    },
+    "up_axis_bounds": {
+      "y_up": [
+        [
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.10000000149011612,
+          0.05999999865889549,
+          0.029999999329447746
+        ]
+      ],
+      "z_up": [
+        [
+          0.0,
+          0.0,
+          -0.05999999865889549
+        ],
+        [
+          0.10000000149011612,
+          0.029999999329447746,
+          0.0
+        ]
+      ]
+    }
+  },
+  "findings": [],
+  "passed": 112,
+  "failed": 0,
+  "seconds": 81.97
+}

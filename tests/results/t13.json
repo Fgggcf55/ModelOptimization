@@ -1,0 +1,275 @@
+{
+  "suite": "t13",
+  "title": "场景树排序/搜索、选择相似、孤立、隐藏已转换、坏曲面报名字",
+  "checks": [
+    {
+      "check": "gui.loaded",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "gui.has_parts",
+      "ok": true,
+      "detail": "[2, 3, 4]"
+    },
+    {
+      "check": "names.nonempty",
+      "ok": true,
+      "detail": "['NAME_TOP_', 'NAME_SUB_', 'NAME_PIN_', 'NAME_PLATE_', 'NAME_PIN_']"
+    },
+    {
+      "check": "names.no_entry_paths",
+      "ok": true,
+      "detail": "['NAME_TOP_', 'NAME_SUB_', 'NAME_PIN_', 'NAME_PLATE_', 'NAME_PIN_']"
+    },
+    {
+      "check": "names.no_trailing_bracket",
+      "ok": true,
+      "detail": "['NAME_TOP_', 'NAME_SUB_', 'NAME_PIN_', 'NAME_PLATE_', 'NAME_PIN_']"
+    },
+    {
+      "check": "names.have_reference",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "similar.selects_definition_mates",
+      "ok": true,
+      "detail": "{'checked': [2, 4], 'expected': [2, 4]}"
+    },
+    {
+      "check": "similar.keeps_original",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "isolate.view_has_objects",
+      "ok": true,
+      "detail": "3"
+    },
+    {
+      "check": "isolate.checked",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "isolate.hides_others",
+      "ok": true,
+      "detail": "got={3} want={3}"
+    },
+    {
+      "check": "isolate.keeps_selected_visible",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "isolate.erased_3",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "isolate.restores",
+      "ok": true,
+      "detail": "got=set() want=set()"
+    },
+    {
+      "check": "isolate.restored_3",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "isolate.shortcut",
+      "ok": true,
+      "detail": "Alt+Q"
+    },
+    {
+      "check": "hide.nothing_converted_yet",
+      "ok": true,
+      "detail": "got=set() want=set()"
+    },
+    {
+      "check": "search.row_visible",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "search.matches_name",
+      "ok": true,
+      "detail": "['NAME_TOP_', 'NAME_SUB_', 'NAME_PIN_', 'NAME_PIN_']"
+    },
+    {
+      "check": "search.hides_unrelated",
+      "ok": true,
+      "detail": "{'shown': ['NAME_TOP_', 'NAME_SUB_', 'NAME_PIN_', 'NAME_PIN_'], 'all': ['NAME_TOP_', '  NAME_SUB_', '    NAME_PIN_', '    NAME_PLATE_', '  NAME_PIN_']}"
+    },
+    {
+      "check": "search.cleared",
+      "ok": true,
+      "detail": "['NAME_TOP_', 'NAME_SUB_', 'NAME_PIN_', 'NAME_PLATE_', 'NAME_PIN_']"
+    },
+    {
+      "check": "search.row_hidden",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "select.row_click_accumulates",
+      "ok": true,
+      "detail": "got={2, 3} want={2, 3}"
+    },
+    {
+      "check": "select.row_click_toggles",
+      "ok": true,
+      "detail": "got={2} want={2}"
+    },
+    {
+      "check": "select.two_again",
+      "ok": true,
+      "detail": "got={2, 3} want={2, 3}"
+    },
+    {
+      "check": "select.empty_click_keeps",
+      "ok": true,
+      "detail": "got={2, 3} want={2, 3}"
+    },
+    {
+      "check": "select.viewport_miss_keeps",
+      "ok": true,
+      "detail": "got={2, 3} want={2, 3}"
+    },
+    {
+      "check": "select.explicit_replace_still_clears",
+      "ok": true,
+      "detail": "got=set() want=set()"
+    },
+    {
+      "check": "sort.applied",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "sort.checked",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "sort.tree_matches_build",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "sort.has_converted",
+      "ok": true,
+      "detail": "[2]"
+    },
+    {
+      "check": "sort.column_header",
+      "ok": true,
+      "detail": "got='CAD / 三角面' want='CAD / 三角面'"
+    },
+    {
+      "check": "sort.column_counts_2",
+      "ok": true,
+      "detail": "3 / 24"
+    },
+    {
+      "check": "sort.column_unknown_triangles",
+      "ok": true,
+      "detail": "6 / —"
+    },
+    {
+      "check": "sort.converted_first",
+      "ok": true,
+      "detail": "[(None, False, 2), (None, False, 0)]"
+    },
+    {
+      "check": "sort.faces_descending",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "sort.subassemblies_first",
+      "ok": true,
+      "detail": "[(None, False, 2), (None, False, 0)]"
+    },
+    {
+      "check": "sort.converted_first",
+      "ok": true,
+      "detail": "[(None, False, 0), (None, False, 0)]"
+    },
+    {
+      "check": "sort.faces_descending",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "sort.subassemblies_first",
+      "ok": true,
+      "detail": "[(None, False, 0), (None, False, 0)]"
+    },
+    {
+      "check": "sort.restores_natural",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "hide.converted_hidden",
+      "ok": true,
+      "detail": "got={2} want={2}"
+    },
+    {
+      "check": "hide.restored",
+      "ok": true,
+      "detail": "got=set() want=set()"
+    },
+    {
+      "check": "core.skipped_part_named",
+      "ok": true,
+      "detail": "got=['NAME_PIN_'] want=['NAME_PIN_']"
+    },
+    {
+      "check": "core.reason_names_part",
+      "ok": true,
+      "detail": "[{'id': 2, 'name': 'NAME_PIN_', 'reason': '部件「NAME_PIN_」有 2 个 CAD 曲面未能完整离散'}]"
+    },
+    {
+      "check": "core.row_keeps_fallback_reason",
+      "ok": true,
+      "detail": "部件「NAME_PIN_」有 2 个 CAD 曲面未能完整离散"
+    },
+    {
+      "check": "core.other_parts_still_converted",
+      "ok": true,
+      "detail": "got=2 want=2"
+    },
+    {
+      "check": "core.export_reports_names",
+      "ok": true,
+      "detail": "以下部件存在未能完整离散的 CAD 曲面，已停止导出：NAME_PIN_（2 个面）"
+    }
+  ],
+  "data": {
+    "names": [
+      "NAME_TOP_",
+      "NAME_SUB_",
+      "NAME_PIN_",
+      "NAME_PLATE_",
+      "NAME_PIN_"
+    ],
+    "sort.order": [
+      "NAME_TOP_",
+      "  NAME_SUB_",
+      "    NAME_PIN_",
+      "    NAME_PLATE_",
+      "  NAME_PIN_"
+    ],
+    "runs": [
+      "D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\runs\\t13-gui",
+      "D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\runs\\t13-core"
+    ]
+  },
+  "findings": [],
+  "passed": 49,
+  "failed": 0,
+  "seconds": 9.97
+}
