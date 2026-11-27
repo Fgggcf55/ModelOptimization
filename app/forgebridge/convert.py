@@ -38,7 +38,9 @@ def convert(source, destination, linear=.1, angle=12., overwrite=False, work=Non
         glb=Path(tmp)/'scene.glb'
         if prepared is None:
             from .step_scene import prepare_scene
-            if cad_surfaces is None and retain_ratio < 1.:
+            # A wiring mode defines edge flow, so the CAD surfaces are needed at
+            # any retention, not only while reducing.
+            if cad_surfaces is None and (retain_ratio < 1. or polygon_mode != 'triangles'):
                 cad_surfaces = {}
             info = prepare_scene(source, glb, linear, angle, up, diagnostics, cad_surfaces, emit)
         else:
@@ -62,7 +64,8 @@ def convert(source, destination, linear=.1, angle=12., overwrite=False, work=Non
                 shutil.copyfile(glb, baseline)
         from .simplification import simplify_glb
         from .glb import Scene
-        simplification=simplify_glb(glb,retain_ratio,emit,cad_surfaces=cad_surfaces,default_policy=policy)
+        simplification=simplify_glb(glb,retain_ratio,emit,cad_surfaces=cad_surfaces,default_policy=policy,
+                                    cad_wiring=True if polygon_mode!='triangles' else None)
         scene=Scene(glb)
         try:
             from .output_quality import audit as audit_output, require_valid_structure

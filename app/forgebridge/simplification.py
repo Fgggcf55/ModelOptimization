@@ -284,8 +284,14 @@ def simplify_primitive(pos, tri, normals, ratio, native=None, vertex_locks=None,
     return out_pos, out_tri, out_norm, record
 
 
-def simplify_glb(path, ratio=1., emit=None, *, node_ratios=None, cached_primitive=None, cad_surfaces=None, node_policies=None, default_policy=DEFAULT_SURFACE, reference_span=0.):
-    """Rewrite mesh accessors; a node-specific request forks only distinct instances."""
+def simplify_glb(path, ratio=1., emit=None, *, node_ratios=None, cached_primitive=None, cad_surfaces=None, node_policies=None, default_policy=DEFAULT_SURFACE, reference_span=0., cad_wiring=None):
+    """Rewrite mesh accessors; a node-specific request forks only distinct instances.
+
+    ``cad_wiring`` names the nodes whose polygon mode must define edge flow even
+    when nothing is being reduced (``True`` means every node that has a CAD
+    surface record). MoI has no retention control, so a wiring mode at 100% still
+    has to sample the analytic surfaces; the surface angle then sets density.
+    """
     from .mesh_variants import mesh_counts, split_instances
     ratio = validate_ratio(ratio)
     scene = Scene(path)
@@ -297,12 +303,17 @@ def simplify_glb(path, ratio=1., emit=None, *, node_ratios=None, cached_primitiv
         raise ValueError('减面设置含有无网格或不存在的节点。')
     defaults = 1. if node_ratios is not None else ratio
     needs_reduction = any(settings.get(i, defaults) < 1. for i in active_nodes)
+    wired_nodes = (active_nodes if cad_wiring is True else
+                   {int(i) for i in (cad_wiring or ())} & active_nodes)
     references = (local_detail.instance_references(scene, active, _largest_primitive_island)
                   if needs_reduction else {})
     default_choice = (defaults, default_policy)
     choices = {i:(r, (node_policies or {}).get(i,DEFAULT_SURFACE) if str(scene.nodes[i]['mesh']) in (cad_surfaces or {}) else DEFAULT_SURFACE) for i,r in settings.items()}
     variants = split_instances(scene, choices, default_choice) if choices else {}
     active = {scene.nodes[i]['mesh'] for i in active_nodes}
+    # Forked slots keep their source mesh id, so match the CAD record through the variant map.
+    wiring = {scene.nodes[i]['mesh'] for i in wired_nodes if 'mesh' in scene.nodes[i]
+              and str(variants.get(scene.nodes[i]['mesh'], (scene.nodes[i]['mesh'], None))[0]) in (cad_surfaces or {})}
     counts = mesh_counts(scene)
     count = sum(counts[m][0] for m in active)
     vertices = sum(counts[m][1] for m in active)
@@ -314,7 +325,8 @@ def simplify_glb(path, ratio=1., emit=None, *, node_ratios=None, cached_primitiv
               'source_triangles': int(count), 'output_triangles': int(count), 'actual_ratio': 1.,
               'source_vertices': int(vertices), 'output_vertices': int(vertices), 'actual_vertex_ratio': 1.,
               'counts_scope': 'sum per primitive in unique meshes; attribute splits included',
-              'method': 'unchanged' if ratio == 1. else 'adaptive_index_only_with_local_detail',
+              'method': ('cad_iso_cells_at_surface_angle' if wiring and not needs_reduction
+                         else 'unchanged' if ratio == 1. else 'adaptive_index_only_with_local_detail'),
               'local_detail': local_detail.empty_counts(),
               'relative_error_limit': 0. if ratio == 1. else .004 + .047*(1-ratio)**1.5,
               'relative_error_metric': 'Primary stage only: normalized meshoptimizer position/attribute error per component.',
@@ -329,7 +341,7 @@ def simplify_glb(path, ratio=1., emit=None, *, node_ratios=None, cached_primitiv
         if most_reduced < 1.:
             report['relative_error_limit'] = .004 + .047*(1-most_reduced)**1.5
             report['local_relative_error_limit'] = .018 + .14*(1-most_reduced)**1.25
-    if not needs_reduction:
+    if not needs_reduction and not wiring:
         report['target_reached'] = True
         scene.close()
         return report
@@ -360,8 +372,9 @@ def simplify_glb(path, ratio=1., emit=None, *, node_ratios=None, cached_primitiv
             for mi, mesh in enumerate(data.get('meshes', [])):
                 original, choice = variants.get(mi, (mi, default_choice))
                 rate, policy = choice
-                reduce_mesh = mi in active and rate < 1.
-                shared = _shared_positions(scene, mesh['primitives']) if reduce_mesh else None
+                reduce_mesh = mi in active and (rate < 1. or mi in wiring)
+                # Shared boundary positions only unlock the triangle reducer.
+                shared = _shared_positions(scene, mesh['primitives']) if reduce_mesh and rate < 1. else None
                 for pi, primitive in enumerate(mesh['primitives']):
                     attrs = primitive['attributes']
                     supported = (reduce_mesh and primitive.get('mode', 4) == 4

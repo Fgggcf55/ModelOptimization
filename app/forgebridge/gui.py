@@ -193,6 +193,7 @@ class Window(QMainWindow):
         row.addWidget(self.polygon_mode,1);edit_col.addLayout(row)
         self.polygon_note=label('','muted',True);edit_col.addWidget(self.polygon_note)
         self.polygon_mode.currentIndexChanged.connect(self.update_polygon_note)
+        self.polygon_mode.currentIndexChanged.connect(self.update_retain_note)
         self.polygon_mode.currentIndexChanged.connect(self._draft_edited)
         row=QHBoxLayout();self.apply_btn=button('转换所选部件',self.apply_selection,'primary')
         self.restore_btn=button('恢复原样',lambda:self.apply_selection(reset=True))
@@ -702,10 +703,15 @@ class Window(QMainWindow):
         self.polygon_note.setVisible(self.format.currentText()=='GLB' and mode!='triangles')
     def update_retain_note(self,*_):
         value=self.retain_ratio.value()
+        mode=self.polygon_mode.currentData()
         self.rate_slider.setValue(round(value*100))
-        self.retain_note.setText('100% · 保留基础网格，不减面。' if value==1 else
-                                 f'网格目标 {value:.0%} · 自动曲面角度 {slider_angle(value):g}°。')
-        self.rate_slider.setToolTip(self.retain_note.text())
+        if value==1:
+            text=('100% · 按曲面角度布线，不做额外减面。' if mode in ('quads_triangles','ngons')
+                  else '100% · 保留基础网格，不减面。')
+        else:
+            text=f'网格目标 {value:.0%} · 自动曲面角度 {slider_angle(value):g}°。'
+        self.retain_note.setText(text)
+        self.rate_slider.setToolTip(text)
     def choose(self):
         files,_=QFileDialog.getOpenFileNames(self,'选择工业模型','','STEP 模型 (*.step *.stp *.STEP *.STP)');self.add_files(files)
     def add_files(self,files):

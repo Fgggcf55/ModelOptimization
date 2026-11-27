@@ -25,6 +25,7 @@ from .simplification import simplify_glb, validate_ratio
 
 SCHEMA = 'forgebridge.parts.v1'
 FACE_MODES = ('triangles', 'quads_triangles', 'ngons')
+WIRING_MODES = ('quads_triangles', 'ngons')
 DEFAULT = {'ratio': 1., 'mode': 'triangles'}
 
 
@@ -197,7 +198,7 @@ def _rules(values, rows):
             raise ValueError('部件面类型无效。')
         rule = dict(ratio=ratio, mode=value['mode'])
         policy = surface_settings(value)
-        if ratio < 1. and policy != DEFAULT_SURFACE:
+        if policy != DEFAULT_SURFACE:
             rule.update(zip(('angle_deg','small_mm','rough_deg'), policy))
         if rule != DEFAULT:
             result[str(node_id)] = rule
@@ -239,13 +240,19 @@ class PrimitiveCache:
 
 def _working(baseline, doc, rules, work):
     rates = {int(i): r['ratio'] for i, r in rules.items() if r['ratio'] < 1.}
+    # A wiring mode owns edge flow even at 100%: MoI has no retention control,
+    # so those parts still run through the CAD iso-cell tessellator.
+    wiring = ({int(i) for i, r in rules.items() if r.get('mode') in WIRING_MODES}
+              if doc.get('cad_surfaces') else set())
     counters = dict(computed=0, reused=0, assembly_reused=False)
-    if not rates:
+    if not rates and not wiring:
         return baseline, counters
+    nodes = sorted(set(rates) | wiring)
+    rates = {i: rates.get(i, 1.) for i in nodes}
     cache_root = Path(work)/doc['id']/(__version__+'-'+doc['baseline_hash'])
     cache_root.mkdir(parents=True, exist_ok=True)
-    policies = {int(i): surface_settings(r) for i,r in rules.items() if int(i) in rates}
-    key = hashlib.sha256(json.dumps([(i,rates[i],policies[i]) for i in sorted(rates)]).encode()).hexdigest()
+    policies = {i: surface_settings(rules[str(i)]) for i in nodes}
+    key = hashlib.sha256(json.dumps([(i,rates[i],policies[i]) for i in nodes]).encode()).hexdigest()
     ready = cache_root/('mesh-'+key+'.glb')
     if ready.is_file():
         counters['assembly_reused'] = True
@@ -258,7 +265,8 @@ def _working(baseline, doc, rules, work):
         except OSError:
             shutil.copyfile(baseline, path)
         simplify_glb(path, emit=emit, node_ratios=rates, cached_primitive=cache,
-                     cad_surfaces=doc.get('cad_surfaces'), node_policies=policies)
+                     cad_surfaces=doc.get('cad_surfaces'), node_policies=policies,
+                     cad_wiring=wiring)
         scene = Scene(path)
         try:
             require_valid_structure(audit(scene))

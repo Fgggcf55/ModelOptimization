@@ -208,8 +208,13 @@ def part_variant(store,row,rule,scope):
     base_key = _digest([__version__, ident, row.get('color')])
     base = store/(base_key+'.glb')
     meta = store/(base_key+'.json')
-    key = (base_key if rule['ratio']==1. else
-           _digest([base_key, rule['ratio'], surface_settings(rule), row.get('reference_span',0.)]))
+    # A wiring mode owns edge flow even at 100% retention, so it needs its own
+    # variant mesh instead of reusing the untouched baseline. The mode itself is
+    # not part of a reduced variant's key: one retessellation serves every layout.
+    wiring = rule['mode'] != 'triangles'
+    key = (base_key if rule['ratio'] == 1. and not wiring else
+           _digest([base_key, rule['ratio'], 'cad_wiring' if rule['ratio'] == 1. else '',
+                    surface_settings(rule), row.get('reference_span', 0.)]))
     mesh = store/(key+'.glb')
     details = store/(key+'.result.json')
     quiet = lambda *args, **kwargs: None
@@ -232,7 +237,8 @@ def part_variant(store,row,rule,scope):
             if key != base_key:
                 shutil.copyfile(base,work)
                 simplify_glb(work,rule['ratio'],quiet,cad_surfaces=b['surfaces'],default_policy=surface_settings(rule),
-                             reference_span=row.get('reference_span',0.))
+                             reference_span=row.get('reference_span',0.),
+                             cad_wiring=True if wiring else None)
                 scene = Scene(work)
                 try:
                     require_valid_structure(audit(scene))

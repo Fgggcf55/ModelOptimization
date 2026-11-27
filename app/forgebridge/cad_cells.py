@@ -52,6 +52,12 @@ class UnsupportedSurface(ValueError):
     """The existing triangle reducer handles this entire material primitive."""
 
 
+# MoI v5 MeshDialog opens on this angle and has no retention control: density is
+# the angle alone. A wiring request at full retention must therefore sample at
+# the MoI default instead of inheriting the slider's 3-degree dense endpoint.
+MOI_DEFAULT_ANGLE = 12.0
+
+
 # OCP registers these as independent Python exceptions, including OutOfRange.
 # Limit recovery to optional CAD capture / resampling of one primitive.
 CAD_CANDIDATE_ERRORS = (
@@ -564,7 +570,7 @@ def tessellate(encoded, source, triangles, ratio, settings):
     shape = _read_cached_shape(encoded)
     faces, edges = _faces(shape)
     angle, small, rough = settings
-    policy = (angle or slider_angle(ratio), small, rough)
+    policy = (angle or (MOI_DEFAULT_ANGLE if ratio >= 1. else slider_angle(ratio)), small, rough)
     budget = len(triangles)
     counts, estimate = _grid_counts(faces, edges, policy, budget)
     target = math.ceil(budget * ratio) + 2
