@@ -1,6 +1,7 @@
 """CAD iso-curve cells for the second-stage mesh. Distances here are in STEP mm."""
 
 import base64
+import collections
 import hashlib
 import io
 import math
@@ -404,6 +405,199 @@ def _edge_samples(edge, n):
     return pts
 
 
+_PLANE_CELL_TRIANGLES = 100
+
+
+def _merge_sides(labels, neighbours, limit):
+    """Join neighbouring cells that lie on the same side of their openings.
+
+    MoI's planar faces run along a row of openings instead of wrapping a single
+    one, so cells on the same side are welded until the piece reaches a face
+    size comparable to MoI's.  Cells on opposite sides never meet, which keeps
+    every opening outline intact.
+    """
+    parent = list(range(int(labels.max()) + 1))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    size = collections.Counter(labels.tolist())
+    shared = {}
+    for row, group in enumerate(labels.tolist()):
+        for near in neighbours[row]:
+            if near > row and labels[near] != group:
+                key = (min(group, int(labels[near])), max(group, int(labels[near])))
+                shared[key] = shared.get(key, 0) + 1
+    for (a, b), _ in sorted(shared.items(), key=lambda kv: -kv[1]):
+        ra, rb = find(a), find(b)
+        if ra == rb or (ra % 2) != (rb % 2):
+            continue
+        if size[ra] + size[rb] > limit:
+            continue
+        parent[rb] = ra
+        size[ra] += size[rb]
+    roots = np.array([find(i) for i in range(len(parent))], dtype=np.int64)
+    return roots[labels]
+
+
+def _repair_islands(labels, neighbours):
+    """Fold disconnected fragments onto the neighbouring cell that borders them most.
+
+    The nearest-opening split is purely geometric, so it can leave a cell split in
+    two by a pinch in the trim.  A cell has to close as one ring, so every stray
+    fragment is handed to the neighbour sharing most of its border.
+    """
+    labels = labels.copy()
+    for _ in range(6):
+        moved = 0
+        for group in np.unique(labels).tolist():
+            rows = np.flatnonzero(labels == group).tolist()
+            if len(rows) < 2:
+                continue
+            index = {row: i for i, row in enumerate(rows)}
+            parent = list(range(len(rows)))
+
+            def find(x):
+                while parent[x] != x:
+                    parent[x] = parent[parent[x]]
+                    x = parent[x]
+                return x
+
+            for row in rows:
+                for near in neighbours[row].tolist():
+                    if near >= 0 and int(labels[near]) == group:
+                        left, right = find(index[row]), find(index[int(near)])
+                        if left != right:
+                            parent[right] = left
+            roots = collections.Counter(find(i) for i in range(len(rows)))
+            if len(roots) == 1:
+                continue
+            keep = roots.most_common(1)[0][0]
+            for i, row in enumerate(rows):
+                if find(i) == keep:
+                    continue
+                votes = collections.Counter()
+                for near in neighbours[row].tolist():
+                    if near >= 0 and int(labels[near]) != group:
+                        votes[int(labels[near])] += 1
+                if votes:
+                    labels[row] = votes.most_common(1)[0][0]
+                    moved += 1
+        if not moved:
+            break
+    return labels
+
+
+def _ring_closes(corners):
+    """True when one triangle group has a single closed boundary ring."""
+    directed = collections.Counter()
+    for a, b in np.vstack(
+        (corners[:, [0, 1]], corners[:, [1, 2]], corners[:, [2, 0]])
+    ).tolist():
+        directed[(a, b)] += 1
+    border = {}
+    for (a, b), uses in directed.items():
+        if uses == 1 and (b, a) not in directed:
+            border[a] = b
+    if len(border) < 3:
+        return False
+    start = next(iter(border))
+    vertex = border.pop(start)
+    steps = 1
+    while vertex != start:
+        if vertex not in border:
+            return False
+        vertex = border.pop(vertex)
+        steps += 1
+    return not border and steps >= 3
+
+
+def _triangle_neighbours(tri):
+    """Adjacent triangle per side, -1 when the side lies on the trim boundary."""
+    out = np.full(tri.shape, -1, dtype=np.int64)
+    seen = {}
+    for index, corners in enumerate(tri.tolist()):
+        for side in range(3):
+            a, b = corners[side], corners[(side + 1) % 3]
+            key = (a, b) if a < b else (b, a)
+            other = seen.pop(key, None)
+            if other is None:
+                seen[key] = (index, side)
+            else:
+                out[index, side] = other[0]
+                out[other[0], other[1]] = index
+    return out
+
+
+def _plane_groups(plane, pos, tri, bounds):
+    """Group planar triangles into one cell per opening, split above/below it.
+
+    MoI never lets an editable face carry an opening and never cuts a ring in
+    half.  Growing a cell from the opening outline keeps every ring whole by
+    construction, and the split turns the wrap into the two pieces MoI exports.
+    Growth follows triangle adjacency, so each cell boundary closes along mesh
+    edges instead of crossing triangle interiors.
+    """
+    frame = plane.Position()
+    origin = np.asarray(frame.Location().Coord(), dtype=float)
+    xu = np.asarray(frame.XDirection().Coord(), dtype=float)
+    yv = np.asarray(frame.YDirection().Coord(), dtype=float)
+    rel = np.asarray(pos, dtype=float) - origin
+    uv = np.column_stack([rel @ xu, rel @ yv])
+
+    rings = []
+    for ring in bounds:
+        span = np.asarray(ring, dtype=float) - origin
+        rings.append(np.column_stack([span @ xu, span @ yv]))
+    areas = [
+        abs(float(np.cross(r - r.mean(0), np.roll(r - r.mean(0), -1, axis=0)).sum()))
+        for r in rings
+    ]
+    outer = int(np.argmax(areas))
+    holes = [r for i, r in enumerate(rings) if i != outer]
+    if not holes:
+        return None
+
+    levels = np.array([h[:, 1].min() + 0.4 * float(np.ptp(h[:, 1])) for h in holes])
+    middle = uv[tri].mean(axis=1)
+
+    # Distance to the opening outline itself, not to its centroid: on a honeycomb
+    # field the two agree, but on a stretched trim the outline keeps the split on
+    # the real mid-line between neighbouring openings.
+    reach = np.full(len(tri), np.inf)
+    nearest = np.zeros(len(tri), dtype=np.int64)
+    for index, hole in enumerate(holes):
+        span = ((middle[:, None, :] - hole[None, :, :]) ** 2).sum(-1).min(axis=1)
+        closer = span < reach
+        nearest[closer] = index
+        reach[closer] = span[closer]
+    side = (middle[:, 1] >= levels[nearest]).astype(np.int64)
+    labels = 2 * nearest + side
+
+    neighbours = _triangle_neighbours(tri)
+    labels = _repair_islands(labels, neighbours)
+    labels = _merge_sides(labels, neighbours, _PLANE_CELL_TRIANGLES)
+    order = np.argsort(labels, kind="stable")
+    _, counts = np.unique(labels[order], return_counts=True)
+    # This layout only pays off when the openings form a regular field: an
+    # irregular trim leaves cells too thin to close, and the caller is better
+    # served by the plain coplanar merge.
+    ordered = tri[order]
+    broken = 0
+    offset = 0
+    for size in counts.tolist():
+        rows = slice(offset, offset + size)
+        if not _ring_closes(ordered[rows]):
+            broken += size
+        offset += size
+    if broken > 0.10 * len(ordered):
+        return None
+    return ordered, [int(c) for c in counts]
+
+
 def _plane_mesh(plane, reverse, loops, samples):
     from .polygon_merge import _triangulate
 
@@ -464,7 +658,12 @@ def _plane_mesh(plane, reverse, loops, samples):
     cross = np.cross(pos[tri[:, 1]] - pos[tri[:, 0]], pos[tri[:, 2]] - pos[tri[:, 0]])
     if np.dot(cross.sum(0), normal) < 0:
         tri = tri[:, [0, 2, 1]]
-    return pos, tri, np.tile(normal, (len(pos), 1))
+    groups = None
+    if len(bounds) > 1:
+        split = _plane_groups(plane, pos, tri, bounds)
+        if split is not None:
+            tri, groups = split
+    return pos, tri, np.tile(normal, (len(pos), 1)), groups
 
 
 def _side_points(entry, samples):
@@ -763,20 +962,31 @@ def tessellate(encoded, source, triangles, ratio, settings):
     ps, ts, ns, runs, seams = [], [], [], [], []
     smooth = {}
     for surf, bounds, reverse, loops, sides in faces:
-        p, t, n = (
-            _grid_mesh(surf, bounds, reverse, sides, samples)
-            if sides
-            else _plane_mesh(surf, reverse, loops, samples)
-        )
+        groups = None
+        if sides:
+            p, t, n = _grid_mesh(surf, bounds, reverse, sides, samples)
+        else:
+            p, t, n, groups = _plane_mesh(surf, reverse, loops, samples)
         # A pole row emits triangles, not cell pairs, so it cannot be re-read as
         # grid cells; keep its own run kind and let topology merge those faces.
         pole = any(sides[k]["pole"] for k in (2, 3)) if sides else False
-        run = ["pole" if pole else "grid" if sides else "plane", len(t)]
-        if not sides and len(loops) > 1:
+        if sides:
+            run = ["pole" if pole else "grid", len(t)]
+        elif groups:
             plane = surf.Position()
-            run.append(
-                [list(plane.XDirection().Coord()), list(plane.YDirection().Coord())]
-            )
+            run = [
+                "plane_cells",
+                len(t),
+                [list(plane.XDirection().Coord()), list(plane.YDirection().Coord())],
+                groups,
+            ]
+        else:
+            run = ["plane", len(t)]
+            if len(loops) > 1:
+                plane = surf.Position()
+                run.append(
+                    [list(plane.XDirection().Coord()), list(plane.YDirection().Coord())]
+                )
         runs.append(run)
         ts.append(_append_face(p, t, n, loops, keys, smooth, ps, ns, seams))
     p = np.asarray(np.vstack(ps) * 0.001, dtype=np.float32)

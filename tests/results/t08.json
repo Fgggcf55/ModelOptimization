@@ -380,12 +380,12 @@
     {
       "check": "determinism.identical_glb",
       "ok": true,
-      "detail": "got='2cf0feefab46aa6899502acfa5841ebb6c53f46a2d47df25693d10c9d6c89cd8' want='2cf0feefab46aa6899502acfa5841ebb6c53f46a2d47df25693d10c9d6c89cd8'"
+      "detail": "got='90bbaf2db847ad64dd39d1a9b5303c7ee02f4f73725edf1a0f80522e37b0e3e8' want='90bbaf2db847ad64dd39d1a9b5303c7ee02f4f73725edf1a0f80522e37b0e3e8'"
     },
     {
       "check": "determinism.identical_fbx",
       "ok": true,
-      "detail": "got='d558c83cf53d5fee3bf23ed9b7c2d461474281a00a98e6e1868a54e368c8437e' want='d558c83cf53d5fee3bf23ed9b7c2d461474281a00a98e6e1868a54e368c8437e'"
+      "detail": "got='f6fad436d7ab6d9f475838a859ba3ea44dd07a1970ae3ed4131271c0fb47b879' want='f6fad436d7ab6d9f475838a859ba3ea44dd07a1970ae3ed4131271c0fb47b879'"
     }
   ],
   "data": {
@@ -532,5 +532,5 @@
   "findings": [],
   "passed": 77,
   "failed": 0,
-  "seconds": 107.28
+  "seconds": 106.67
 }

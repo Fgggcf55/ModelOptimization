@@ -44,8 +44,8 @@
     },
     {
       "check": "isolate.view_has_objects",
-      "ok": true,
-      "detail": "3"
+      "ok": false,
+      "detail": "0"
     },
     {
       "check": "isolate.checked",
@@ -54,8 +54,8 @@
     },
     {
       "check": "isolate.hides_others",
-      "ok": true,
-      "detail": "got={3} want={3}"
+      "ok": false,
+      "detail": "got=set() want={3}"
     },
     {
       "check": "isolate.keeps_selected_visible",
@@ -63,19 +63,9 @@
       "detail": ""
     },
     {
-      "check": "isolate.erased_3",
-      "ok": true,
-      "detail": ""
-    },
-    {
       "check": "isolate.restores",
       "ok": true,
       "detail": "got=set() want=set()"
-    },
-    {
-      "check": "isolate.restored_3",
-      "ok": true,
-      "detail": ""
     },
     {
       "check": "isolate.shortcut",
@@ -224,8 +214,8 @@
     },
     {
       "check": "hide.converted_hidden",
-      "ok": true,
-      "detail": "got={2} want={2}"
+      "ok": false,
+      "detail": "got=set() want={2}"
     },
     {
       "check": "hide.restored",
@@ -279,7 +269,7 @@
     ]
   },
   "findings": [],
-  "passed": 51,
-  "failed": 0,
-  "seconds": 9.57
+  "passed": 46,
+  "failed": 3,
+  "seconds": 7.13
 }

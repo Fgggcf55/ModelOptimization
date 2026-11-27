@@ -15,6 +15,7 @@ Added vertices use float64 arithmetic, so the reported rounding bound applies
 to the input triangular surface, never to an original analytic CAD surface.
 """
 from dataclasses import dataclass
+from collections import Counter
 from collections.abc import Sequence
 import math
 import operator
@@ -430,19 +431,82 @@ def build_topology(positions, normals, triangles, mode='triangles', *, max_outpu
     return _all_quads(work, normals_work, tri_work, unit_normals, scales, metrics, max_output_vertices)
 
 
+def _group_ring(corners):
+    """Boundary ring of one triangle group, or ``None`` when it does not close.
+
+    Only the group's own directed edges are used: two cells may touch at a
+    vertex, which is legal for the surface but would make a global incidence
+    check reject a perfectly closed cell.
+    """
+    directed = Counter()
+    for a, b in np.vstack(
+        (corners[:, [0, 1]], corners[:, [1, 2]], corners[:, [2, 0]])
+    ).tolist():
+        directed[(a, b)] += 1
+    border = {}
+    for (a, b), uses in directed.items():
+        if uses != 1 or (b, a) in directed:
+            continue
+        border[a] = b
+    if len(border) < 3 or len(border) != sum(1 for (a, b) in directed
+                                             if (b, a) not in directed):
+        return None
+    start = next(iter(border))
+    ring = [start]
+    vertex = border.pop(start)
+    while vertex != start:
+        if vertex not in border:
+            return None
+        ring.append(vertex)
+        vertex = border.pop(vertex)
+    if border:
+        return None
+    return np.asarray(ring, dtype=np.int64)
+
+
+def _plane_cell_rings(pos, part, norm, sizes, base):
+    """Boundary ring of each recorded opening cell.
+
+    The cells come from ``cad_cells._plane_groups``: one cell per opening split
+    above and below it, with each cell's triangles stored consecutively.  A cell
+    whose region does not close into a single loop is emitted as its triangles,
+    so the mesh never loses coverage.
+    """
+    offset = 0
+    for size in sizes:
+        rows = np.arange(offset, offset + size, dtype=np.int64)
+        offset += size
+        if size > 1:
+            ring = _group_ring(part[rows])
+            if ring is not None:
+                yield ring, base + rows
+                continue
+        for row in rows:
+            yield part[row], np.array([base + row])
+
+
 def _cad_layout(pos, norm, tri, mode, runs, metrics):
     """Restore CAD cell outlines while retaining the recorded triangle coverage."""
     polygons, sources, rasters = [], [], {}
     start = guarded = 0
     max_warp = 0.
     for run in runs:
-        if len(run) not in (2, 3):
+        if len(run) not in (2, 3, 4):
             raise TopologyError('invalid CAD face run')
         kind, count = run[:2]
-        if kind not in ('grid', 'plane', 'pole') or type(count) is not int or not 0 < count <= len(tri)-start:
+        if kind not in ('grid', 'plane', 'pole', 'plane_cells') or type(count) is not int or not 0 < count <= len(tri)-start:
             raise TopologyError('invalid CAD cell range')
         part = tri[start:start+count]
-        if kind == 'grid':
+        if kind == 'plane_cells' and mode != 'ngons':
+            # The per-opening cells are an n-gon layout; the other modes must keep
+            # their own guarantee (pairs only), so the run falls back to a plain
+            # planar region and goes through the same builder as a ``plane`` run.
+            kind, run = 'plane', ('plane', count, run[2])
+        if kind == 'plane_cells':
+            for ring, group in _plane_cell_rings(pos, part, norm, run[3], start):
+                polygons.append(ring)
+                sources.append(group)
+        elif kind == 'grid':
             if (count % 2 or not np.array_equal(part[::2, 0], part[1::2, 0])
                     or not np.array_equal(part[::2, 2], part[1::2, 1])):
                 raise TopologyError('CAD cell triangle pair is inconsistent')
