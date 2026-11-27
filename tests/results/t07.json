@@ -190,7 +190,7 @@
     {
       "check": "crossdrive.external_dir",
       "ok": true,
-      "detail": "E:\\_fbtest_cad_home\\projects\\8010d541-9e29-4342-9b8f-24a86ef64637"
+      "detail": "E:\\_fbtest_cad_home\\projects\\b9d6c8b5-18f2-44e2-828d-4cbd4defcae0"
     },
     {
       "check": "crossdrive.reopen_triangles",
@@ -230,7 +230,7 @@
     {
       "check": "race.one_winner_one_conflict",
       "ok": true,
-      "detail": "[1, 0]"
+      "detail": "[0, 1]"
     },
     {
       "check": "race.single_revision_bump",
@@ -247,12 +247,12 @@
     "reset.files_kept": 3,
     "legacy.schema": "forgebridge.parts.v1",
     "race.exit_codes": [
-      1,
-      0
+      0,
+      1
     ],
     "race.messages": [
-      "工作记录已由其他窗口更新。请重新打开工作记录，再应用本次设置。",
-      null
+      null,
+      "工作记录已由其他窗口更新。请重新打开工作记录，再应用本次设置。"
     ]
   },
   "findings": [
@@ -264,5 +264,5 @@
   ],
   "passed": 48,
   "failed": 0,
-  "seconds": 67.41
+  "seconds": 68.9
 }
