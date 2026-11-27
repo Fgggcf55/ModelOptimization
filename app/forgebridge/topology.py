@@ -507,9 +507,30 @@ def _cad_layout(pos, norm, tri, mode, runs, metrics):
                 polygons.append(ring)
                 sources.append(group)
         elif kind == 'grid':
-            if (count % 2 or not np.array_equal(part[::2, 0], part[1::2, 0])
-                    or not np.array_equal(part[::2, 2], part[1::2, 1])):
-                raise TopologyError('CAD cell triangle pair is inconsistent')
+            paired = (
+                count % 2 == 0
+                and np.array_equal(part[::2, 0], part[1::2, 0])
+                and np.array_equal(part[::2, 2], part[1::2, 1])
+            )
+            if not paired:
+                # A cell pair whose halves did not survive in order: rebuild each
+                # two-triangle cell from its own boundary instead of trusting the
+                # recorded sequence.
+                if count % 2:
+                    raise TopologyError('CAD cell triangle pair is inconsistent')
+                for cell in range(0, count, 2):
+                    rows = part[cell:cell + 2]
+                    ring = _group_ring(rows)
+                    origin = start + cell
+                    if ring is not None:
+                        polygons.append(ring)
+                        sources.append((origin, origin + 1))
+                    else:
+                        polygons.extend(tri[origin:origin + 2])
+                        sources.extend(((origin,), (origin + 1,)))
+                        guarded += 1
+                start += count
+                continue
             quads = np.column_stack((part[::2], part[1::2, 2]))
             points = np.asarray(pos[quads], dtype=float)
             a, b, c, d = points.transpose(1, 0, 2)

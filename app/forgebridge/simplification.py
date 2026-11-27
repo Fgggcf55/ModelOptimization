@@ -415,7 +415,10 @@ def simplify_glb(path, ratio=1., emit=None, *, node_ratios=None, cached_primitiv
                         report['primitives'].append(record)
                         report['protected_primitives'] += bool(record['protected_components'] or len(t) > math.ceil(len(tri)*rate)+2)
                         report['output_triangles'] += len(t)-len(tri)
-                        if len(t) < len(tri):
+                        if len(p) != len(pos):
+                            # The CAD cell grid may also carry more triangles than the
+                            # source mesh (splitting an opening outline adds vertices),
+                            # so the position accessor has to follow the new indices.
                             report['output_vertices'] += len(p) - len(pos)
                             primitive['attributes'] = {'POSITION': add_array(p.astype('<f4'), {'componentType': 5126, 'type': 'VEC3', 'min': p.min(0).tolist(), 'max': p.max(0).tolist()}, 34962)}
                             if n is not None: primitive['attributes']['NORMAL'] = add_array(n.astype('<f4'), {'componentType': 5126, 'type': 'VEC3'}, 34962)

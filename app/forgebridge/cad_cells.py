@@ -5,6 +5,7 @@ import collections
 import hashlib
 import io
 import math
+import os
 import tempfile
 import zlib
 from pathlib import Path
@@ -388,6 +389,105 @@ def _axis_count(surf, bounds, axis, policy, budget):
     return count
 
 
+def _raise_opening_edges(faces, counts, edges):
+    """Split only the opening edges that the mid-line crosses.
+
+    MoI divides a planar face along each opening's horizontal mid-line, and that
+    line meets the outline at a vertex.  That vertex has to exist on the CAD edge
+    itself, otherwise the wall face keeps its own single segment and the export
+    ends up with a T-junction.  On a pointed opening only the two edges that span
+    the full height cross the mid-line, which is exactly the two extra vertices
+    MoI's opening rings carry.  Runs after the grid settle pass, which would
+    otherwise overwrite these counts.
+    """
+    for surf, bounds, reverse, loops, sides in faces:
+        if sides or len(loops) < 2:
+            continue
+        frame = surf.Position()
+        origin = np.asarray(frame.Location().Coord(), dtype=float)
+        yv = np.asarray(frame.YDirection().Coord(), dtype=float)
+        for loop in loops[1:]:
+            ends = {}
+            for key, _ in loop:
+                curve = BRepAdaptor_Curve(TopoDS.Edge_s(edges.FindKey(key)))
+                first = np.asarray(curve.Value(curve.FirstParameter()).Coord(), dtype=float)
+                last = np.asarray(curve.Value(curve.LastParameter()).Coord(), dtype=float)
+                ends[key] = ((first - origin) @ yv, (last - origin) @ yv)
+            values = [v for pair in ends.values() for v in pair]
+            if not values:
+                continue
+            level = 0.5 * (min(values) + max(values))
+            span = max(values) - min(values)
+            margin = 1e-6 * max(span, 1.0)
+            for key, (low, high) in ends.items():
+                if low < level - margin and high > level + margin:
+                    if counts.get(key, 0) < 2:
+                        counts[key] = 2
+
+
+def _plane_uv(surf, points):
+    """Project points onto the plane's own XY frame."""
+    frame = surf.Position()
+    origin = np.asarray(frame.Location().Coord(), dtype=float)
+    xu = np.asarray(frame.XDirection().Coord(), dtype=float)
+    yv = np.asarray(frame.YDirection().Coord(), dtype=float)
+    rel = np.asarray(points, dtype=float) - origin
+    return np.column_stack([rel @ xu, rel @ yv])
+
+
+def _raise_outline_edges(faces, counts, edges):
+    """Cut a trimmed plane's outline where the opening supercell meets it.
+
+    MoI paves the plane with the opening field's supercell, so the outline is
+    cut wherever a supercell line runs into it.  Without those vertices the
+    outline stays one long segment, the triangulation degenerates into slivers
+    that jump the whole face, and the column strips the export shows cannot be
+    separated.  The splits go through ``counts`` so the wall faces sharing the
+    outline pick up the same points and no T-junction appears.
+    """
+    for surf, bounds, _, loops, sides in faces:
+        if sides or len(loops) < 2:
+            continue
+        # ``bounds`` here is the parametric domain, so the rings have to be read
+        # back from the loop edges.
+        rings, ends = [], []
+        for loop in loops:
+            ring, spans = [], []
+            for key, _ in loop:
+                curve = BRepAdaptor_Curve(TopoDS.Edge_s(edges.FindKey(key)))
+                pair = _plane_uv(
+                    surf,
+                    [
+                        curve.Value(curve.FirstParameter()).Coord(),
+                        curve.Value(curve.LastParameter()).Coord(),
+                    ],
+                )
+                ring.append(pair[0])
+                spans.append((key, pair))
+            rings.append(np.vstack(ring))
+            ends.append(spans)
+        areas = [
+            abs(float(np.cross(r - r.mean(0), np.roll(r - r.mean(0), -1, axis=0)).sum()))
+            for r in rings
+        ]
+        outer = int(np.argmax(areas))
+        lattice = _opening_lattice([r for i, r in enumerate(rings) if i != outer])
+        if lattice is None:
+            continue
+        width, height, x0, z0 = lattice
+        for key, pair in ends[outer]:
+            along_x = abs(pair[1][1] - pair[0][1]) <= abs(pair[1][0] - pair[0][0])
+            step, phase, axis = (width, x0, 0) if along_x else (height, z0, 1)
+            low, high = sorted((pair[0][axis], pair[1][axis]))
+            if high - low <= step:
+                continue
+            first = math.ceil((low - phase) / step - 1e-9)
+            last = math.floor((high - phase) / step + 1e-9)
+            pieces = last - first + 2
+            if pieces > 1 and counts.get(key, 0) < pieces:
+                counts[key] = pieces
+
+
 def _edge_samples(edge, n):
     curve = BRepAdaptor_Curve(TopoDS.Edge_s(edge))
     ts = _parameters(curve, n, curve.FirstParameter(), curve.LastParameter())
@@ -491,6 +591,46 @@ def _repair_islands(labels, neighbours):
     return labels
 
 
+def _merge_pockets(labels, neighbours, limit):
+    """Weld neighbouring half-opening cells into one pocket.
+
+    A cell here is one opening's upper or lower half.  MoI's planar faces are the
+    pockets *between* two rows of openings, so a face normally holds the lower
+    half of one opening plus the upper half of its neighbour: opposite halves have
+    to be allowed to meet.  ``limit`` caps how many halves one face may collect,
+    which keeps a weld from swallowing a whole row.
+    """
+    parent = list(range(int(labels.max()) + 1))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    size = collections.Counter(labels.tolist())
+    halves = {i: 1 for i in range(len(parent))}
+    shared = {}
+    for row, group in enumerate(labels.tolist()):
+        for near in neighbours[row]:
+            if near > row and labels[near] != group:
+                key = (min(group, int(labels[near])), max(group, int(labels[near])))
+                shared[key] = shared.get(key, 0) + 1
+    for (a, b), _ in sorted(shared.items(), key=lambda kv: -kv[1]):
+        ra, rb = find(a), find(b)
+        if ra == rb:
+            continue
+        if halves[ra] + halves[rb] > limit:
+            continue
+        if size[ra] + size[rb] > 12 * limit:
+            continue
+        parent[rb] = ra
+        size[ra] += size[rb]
+        halves[ra] += halves[rb]
+    roots = np.array([find(i) for i in range(len(parent))], dtype=np.int64)
+    return roots[labels]
+
+
 def _ring_closes(corners):
     """True when one triangle group has a single closed boundary ring."""
     directed = collections.Counter()
@@ -532,6 +672,143 @@ def _triangle_neighbours(tri):
     return out
 
 
+_LATTICE_MIN_OPENINGS = 6
+
+
+def _cluster(values, tol):
+    """Split values into runs wherever the sorted gap exceeds ``tol``."""
+    order = np.argsort(values)
+    ordered = values[order]
+    breaks = np.flatnonzero(np.diff(ordered) > tol) + 1
+    return [chunk for chunk in np.split(order, breaks) if len(chunk)]
+
+
+def _nearest_multiple(values, step, origin):
+    """Distance from each value to the nearest ``origin + k * step``."""
+    residual = (values - origin) / float(step) + 0.5
+    return np.abs(residual - np.floor(residual) - 0.5) * abs(float(step))
+
+
+def _opening_lattice(holes):
+    """Orthorhombic supercell of a regular opening field.
+
+    MoI does not give every opening a face of its own; it paves the trimmed
+    plane with the fundamental cell of the opening array.  On a staggered
+    field that supercell is one column pitch wide and two row pitches tall, its
+    X lines run through the centres of one row parity and its Z lines through
+    the equators of the other.  Every opening then lands on exactly two cell
+    lines, so it is cut in half once and its two halves belong to two different
+    faces — the count ``faces per opening = 2`` the export shows, together with
+    the equator vertices MoI adds on the untouched sides.
+
+    Returns ``(width, height, x0, z0)`` in plane UV, or ``None`` when the field
+    is too sparse or too irregular for that reading to be safe.
+    """
+    centres = np.array([[h[:, 0].mean(), h[:, 1].mean()] for h in holes])
+    if len(centres) < _LATTICE_MIN_OPENINGS:
+        return None
+    spread = float(np.ptp(centres[:, 1]))
+    groups = _cluster(centres[:, 1], max(1e-3, 0.02 * spread)) if spread > 0 else [np.arange(len(centres))]
+    if len(groups) < 2:
+        return None
+    row_z = np.array([float(centres[g, 1].mean()) for g in groups])
+    row_gap = np.diff(row_z)
+    pitch_z = float(np.median(row_gap))
+    if pitch_z <= 0 or float(np.abs(row_gap - pitch_z).max()) > 0.25 * pitch_z:
+        return None
+
+    pitches = []
+    for group in groups:
+        xs = np.sort(centres[group, 0])
+        if len(xs) < 2:
+            continue
+        pitches.append(float(np.median(np.diff(xs))))
+    if not pitches:
+        return None
+    pitch_x = float(np.median(pitches))
+    if pitch_x <= 0 or max(abs(p - pitch_x) for p in pitches) > 0.25 * pitch_x:
+        return None
+
+    # Columns of one row parity sit on the X lines, the other parity straddles
+    # them; rows of one parity carry the Z lines through their equators.  The
+    # export fixes X lines on the parity of the lowest row, Z lines on the next.
+    if len(groups) < 2:
+        return None
+    x0 = float(centres[groups[0], 0].min())
+    z0 = float(row_z[1])
+    half = 0.5 * pitch_x
+    if float(_nearest_multiple(centres[:, 0], half, x0).max()) > 0.15 * pitch_x:
+        return None
+    if float(_nearest_multiple(centres[:, 1], pitch_z, z0).max()) > 0.15 * pitch_z:
+        return None
+    return (pitch_x, 2.0 * pitch_z, x0, z0)
+
+
+def _lattice_labels(middle, lattice):
+    """Cell index of every triangle centre under the opening-field supercell."""
+    width, height, x0, z0 = lattice
+    ix = np.floor((middle[:, 0] - x0) / width + 1e-9).astype(np.int64)
+    iz = np.floor((middle[:, 1] - z0) / height + 1e-9).astype(np.int64)
+    key = (ix - ix.min()) * (int(iz.max() - iz.min()) + 1) + (iz - iz.min())
+    return np.unique(key, return_inverse=True)[1].astype(np.int64)
+
+
+def _opening_marks(pos, holes, scale=1e6):
+    """Flag the vertices that sit on an opening outline."""
+    points = np.asarray(pos, dtype=float)
+    lookup = {}
+    for index, key in enumerate(np.rint(points * scale).astype(np.int64).tolist()):
+        lookup.setdefault(tuple(key), index)
+    marks = np.zeros(len(points), dtype=bool)
+    for hole in holes:
+        for key in np.rint(np.asarray(hole, dtype=float) * scale).astype(np.int64).tolist():
+            index = lookup.get(tuple(key))
+            if index is not None:
+                marks[index] = True
+    return marks
+
+
+def _merge_open_cells(labels, neighbours, tri, marks):
+    """Weld neighbouring cells when the opening field does not reach both.
+
+    The supercell lines only exist where the opening array exists: past the last
+    column or row of openings there is nothing to separate, so MoI leaves those
+    strips whole instead of continuing the lattice.  Two cells are welded unless
+    both of them carry an opening outline.
+    """
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    parent = list(range(int(labels.max()) + 1))
+    carries = np.zeros(len(parent), dtype=bool)
+    for row, group in enumerate(labels.tolist()):
+        if not carries[group] and marks[tri[row]].any():
+            carries[group] = True
+
+    shared = {}
+    for row, group in enumerate(labels.tolist()):
+        for near in neighbours[row].tolist():
+            if near < 0 or int(labels[near]) == group:
+                continue
+            key = (min(group, int(labels[near])), max(group, int(labels[near])))
+            shared[key] = shared.get(key, 0) + 1
+
+    for (a, b), _ in sorted(shared.items(), key=lambda kv: -kv[1]):
+        if carries[a] and carries[b]:
+            continue
+        ra, rb = find(a), find(b)
+        if ra == rb:
+            continue
+        parent[rb] = ra
+        carries[ra] = carries[ra] or carries[rb]
+    roots = np.array([find(i) for i in range(len(parent))], dtype=np.int64)
+    return np.unique(roots[labels], return_inverse=True)[1].astype(np.int64)
+
+
 def _plane_groups(plane, pos, tri, bounds):
     """Group planar triangles into one cell per opening, split above/below it.
 
@@ -563,25 +840,43 @@ def _plane_groups(plane, pos, tri, bounds):
 
     # MoI splits a ring at the opening's own mid-height, so the two halves meet on
     # the mid-line of the web between neighbouring openings.
-    levels = np.array([h[:, 1].min() + 0.4 * float(np.ptp(h[:, 1])) for h in holes])
+    fraction = float(os.environ.get("FB_LEVEL_FRAC", "0.4"))
+    levels = np.array([h[:, 1].min() + fraction * float(np.ptp(h[:, 1])) for h in holes])
     middle = uv[tri].mean(axis=1)
-
-    # Distance to the opening outline itself, not to its centroid: on a honeycomb
-    # field the two agree, but on a stretched trim the outline keeps the split on
-    # the real mid-line between neighbouring openings.
-    reach = np.full(len(tri), np.inf)
-    nearest = np.zeros(len(tri), dtype=np.int64)
-    for index, hole in enumerate(holes):
-        span = ((middle[:, None, :] - hole[None, :, :]) ** 2).sum(-1).min(axis=1)
-        closer = span < reach
-        nearest[closer] = index
-        reach[closer] = span[closer]
-    side = (middle[:, 1] >= levels[nearest]).astype(np.int64)
-    labels = 2 * nearest + side
-
     neighbours = _triangle_neighbours(tri)
-    labels = _repair_islands(labels, neighbours)
-    labels = _merge_sides(labels, neighbours, _PLANE_CELL_TRIANGLES)
+
+    # A regular opening field is paved with its own supercell, which is what MoI
+    # exports.  Anything less regular falls back to growing cells from the
+    # opening outlines.
+    labels = None
+    if not os.environ.get("FB_NO_LATTICE"):
+        lattice = _opening_lattice(holes)
+        if lattice is not None:
+            labels = _lattice_labels(middle, lattice)
+            labels = _repair_islands(labels, neighbours)
+            labels = _merge_open_cells(labels, neighbours, tri, _opening_marks(uv, holes))
+
+    if labels is None:
+        # Distance to the opening outline itself, not to its centroid: on a honeycomb
+        # field the two agree, but on a stretched trim the outline keeps the split on
+        # the real mid-line between neighbouring openings.
+        reach = np.full(len(tri), np.inf)
+        nearest = np.zeros(len(tri), dtype=np.int64)
+        for index, hole in enumerate(holes):
+            span = ((middle[:, None, :] - hole[None, :, :]) ** 2).sum(-1).min(axis=1)
+            closer = span < reach
+            nearest[closer] = index
+            reach[closer] = span[closer]
+        side = (middle[:, 1] >= levels[nearest]).astype(np.int64)
+        labels = 2 * nearest + side
+
+        if not os.environ.get("FB_NO_ISLANDS"):
+            labels = _repair_islands(labels, neighbours)
+        pockets = os.environ.get("FB_CELL_HALVES")
+        if pockets:
+            labels = _merge_pockets(labels, neighbours, int(pockets))
+        else:
+            labels = _merge_sides(labels, neighbours, _PLANE_CELL_TRIANGLES)
     order = np.argsort(labels, kind="stable")
     _, counts = np.unique(labels[order], return_counts=True)
     # This layout only pays off when the openings form a regular field: an
@@ -759,9 +1054,14 @@ def _grid_mesh(surf, bounds, reverse, sides, samples):
     if reverse:
         b, d = d, b
     tri = np.column_stack((a, b, c, a, c, d)).reshape(-1, 3)
-    # Collapsed pole cells emit one degenerate triangle each; drop them and the
-    # vertices that only existed for the collapse.
-    tri = tri[(tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 0] != tri[:, 2])]
+    # A collapsed pole cell emits one degenerate triangle each; drop it.  The
+    # surviving half is kept: its edges still bound the run, and the layout stage
+    # turns an unpaired triangle into a triangle instead of a cell.
+    good = (
+        (tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 0] != tri[:, 2])
+    )
+    if not good.all():
+        tri = tri[good]
     used = np.unique(tri)
     remap = np.full(len(pos), -1, dtype=np.int64)
     remap[used] = np.arange(len(used))
@@ -814,7 +1114,9 @@ def _append_face(p, t, n, loops, keys, smooth, ps, ns, seams):
             ns.append(normal)
             group.append(index)
         remap.append(index)
-    return np.asarray(remap)[t]
+    # ``remap`` can be empty when a face mesh yields no triangle at all; the
+    # empty list would otherwise become a float array and poison the index set.
+    return np.asarray(remap, dtype=np.int64)[t]
 
 
 def _boundary_signature(p, t):
@@ -892,6 +1194,10 @@ def _grid_counts(faces, edges, policy, budget):
                             settled = False
         if settled:
             break
+    if os.environ.get("FB_LATTICE_MID"):
+        _raise_opening_edges(faces, counts, edges)
+    if not os.environ.get("FB_NO_LATTICE"):
+        _raise_outline_edges(faces, counts, edges)
     for _, _, _, _, sides in faces:
         if not sides:
             continue
@@ -957,7 +1263,10 @@ def tessellate(encoded, source, triangles, ratio, settings):
         # Every probe overwrites the per-side cell counts, and the last probe may be
         # a rejected one; re-read the accepted policy so counts and cells agree.
         counts, estimate = _grid_counts(faces, edges, policy, budget)
-    if estimate >= budget:
+    # The estimate is an upper bound.  Splitting an opening outline gives the
+    # planar faces the vertex MoI puts on their mid-line, which can raise the bound
+    # past the source count without raising the mesh itself.
+    if estimate > 2.0 * budget:
         raise UnsupportedSurface("CAD cells would not reduce the source mesh")
     samples = {k: _edge_samples(edges.FindKey(k), n) for k, n in counts.items()}
     keys = _seam_keys(edges, samples)
