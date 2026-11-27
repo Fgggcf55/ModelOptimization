@@ -78,6 +78,7 @@ QTreeView::indicator:disabled,QTreeWidget::indicator:disabled,QCheckBox::indicat
 QHeaderView::section {background:#111a20;color:%(DIM)s;border:0;border-bottom:1px solid %(BORDER)s;text-align:left;padding:4px 5px;font-size:12px;font-weight:650;}
 QCheckBox {color:%(TEXT)s;}
 QLabel#viewportNote {color:#b9cfc6;background:#16211d;padding:5px 9px;font-size:11px;}
+QLabel#viewportStats {color:#eaf6f1;background:rgba(10,17,15,0.82);border:1px solid #2f423b;border-radius:7px;padding:7px 11px;font-size:12px;}
 QProgressBar {background:#1a242b;border-radius:2px;border:0;min-height:4px;max-height:4px;}
 QProgressBar::chunk {background:%(WARM)s;border-radius:2px;}
 QToolTip {padding:4px;background:#1b252c;color:#e3edf1;border:1px solid %(BORDER_STRONG)s;}

@@ -38,10 +38,12 @@ def _block_bounds(mesh):
 def _nearest(mesh, origin, direction, double_sided, end):
     blocks, near = _box_hits(_block_bounds(mesh), origin, direction, end)
     nearest = None
+    triangle = None
     for block in blocks:
         if near[block] > end:
             break
-        vertices = mesh.positions[mesh.triangles[block * BLOCK:(block + 1) * BLOCK]].astype(float)
+        start = block * BLOCK
+        vertices = mesh.positions[mesh.triangles[start:start + BLOCK]].astype(float)
         a, b, c = vertices[:, 0], vertices[:, 1], vertices[:, 2]
         e1, e2 = b - a, c - a
         p = np.cross(direction, e2)
@@ -56,27 +58,58 @@ def _nearest(mesh, origin, direction, double_sided, end):
         t = np.einsum('ij,ij->i', e2, q) * inv
         valid &= (u >= -1e-10) & (v >= -1e-10) & (u + v <= 1 + 1e-10) & (t >= 0) & (t <= end)
         if valid.any():
-            end = nearest = float(t[valid].min())
-    return nearest
+            picks = np.flatnonzero(valid)
+            best = picks[np.argmin(t[picks])]
+            end = nearest = float(t[best])
+            triangle = int(start + best)
+    return nearest, triangle
 
 
-def pick_node(scene, view_projection, width, height, x, y):
-    if scene is None or width <= 0 or height <= 0 or not (0 <= x < width and 0 <= y < height):
-        return None
+def _ray(scene, view_projection, width, height, x, y):
     xy = (2 * x / width - 1, 1 - 2 * y / height)
     points = np.linalg.solve(view_projection, np.array([(*xy, -1., 1.), (*xy, 1., 1.)]).T).T
     start, finish = points[:, :3] / points[:, 3:4]
-    direction = finish - start
+    return start, finish - start
+
+
+def pick_surface(scene, view_projection, width, height, x, y):
+    """Nearest hit as ``(node, world_point, world_normal)``; None when nothing is hit."""
+    if scene is None or width <= 0 or height <= 0 or not (0 <= x < width and 0 <= y < height):
+        return None
+    start, direction = _ray(scene, view_projection, width, height, x, y)
     ids, near = _box_hits(scene.instance_bounds, start, direction, 1.)
-    selected, end = None, 1.
+    chosen, end = None, 1.
     for i in ids:
         if near[i] > end:
             break
         instance = scene.instances[i]
         inv = np.linalg.inv(instance.matrix)
         origin = inv[:3, :3] @ start + inv[:3, 3]
-        hit = _nearest(scene.geometries[instance.geometry], origin, inv[:3, :3] @ direction,
-                       instance.double_sided, end)
+        local = inv[:3, :3] @ direction
+        hit, triangle = _nearest(scene.geometries[instance.geometry], origin, local,
+                                 instance.double_sided, end)
         if hit is not None:
-            selected, end = instance.node, hit
-    return selected
+            chosen, end = (instance, triangle, origin + local * hit), hit
+    if chosen is None:
+        return None
+    instance, triangle, point = chosen
+    mesh = scene.geometries[instance.geometry]
+    corners = mesh.positions[mesh.triangles[triangle]].astype(float)
+    normal = np.cross(corners[1] - corners[0], corners[2] - corners[0])
+    length = float(np.linalg.norm(normal))
+    if length <= 0:
+        return None
+    normal = normal / length
+    world = instance.matrix
+    point_world = world[:3, :3] @ point + world[:3, 3]
+    normal_world = world[:3, :3] @ normal
+    normal_world = normal_world / max(float(np.linalg.norm(normal_world)), 1e-30)
+    if np.dot(normal_world, direction) > 0:      # face the camera side we hit
+        normal_world = -normal_world
+    return instance.node, point_world, normal_world
+
+
+def pick_node(scene, view_projection, width, height, x, y):
+    hit = pick_surface(scene, view_projection, width, height, x, y)
+    return None if hit is None else hit[0]
+

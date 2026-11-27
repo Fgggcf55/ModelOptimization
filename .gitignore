@@ -17,3 +17,9 @@ tests/runs/
 
 # 发布冻结工具的输出
 snapshots/
+
+# 测试模型（STEP 原件 282 MB，按需单独传递）与导出中间产物
+*.STEP
+*.stp
+*.glb.forgebridge.json
+tests/request.json

@@ -57,12 +57,13 @@ class PreviewGeometry:
         return max(float(np.linalg.norm(bounds[1] - bounds[0]) / 2), 1e-9)
 
 
-def _polygon_geometry(positions, normals, triangles, polygon_mode, cad_runs=None):
+def _polygon_geometry(positions, normals, triangles, polygon_mode, cad_runs=None, protect_rects=None):
     from .topology import build_topology, polygon_buffers, boundary_edges
 
     # Make exactly the same topology decision as export: raw authored normals,
     # or None. Preview-only flat expansion/normalization must happen afterward.
-    result = build_topology(positions, normals, triangles, polygon_mode, cad_runs=cad_runs)
+    result = build_topology(positions, normals, triangles, polygon_mode, cad_runs=cad_runs,
+                            protect_rects=protect_rects)
     corners, offsets, local_triangles = polygon_buffers(result.polygons, result.positions, result.corner_rasters)
     sizes = np.diff(offsets)
     raster = corners[local_triangles]
@@ -139,7 +140,10 @@ def _geometry(scene, primitive, polygon_mode='triangles'):
         normals = None if generated else scene.accessor(attributes['NORMAL']).astype(np.float32, copy=True)
         if normals is not None and (normals.shape != positions.shape or not np.isfinite(normals).all()):
             raise ValueError('完整预览失败：顶点法线无效。')
-        return _polygon_geometry(positions,normals,triangles,polygon_mode,primitive.get('extras',{}).get('forgebridgeCadRuns'))
+        extras = primitive.get('extras', {})
+        return _polygon_geometry(positions, normals, triangles, polygon_mode,
+                                 extras.get('forgebridgeCadRuns'),
+                                 extras.get('forgebridgeEditRects'))
     if generated:
         # glTF specifies flat normals when NORMAL is absent. Expand vertices,
         # retaining every original triangle and its winding exactly.

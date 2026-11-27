@@ -536,8 +536,28 @@ def _isolated_quads(pos, tri, directions, neighbours, owner, rings):
     return float(np.max(heights / np.max(np.abs(normals), axis=1)))
 
 
-def merge(pos, normals, tri, directions, metrics, cad_axes=None):
+def merge(pos, normals, tri, directions, metrics, cad_axes=None, protect=None):
     neighbours = _plane_edges(pos, normals, tri, directions)
+    if protect is not None:
+        # A manual patch owns its faces: cutting every edge of those triangles
+        # keeps them exactly as the artist drew them, while the untouched
+        # coplanar area around them still becomes one editable n-gon.
+        protect = np.asarray(protect, dtype=bool)
+        if protect.shape != (len(tri),):
+            raise ValueError('protect must be one flag per triangle')
+        rows = np.flatnonzero(protect)
+        if len(rows):
+            other = neighbours[rows]
+            near, side = np.nonzero(other >= 0)
+            source = rows[near]
+            target = other[near, side]
+            back = np.argmax(neighbours[target] == source[:, None], axis=1)
+            found = (neighbours[target] == source[:, None]).any(axis=1)
+            # Adjacency is symmetric but stored per direction, so both sides of
+            # every edge have to be cut or the neighbour would still absorb it.
+            neighbours[target[found], back[found]] = -1
+            neighbours[rows] = -1
+        metrics['protected_faces'] = int(len(rows))
     owner = np.arange(len(tri))
     incidence = np.bincount(tri.ravel(), minlength=len(pos))
     rings = {}

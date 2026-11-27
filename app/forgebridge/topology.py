@@ -126,6 +126,50 @@ def _arrays(positions, normals, triangles):
     return pos, norm, tri
 
 
+def _protected_faces(pos, tri, rects):
+    """Faces a manual patch authored, which ``ngons`` must not merge away.
+
+    The hole rectangle is drawn flat on a face, so the reconstructed n-gon for
+    that face would swallow the new ring and the edit would vanish from both the
+    preview and the FBX. Rectangles are stored as planes in the mesh's own frame,
+    so the test survives welding, renumbering and repeated edits; a face belongs
+    to the patch when its centroid is inside the rectangle and on its plane.
+    """
+    mask = np.zeros(len(tri), dtype=bool)
+    if not len(tri):
+        return mask
+    centre = np.asarray(pos, dtype=float)[tri].mean(axis=1)
+    for rect in rects or ():
+        try:
+            origin = np.asarray(rect['origin'], dtype=float)
+            normal = np.asarray(rect['normal'], dtype=float)
+            u_axis = np.asarray(rect['u'], dtype=float)
+            half = np.asarray(rect['half'], dtype=float)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if origin.shape != (3,) or normal.shape != (3,) or u_axis.shape != (3,):
+            continue
+        if half.shape != (2,):
+            continue
+        if not (np.isfinite(origin).all() and np.isfinite(normal).all()
+                and np.isfinite(u_axis).all() and np.isfinite(half).all()):
+            continue
+        normal_length = float(np.linalg.norm(normal))
+        u_length = float(np.linalg.norm(u_axis))
+        if normal_length <= 0 or u_length <= 0 or (half <= 0).any():
+            continue
+        normal = normal / normal_length
+        u_axis = u_axis / u_length
+        v_axis = np.cross(normal, u_axis)
+        local = centre - origin
+        tolerance = max(1e-9, float(half.min()) * 1e-3)
+        band = max(abs(float(rect.get('thickness', 0.0))), tolerance)
+        mask |= ((np.abs(local @ normal) <= band)
+                 & (np.abs(local @ u_axis) <= half[0] + tolerance)
+                 & (np.abs(local @ v_axis) <= half[1] + tolerance))
+    return mask
+
+
 def _as_exact_float64(values, label):
     # GLB inputs are float32; arbitrary callers must not silently lose integer
     # low bits or extended-precision geometry when requesting a new layout.
@@ -379,7 +423,8 @@ def _all_quads(pos, norm, tri, unit_normals, scales, metrics, max_vertices):
 
 
 def build_topology(positions, normals, triangles, mode='triangles', *, max_output_faces=3_000_000,
-                   max_output_vertices=4_000_000, max_working_bytes=512*1024*1024, cad_runs=None, cad_axes=None):
+                   max_output_vertices=4_000_000, max_working_bytes=512*1024*1024, cad_runs=None, cad_axes=None,
+                   protect_rects=None):
     """Return a layout without mutating inputs, or fail without deleting faces.
 
     Call once per material primitive. The API has no UV/material attributes;
@@ -388,6 +433,9 @@ def build_topology(positions, normals, triangles, mode='triangles', *, max_outpu
     should be welded. ``source_triangles`` lists source row IDs per polygon.
     Memory/face limits apply before major allocations; the working-memory
     estimate is conservative bookkeeping, not an operating-system guarantee.
+    ``protect_rects`` lists hand-authored patch planes (``forgebridgeEditRects``);
+    in ``ngons`` those faces are never merged, so a rectangle drawn around a hole
+    is still there in the preview and in the FBX.
     """
     if mode not in MODES:
         raise TopologyError(f'unsupported polygon mode {mode!r}; expected one of {MODES}')
@@ -422,7 +470,9 @@ def build_topology(positions, normals, triangles, mode='triangles', *, max_outpu
     unit_normals, scales = _scaled_geometry(work, tri_work)
     if mode == 'ngons':
         from .polygon_merge import merge
-        return merge(work, normals_work, tri_work, unit_normals, metrics, cad_axes)
+        protect = _protected_faces(work, tri_work, protect_rects)
+        return merge(work, normals_work, tri_work, unit_normals, metrics, cad_axes,
+                     protect=protect if protect.any() else None)
     if mode == 'quads_triangles':
         # Pairing operates on float64 but returns the exact original arrays.
         result = _mixed(work, norm, tri_work, unit_normals, metrics)

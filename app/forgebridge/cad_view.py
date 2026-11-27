@@ -22,6 +22,23 @@ from OCP.V3d import V3d_Viewer
 from OCP.gp import gp_Trsf, gp_Dir, gp_Pnt, gp_Vec3f
 
 from .cad_export import local_matrix
+
+# OCCT viewer stacks from closed windows. Releasing one after the mesh preview
+# has owned the GL context dereferences a dead context inside C++, where the
+# access violation cannot be caught. The process is on its way out, so these are
+# kept alive for good instead.
+_PARKED = []
+
+
+def _keep_until_exit(*objects):
+    """Take a permanent reference so a destructor never runs at shutdown."""
+    import ctypes
+    incref = ctypes.pythonapi.Py_IncRef
+    incref.argtypes = [ctypes.c_void_p]
+    incref.restype = None
+    for obj in objects:
+        if obj is not None:
+            incref(id(obj))
 from .cad_source import read_definition, styled_definition
 from .navigation import (LOOK, NONE, ORBIT, PAN, ZOOM, Navigator, mode_for_mouse)
 from .preview_geometry import load_geometry
@@ -128,6 +145,10 @@ class CadView(QWidget):
         self.view_error=None
         self.part_objects={}
         self._retired=[]
+        # Presentations whose file was rewritten by a manual edit. Kept for the
+        # lifetime of the view: releasing one while the viewer still holds its
+        # structures crashes the next redraw.
+        self._retired_meshes=[]
         self.press=None
         self.dragging=False
         # Godot-style navigation state
@@ -145,7 +166,7 @@ class CadView(QWidget):
         self.setMouseTracking(True)
         self.setToolTip('中键拖动旋转　Shift+中键平移　Ctrl+中键缩放\n'
                         '右键按住自由视角（W/S 推进拉远，A/D 平移，Q/E 上下，Shift 加速）\n'
-                        '滚轮缩放　F 聚焦所选　Home 复位　单击选择')
+                        '滚轮缩放　F 前视图　T 顶视图　Z 聚焦所选　Home 复位　单击选择')
 
     def paintEngine(self):
         return None
@@ -240,9 +261,21 @@ class CadView(QWidget):
             self._retired.append(structure)
 
     def close_view(self):
+        """Tear the OCCT viewer down when the window closes.
+
+        ``V3d_View.Remove()`` releases GL resources through the view's own
+        context. Once the mesh preview's QOpenGLWidget has been shown that
+        context is no longer current, and the release crashes (access violation,
+        not catchable) - closing after visiting the preview was enough to kill
+        the app. Everything the window owns is saved by now, so the stack is
+        leaked rather than released.
+        """
         self.clear_scene()
-        if self.view:
-            self.view.Remove()
+        if self.view is not None:
+            state = (self.view, self.context, self.viewer, self.driver, self.native,
+                     self.connection)
+            _PARKED.append(state)
+            _keep_until_exit(*state)
         self.view=self.context=self.native=self.viewer=self.driver=self.connection=None
 
     def set_scene(self,result,choice,fmt):
@@ -314,6 +347,29 @@ class CadView(QWidget):
             self.reset()
         else:
             self._redraw()
+
+    def drop_variant(self,key):
+        """Forget every presentation built from ``<key>.glb``.
+
+        Manual mesh edits rewrite that file in place, and the identity check in
+        :meth:`set_scene` would otherwise keep showing the mesh from before.
+        The old presentation object is parked, not deleted: its AIS object may
+        still be referenced by OCCT internals until a frame has been drawn.
+        """
+        if not key:return
+        stale=[name for name in self.meshes if name[0]==key]
+        for name in stale:
+            retired=self.meshes.pop(name,None)
+            if retired is not None:
+                self._retired_meshes.append(retired)
+        for i,state in list(self.visuals.items()):
+            if state[0]!=key:continue
+            self._detach(i)
+            self.visuals.pop(i,None)
+            line=self.lines.pop(i,None)
+            if line is not None:
+                try:line[0].Remove()
+                except Exception:pass
 
     def _edge_lines(self,i):
         if i not in self.lines:
@@ -534,12 +590,19 @@ class CadView(QWidget):
         d=self.devicePixelRatioF()
         return (round(p.x()*d),round(p.y()*d))
 
+    def set_axis_view(self,kind):
+        # T = top view, F = front view (Z-up CAD world).
+        self.nav.set_back((0.,0.,1.) if kind=='top' else (0.,-1.,0.))
+        self._apply_camera()
+
     def _pick(self,event):
         if not self.view or not self.pick_enabled:
             return
         self.context.MoveTo(*self._xy(event),self.view,False)
         obj=self.context.DetectedInteractive() if self.context.HasDetected() else None
-        mode='toggle' if event.modifiers()&Qt.ControlModifier else 'add'
+        modifiers=event.modifiers()
+        mode=('toggle' if modifiers&Qt.ControlModifier else
+              'add' if modifiers&Qt.ShiftModifier else 'replace')
         self.nodePicked.emit(self.owners.get(obj),mode)
 
     def mousePressEvent(self,event):
@@ -636,7 +699,15 @@ class CadView(QWidget):
     def keyPressEvent(self,event):
         key=event.key()
         text=event.text().lower()
-        if key==Qt.Key_F:
+        if key==Qt.Key_F and not event.modifiers():
+            self.set_axis_view('front')
+            event.accept()
+            return
+        if key==Qt.Key_T and not event.modifiers():
+            self.set_axis_view('top')
+            event.accept()
+            return
+        if key==Qt.Key_Z:
             self.focus_selection()
         elif key==Qt.Key_Home:
             self.reset()

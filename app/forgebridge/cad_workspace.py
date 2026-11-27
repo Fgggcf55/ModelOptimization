@@ -113,6 +113,7 @@ def load(source,folder,up='z'):
         (store/'identity').write_text(uid)
         rows,_=describe_assembly(source,store,emit)
         doc=dict(schema=SCHEMA,id=uid,revision=0,tree=rows,up=up,source_name=source.name,source_path=str(source),
+                 source_size=source.stat().st_size,
                  rules={},variants={},store='parts',draft=True,preferred_format='GLB',blender_compatible=False)
         path=folder/'scene.forgebridge.json'
         _json(path,doc)
@@ -125,6 +126,78 @@ def load(source,folder,up='z'):
 
 def _digest(value):
     return hashlib.sha256(json.dumps(value,sort_keys=True,allow_nan=False).encode()).hexdigest()
+
+
+UNDO_LEVELS = 4
+
+
+def _undo_levels(target):
+    """Backup chain: ``x.glb.bak`` is the newest, ``x.glb.bak.3`` the oldest."""
+    return [target.with_suffix(target.suffix + '.bak')] + [
+        target.with_suffix(target.suffix + f'.bak.{n}') for n in range(1, UNDO_LEVELS)]
+
+
+def _push_backup(target):
+    levels = _undo_levels(target)
+    if levels[-1].is_file():
+        levels[-1].unlink()
+    for index in range(len(levels) - 1, 0, -1):
+        if levels[index - 1].is_file():
+            shutil.move(str(levels[index - 1]), str(levels[index]))
+    shutil.copyfile(target, levels[0])
+
+
+def _pop_backup(target):
+    levels = _undo_levels(target)
+    if not levels[0].is_file():
+        return False
+    shutil.copyfile(levels[0], target)
+    levels[0].unlink()
+    for index in range(1, len(levels)):
+        if levels[index].is_file():
+            shutil.move(str(levels[index]), str(levels[index - 1]))
+    return True
+
+
+def _edit_variants(doc, store, edits):
+    """Apply manual mesh edits to existing part variants (four undo levels)."""
+    from . import mesh_edit
+    reports = {}
+    for key, spec in (edits or {}).items():
+        k = str(key)
+        variant = doc['variants'].get(k)
+        if not variant:
+            raise ValueError('请先转换该部件，再进行手工编辑。')
+        target = store / (variant['key'] + '.glb')
+        if not target.is_file():
+            raise ValueError('找不到该部件的网格缓存，请重新转换。')
+        if spec.get('undo'):
+            if not _pop_backup(target):
+                raise ValueError('没有可撤回的网格编辑。')
+            report = {'undo': True}
+        else:
+            _push_backup(target)
+            report = mesh_edit.edit_part(target, spec.get('ops') or {})
+        scene = Scene(target)
+        try:
+            summary = scene.summary()
+        finally:
+            scene.close()
+        variant['triangles'] = summary['triangles']
+        variant['vertices'] = summary['vertices']
+        detail = store / (variant['key'] + '.result.json')
+        if detail.is_file():
+            info = _info(detail)
+            info.update(triangles=summary['triangles'], vertices=summary['vertices'])
+            _atomic(detail, info)
+        # The mesh is no longer the one the CAD layout validated: drop the
+        # per-layout "checked" markers so the next polygon build re-verifies it.
+        for mode in ('triangles', 'quads_triangles', 'ngons', 'quads'):
+            marker = store / f'{variant["key"]}.{mode}.checked'
+            if marker.is_file():
+                marker.unlink()
+        reports[k] = report
+    return {'mesh_edit': reports}
 
 
 def part_variant(store,row,rule,scope):
@@ -307,7 +380,7 @@ def process(path, *, action='open', edits=None, revision=None, destination=None,
         raise ValueError('导出格式无效。')
     if action=='open':
         return describe(path,doc,store,'open')
-    if action not in ('base','apply','export'):
+    if action not in ('base','apply','export','edit'):
         raise ValueError('未知 CAD 操作。')
     original_doc=doc
     doc=dict(doc,preferred_format=fmt,blender_compatible=doc.get('blender_compatible',False) if blender_compatible is None else bool(blender_compatible),rules=dict(doc['rules']),variants=dict(doc['variants']))
@@ -315,7 +388,8 @@ def process(path, *, action='open', edits=None, revision=None, destination=None,
         if not edits:
             raise ValueError('请先选择要处理的部件。')
         from .cad_source import UndiscretizedPart
-        validated=_rules(edits,_rows(doc))
+        reset_keys={str(k) for k,v in edits.items() if isinstance(v,dict) and v.get('reset') is True}
+        validated=_rules({k:(dict(DEFAULT) if k in reset_keys else v) for k,v in edits.items()},_rows(doc))
         total=len(edits)
         broken=[]
         for j,key in enumerate(edits):
@@ -323,7 +397,7 @@ def process(path, *, action='open', edits=None, revision=None, destination=None,
             k=str(i)
             row=doc['tree'][i]
             scope['selected'].append(i)
-            if reset:
+            if reset or k in reset_keys:
                 doc['variants'].pop(k,None)
                 doc['rules'].pop(k,None)
                 continue
@@ -360,6 +434,10 @@ def process(path, *, action='open', edits=None, revision=None, destination=None,
             commit()
         elif action=='base':
             extra = _export(doc,store,destination,fmt,scope,original=True,publish=commit)
+        elif action=='edit':
+            extra = _edit_variants(doc,store,edits)
+            doc['revision']+=1
+            commit()
         else:
             extra = _export(doc,store,destination,fmt,scope)
     if extra.get('preview') and Path(extra['preview']).parent==old_store:

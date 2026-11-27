@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
     QDoubleSpinBox, QLineEdit, QProgressBar, QCheckBox, QSlider,
     QScrollArea, QFrame, QStackedWidget, QAbstractSpinBox, QSizePolicy)
 from .part_tree import PartTree
-from .staged import DEFAULT, available_output
+from .staged import DEFAULT, available_output, existing_project
 from .surface_settings import slider_angle
 from .preview import Preview
 from .workspace_ui import (STYLE, PRODUCT_NAME, apply_theme, dark_palette, product_icon,
@@ -83,11 +83,12 @@ class Window(QMainWindow):
         self.cad_view=None
         from .cad_workspace import home
         self.cad_drafts=home()/'drafts'/uuid.uuid4().hex
-        self.pending_imports=[]; self.queue_action='load'
+        self.pending_imports=[]; self.queue_action='load'; self.resuming=False; self.resumed_record=None
         self.import_timer=QTimer(self); self.import_timer.setSingleShot(True)
         self.import_timer.timeout.connect(self._begin_import)
         self.documents={};self.preview_key=None;self.is_busy=False;self.action=None
         self.draft_touched=False;self.updating_controls=False;self.previous_selection=set()
+        self.undo_stack=[]
         self.started_at=0; self.successes=0; self.failures=0
         self.session=Path(tempfile.mkdtemp(prefix='forgebridge-preview-'))
         self.dest=None;self.displayed=None;self.outputs={};self.view_error=None
@@ -100,6 +101,7 @@ class Window(QMainWindow):
         header.addStretch();layout.addLayout(header)
         body=QHBoxLayout();body.setSpacing(14);layout.addLayout(body,1)
         self._build_controls(body);self._build_view(body)
+        self._install_shortcuts()
         self.log=SessionLog()
         foot=QHBoxLayout();self.status=label('等待选择模型','muted');self.status.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
         foot.addWidget(self.status,1);self.progress=QProgressBar();self.progress.setTextVisible(False)
@@ -213,7 +215,7 @@ class Window(QMainWindow):
         legend=label('<span style="color:#22844b">●</span> 选中&nbsp;&nbsp;&nbsp;<span style="color:#cc7026">●</span> 已减面','muted')
         nav_hint = ('中键拖动旋转 · Shift+中键平移 · Ctrl+中键或滚轮缩放\n'
                     '按住右键自由视角：W/S 推进拉远，A/D 平移，Q/E 上下，Shift 加速、Alt 减速\n'
-                    '单击选择（Ctrl 增减、Shift 追加）· F 聚焦 · Home 复位 · Esc 清空选择')
+                    '单击选择（Ctrl 增减、Shift 追加）· Ctrl+A 全选 · Ctrl+Z 撤回 · F 前视图 · T 顶视图 · Z 聚焦 · Home 复位 · 7 面数 · Esc 清空选择')
         legend.setToolTip(nav_hint)
         bar.addWidget(legend)
         self.display_mode=QComboBox();self.display_mode.addItems(['实体','网格','网格＋实体'])
@@ -228,9 +230,12 @@ class Window(QMainWindow):
         self.isolate_btn.setToolTip('只显示所选部件（Alt+Q）；再按一次恢复')
         self.hide_converted_btn=button('隐藏已转换',self._toggle_hide_converted,'toggleChip')
         self.hide_converted_btn.setCheckable(True)
+        self.rect_btn=button('孔洞矩形',self._toggle_rect,'toggleChip')
+        self.rect_btn.setCheckable(True)
+        self.rect_btn.setToolTip('进入孔洞修复：把孔洞整个框进一个矩形，松开后孔洞四周重新接到矩形上')
         self.hide_converted_btn.setToolTip('隐藏已经转换过（有布线设置）的部件')
-        self.focus_btn.setToolTip('聚焦选中部件（F）'); self.reset_btn.setToolTip('回到默认视角并查看整个装配（Home）')
-        for item in (self.similar_btn,self.isolate_btn,self.hide_converted_btn,
+        self.focus_btn.setToolTip('聚焦选中部件（Z）'); self.reset_btn.setToolTip('回到默认视角并查看整个装配（Home）')
+        for item in (self.similar_btn,self.isolate_btn,self.hide_converted_btn,self.rect_btn,
                      self.display_mode,self.focus_btn,self.reset_btn):
             bar.addWidget(item);item.setEnabled(False)
         self.shortcut_isolate=QShortcut(QKeySequence('Alt+Q'),self)
@@ -238,9 +243,17 @@ class Window(QMainWindow):
         box.addLayout(bar)
         viewer=QHBoxLayout();viewer.setSpacing(5);box.addLayout(viewer,1)
         self.stack=QStackedWidget();self.empty_view=EmptyView(self.choose);self.preview=Preview()
-        self.preview.nodePicked.connect(self.tree.pick_occurrence)
+        self.preview.nodePicked.connect(self._preview_picked)
+        self.preview.rectPicked.connect(self.apply_rect_edit)
         self.tree.focusRequested.connect(lambda:self._viewer().focus_selection())
         self.preview.setMinimumSize(260,200);self.stack.addWidget(self.empty_view);self.stack.addWidget(self.preview);viewer.addWidget(self.stack,1)
+        # Viewport statistics card (7): floats above whichever page is current.
+        self.view_stats=label('','viewportStats');self.view_stats.setParent(self.stack)
+        self.view_stats.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.view_stats.move(14,10);self.view_stats.hide();self.stats_wanted=False
+        self.stack.currentChanged.connect(lambda _index:self._raise_view_stats())
+        self.shortcut_stats=QShortcut(QKeySequence('7'),self)
+        self.shortcut_stats.activated.connect(self._toggle_view_stats)
         self.stats=label('','muted',True);self.stats.hide();box.addWidget(self.stats)
         metrics=QFrame();metrics.setObjectName('metrics');grid=QHBoxLayout(metrics);grid.setContentsMargins(17,10,15,10);grid.setSpacing(20)
         self.numbers=[];self.priors=[];self.names=[]
@@ -256,6 +269,227 @@ class Window(QMainWindow):
 
     def _viewer(self):
         return self.cad_view if self.cad_view is not None and self.stack.currentWidget() is self.cad_view else self.preview
+
+    def _raise_view_stats(self):
+        if self.view_stats.isVisible():
+            self.view_stats.raise_()
+
+    def _toggle_view_stats(self):
+        self.stats_wanted = not getattr(self, 'stats_wanted', False)
+        self._refresh_view_stats()
+
+    def _refresh_view_stats(self):
+        """Show the card only when the user asked for it and something is selected."""
+        if getattr(self, 'stats_wanted', False) and self.tree.checked_nodes:
+            self._update_view_stats()
+            self.view_stats.show()
+            self.view_stats.raise_()
+        else:
+            self.view_stats.hide()
+
+    def _update_view_stats(self):
+        chosen = sorted(self.tree.checked_nodes)
+        if not chosen:
+            return
+        rows = [self.tree.rows.get(i, {}) for i in chosen]
+        tris = sum(int(r.get('triangles') or r.get('source_triangles') or 0) for r in rows)
+        verts = sum(int(r.get('vertices') or r.get('source_vertices') or 0) for r in rows)
+        if len(rows) == 1:
+            row = rows[0]
+            if not tris:
+                text = f"{row.get('name') or '部件'}\n未转换（还没有网格）"
+            else:
+                text = f"{row.get('name') or '部件'}\n三角面 {tris:,}　顶点 {verts:,}"
+                source = int(row.get('source_triangles') or 0)
+                if source and source != tris:
+                    text += f"\n基础三角面 {source:,}"
+        else:
+            text = f"已选 {len(rows)} 个部件\n三角面 {tris:,}　顶点 {verts:,}"
+        self.view_stats.setText(text)
+        self.view_stats.adjustSize()
+        self.view_stats.move(14, 10)
+
+    def _install_shortcuts(self):
+        for keys,slot in ((QKeySequence.SelectAll,self.select_all_parts),
+                          (QKeySequence.Undo,self.undo_last),
+                          (QKeySequence('Ctrl+Shift+A'),self.clear_selection)):
+            QShortcut(keys,self).activated.connect(slot)
+
+    def select_all_parts(self):
+        if self.is_busy or not self.displayed:return
+        self.tree.set_checked(list(self.tree.rows))
+
+    def clear_selection(self):
+        if self.is_busy:return
+        self.tree.set_checked([])
+
+    def _push_undo(self,edits):
+        """Remember the rules of the parts this task is about to change."""
+        if not edits or not self.displayed:return
+        self.undo_stack.append({
+            'rules':{str(k):dict(v) for k,v in (self.displayed.get('rules') or {}).items()},
+            'nodes':[int(k) for k in edits]})
+        del self.undo_stack[:-20]
+
+    def undo_last(self):
+        if self.proc or not self.displayed:
+            self.status.setText('正在处理，稍后再撤回。');return
+        # inside the hole view Ctrl+Z belongs to the mesh: it takes back the last
+        # patch instead of a conversion the artist cannot even see right now
+        node=getattr(self,'edit_node',None)
+        if self.preview.edit_mode and node is not None \
+                and (self.tree.rows.get(node) or {}).get('variant'):
+            self._record_task('edit',edits={str(node):{'undo':True}})
+            return
+        if not self.undo_stack:
+            self.status.setText('没有可撤回的转换。');return
+        snapshot=self.undo_stack.pop()
+        previous=snapshot['rules']
+        edits={}
+        for node in snapshot['nodes']:
+            key=str(node)
+            edits[key]=dict(previous[key]) if key in previous else {'reset':True}
+        if not edits:return
+        self.tree.set_checked(set(snapshot['nodes']))
+        self._record_task('apply',edits=edits)
+
+    def _preview_picked(self,node,mode):
+        """A click in the mesh preview must not change the selection while editing.
+
+        The edit view loads a single-part GLB whose node ids are local (0..n), so
+        a pick there would clear or replace the assembly selection and disable
+        the edit mode button.
+        """
+        if self.preview.edit_mode:return
+        self.tree.pick_occurrence(node,mode)
+
+    def _toggle_rect(self, checked):
+        if self.is_busy:
+            self.rect_btn.setChecked(False)
+            return
+        if not checked:
+            self.preview.edit_mode=False
+            self._refresh_view()
+            self._buttons()
+            return
+        if (not self.displayed or not self.displayed.get('cad')
+                or len(self.tree.checked_nodes)!=1):
+            self.rect_btn.setChecked(False)
+            self.status.setText('孔洞修复需要先勾选一个已转换的部件。')
+            return
+        node=next(iter(self.tree.checked_nodes))
+        variant=(self.tree.rows.get(node) or {}).get('variant')
+        if not variant:
+            self.rect_btn.setChecked(False)
+            self.status.setText('该部件还没有网格，请先点「转换所选部件」。')
+            return
+        self.edit_node=node
+        self._show_edit_part()
+        self._carry_camera()
+
+    def _node_world(self,node):
+        """Instance transform (millimetres, Z up) built the same way CadView does."""
+        import numpy as np
+        rows={int(r['id']):r for r in (self.displayed.get('tree') or [])}
+        chain,seen=[],set()
+        current=int(node)
+        while current in rows and current not in seen:
+            seen.add(current);row=rows[current];chain.append(row);current=row.get('parent')
+        world=np.eye(4)
+        for row in reversed(chain):
+            step=np.eye(4)
+            step[:3]=np.asarray(row['local'],dtype=float).reshape(3,4)
+            world=world@step
+        return world
+
+    def _carry_camera(self):
+        """Copy the CAD camera into the part-local edit view, so nothing jumps.
+
+        The edit view shows one part in its own metres, Z up; the CAD view works
+        in millimetres, Z up, with the instance matrix applied. Both share the up
+        axis, so only the instance transform and the unit change are needed to
+        keep the same framing instead of resetting to a default.
+        """
+        view=self.cad_view
+        if view is None or getattr(view,'nav',None) is None:return
+        try:
+            import numpy as np
+            world=self._node_world(getattr(self,'edit_node',0))
+            nav=view.nav
+            rotation=np.asarray(world,dtype=float)[:3,:3]
+            scale=float(np.linalg.norm(rotation[:,0])) or 1.0
+            pivot=np.linalg.solve(world,np.append(np.asarray(nav.pivot,dtype=float),1.0))[:3]
+            self.preview.nav.pivot=pivot/1000.0
+            self.preview.nav.distance=float(nav.distance)/(1000.0*scale)
+            self.preview.nav.set_back((rotation/scale).T@np.asarray(nav.basis()[2],dtype=float))
+            self.preview.nav._clamp_distance()
+            self.preview.update()
+        except Exception as exc:
+            self.log.appendPlainText('摄像机保持：'+str(exc))
+
+    def _show_edit_part(self):
+        node=getattr(self,'edit_node',None)
+        if node is None or not self.displayed:return
+        variant=(self.tree.rows.get(node) or {}).get('variant')
+        if not variant:return
+        store=self.displayed.get('store')
+        if not store:return
+        part=Path(store)/(variant+'.glb')
+        mode=(self.displayed.get('rules') or {}).get(str(node),{}).get('mode','triangles')
+        # A multi-million-triangle part cannot be re-merged into n-gons just to
+        # place a rectangle, and the wait would read as "the button does
+        # nothing". Drawing only needs the triangles, so big parts open flat.
+        faces=int((self.tree.rows.get(node) or {}).get('triangles') or 0)
+        if mode!='triangles' and faces>1_200_000:
+            self.log.appendPlainText(f'该部件有 {faces:,} 个三角面，孔洞矩形视图按三角面显示以保证可操作；补面结果不受影响。')
+            mode='triangles'
+        try:
+            # keep_camera: entering the edit view must not jump the viewport
+            try:
+                self.preview.load(part,polygon_mode=mode,keep_camera=True)
+            except Exception as exc:
+                # A huge part can exceed the n-gon rebuild budget. Drawing the
+                # rectangle only needs the triangles, so fall back instead of
+                # leaving the button doing nothing.
+                if mode=='triangles':raise
+                self.log.appendPlainText(f'该部件无法用多边面预览（{exc}），已改用三角面显示，补面不受影响。')
+                self.preview.load(part,polygon_mode='triangles',keep_camera=True)
+            # Part meshes are Z up, unlike the exported scenes the preview
+            # normally shows. A first load still rebuilds the navigator, so the
+            # frame is adopted afterwards; that keeps the view direction and
+            # lets the F/T axis views agree with the CAD viewport.
+            self.preview.set_up('z')
+        except Exception as exc:
+            self.status.setText('无法打开该部件的网格预览：'+str(exc));return
+        # 网格＋实体：孔洞和线框都能看清
+        self.display_mode.setCurrentText('网格＋实体')
+        self.preview.wire=True;self.preview.overlay=True
+        self.preview.edit_mode=True
+        self.preview.update()
+        self.stack.setCurrentWidget(self.preview)
+        self.preview_title.setText('孔洞修复 · 把孔洞框进矩形')
+        self.status.setText('把孔洞整个框进一个矩形，松开后孔洞四周重新接到矩形上；再点一次「孔洞矩形」退出。')
+
+    def apply_rect_edit(self,node,spec):
+        if self.proc:
+            self.status.setText('正在处理上一个任务，稍后再框。');return
+        if not self.displayed:return
+        # The edit view holds one part on its own, so the node the picker sees is
+        # that file's node 0 — never a part id of the assembly tree. The part
+        # being edited is the one the view was opened for.
+        target=getattr(self,'edit_node',None)
+        if target is None:target=node
+        key=str(int(target))
+        if not (self.tree.rows.get(int(target)) or {}).get('variant'):
+            self.status.setText('该部件还没有网格，请先转换。');return
+        self.edit_node=int(target)
+        # A failure inside this slot would only reach stderr (pythonw has none),
+        # and the drag would look like it did nothing at all.
+        try:
+            self._record_task('edit',edits={key:{'ops':{'rect_patch':spec}}})
+        except Exception as exc:
+            self.status.setText('补面没有提交：'+str(exc))
+            self.log.appendPlainText('补面没有提交：'+str(exc))
 
     def _toggle_sort(self, checked):
         self.tree.set_sort_by_faces(bool(checked))
@@ -396,6 +630,10 @@ class Window(QMainWindow):
         if not self.displayed:return
         result=self.displayed
         if result.get('cad'):
+            if self.preview.edit_mode and self.stack.currentWidget() is self.preview:
+                # Editing one part in the mesh view: refreshing the CAD scene here
+                # would rebuild every occurrence and throw the user out of the frame.
+                self._update_visibility();self._metrics();return
             try:
                 self._cad_scene(result,'处理后网格');self.view_error=None
             except Exception as exc:
@@ -434,6 +672,10 @@ class Window(QMainWindow):
                     self.tree.project=key; same=True
                 del self.documents[prior]
         if not same:
+            # A draft becomes a saved record under a new path: same project, keep
+            # the undo history. A different project id starts a fresh one.
+            if not self.displayed or self.displayed.get('project_id')!=result.get('project_id'):
+                self.undo_stack=[]
             self.previous_selection=set();self.draft_touched=False
             self.isolated_nodes=set();self.isolate_btn.setChecked(False)
         self.documents[key]=result
@@ -559,6 +801,7 @@ class Window(QMainWindow):
             else:self.selection_note.setText(f'已选 {n} 个 · 三角面 {before:,} → {after:,}'+mixed)
         else:
             self.selection_note.setText('点击模型或场景树选择部件')
+        self._refresh_view_stats()
         self._buttons()
 
     def _draft_edited(self,*_):
@@ -585,6 +828,8 @@ class Window(QMainWindow):
         self.similar_btn.setEnabled(enabled and selected)
         self.isolate_btn.setEnabled(enabled and bool(selected or self.isolated_nodes))
         self.hide_converted_btn.setEnabled(enabled and doc)
+        # 孔洞矩形需要"文档 + 选中（或已在该模式里）"
+        self.rect_btn.setEnabled(bool(enabled and doc and (selected or self.rect_btn.isChecked())))
         self.sort_btn.setEnabled(enabled and doc)
         self.search_btn.setEnabled(enabled and doc)
         self.steps.choices[self.step_names[1]].setEnabled(enabled and doc)
@@ -741,16 +986,29 @@ class Window(QMainWindow):
             if self.cancelled:self.status.setText('任务已取消。')
             elif self.failures:self.status.setText(self.last_error if self.failures==1 and not self.successes and self.last_error else f'完成 {self.successes} 个，失败 {self.failures} 个。')
             elif self.view_error:self.status.setText('模型已读取，视图显示失败：'+self.view_error)
-            elif self.displayed:self.status.setText('模型已打开' if self.queue_action=='load' else '基础模型已保存')
+            elif self.displayed:
+                if self.resumed_record:
+                    # Say what actually happened: no STEP was read again.
+                    self.status.setText('已继续上次的工作记录：'+self.resumed_record);self.resumed_record=None
+                else:self.status.setText('模型已打开' if self.queue_action=='load' else '基础模型已保存')
             return
         self.current=self.todo.pop(0)
         source=Path(self.items[self.current])
         if self.queue_action=='load':
+            # One model, one record. Importing a STEP that already has a work
+            # record beside it continues that record instead of writing another
+            # copy of the JSON and the whole CAD cache directory.
+            directory=Path(self.folder.text()).expanduser() if self.folder.text().strip() else source.parent
+            prior=existing_project(directory,source,'.'+self.base_format.currentText().lower())
+            if prior is not None:
+                self.resuming=True
+                self.resumed_record=prior.name
+                self.queue.item(self.current).setText('继续 ·  '+source.name)
+                self.log.appendPlainText('已有该模型的工作记录，直接继续：'+prior.name)
+                self.open_record(prior)
+                return
             folder=self.cad_drafts/uuid.uuid4().hex
-            args=['-m','forgebridge.staged','load',str(source),str(folder),'--up','z' if self.up.currentIndex()==0 else 'y']
-            self.queue.item(self.current).setText('打开中  ·  '+source.name)
-            self._start_job('load',args,folder)
-            self.empty_view.title.setText('正在打开模型')
+            self._start_load(source,folder)
             return
         folder=Path(self.folder.text()).expanduser() if self.folder.text().strip() else source.parent
         dest=available_output(folder,source.stem,'.'+self.base_format.currentText().lower(),base=True)
@@ -758,6 +1016,12 @@ class Window(QMainWindow):
         draft=self.documents.get(self.outputs.get(self.current), {})
         args=self._commit_arguments(draft,dest) if draft.get('import_only') or draft.get('cad') else self.conversion_arguments(source,dest,self.session/'cache')
         self._start_job('base',args,dest)
+
+    def _start_load(self,source,folder):
+        args=['-m','forgebridge.staged','load',str(source),str(folder),'--up','z' if self.up.currentIndex()==0 else 'y']
+        self.queue.item(self.current).setText('打开中  ·  '+source.name)
+        self._start_job('load',args,folder)
+        self.empty_view.title.setText('正在打开模型')
 
     def _commit_arguments(self,draft,dest):
         args=['-m','forgebridge.staged','commit',draft['project'],str(dest),'--work',str(self.session/'cache')]
@@ -789,7 +1053,9 @@ class Window(QMainWindow):
 
     def apply_selection(self,*_,reset=False):
         if self.proc or not self.tree.checked_nodes or not self.displayed:return
-        self._record_task('apply',edits=self._edit_options(reset=reset),reset=reset)
+        edits=self._edit_options(reset=reset)
+        self._push_undo(edits)
+        self._record_task('apply',edits=edits,reset=reset)
 
     def export_assembly(self):
         if self.proc or not self.displayed or self.draft_touched:return
@@ -809,6 +1075,7 @@ class Window(QMainWindow):
         options=dict(revision=self.displayed['revision'],output_format=self.format.currentText(),blender_compatible=self.export_blender.isChecked())
         if edits:options['edits']=edits
         if reset and self.displayed.get('cad'):options['reset']=True
+        self.session.mkdir(parents=True,exist_ok=True)
         request=self.session/'request.json';request.write_text(json.dumps(options),encoding='utf-8')
         if action=='apply' and self.displayed.get('import_only'):
             source=Path(self.displayed['source_path'])
@@ -827,7 +1094,7 @@ class Window(QMainWindow):
         self.action=action;self.dest=Path(destination).resolve()
         self.decoder=codecs.getincrementaldecoder('utf-8')('replace')
         self.started_at=time.monotonic()
-        self.stage={'load':'打开模型','base':'保存基础模型','open':'打开工作记录','apply':'转换所选部件','export':'导出装配'}[action]
+        self.stage={'load':'打开模型','base':'保存基础模型','open':'打开工作记录','apply':'转换所选部件','export':'导出装配','edit':'手工编辑网格'}[action]
         self.log.appendPlainText(self.stage+' · '+self.dest.name)
         self.progress.setRange(0,100);self.progress.setValue(0)
         self.partial='';self.worker_temp=None;self.last_error='';self.last_result=None
@@ -867,6 +1134,8 @@ class Window(QMainWindow):
         self.progress.setRange(0,100)
         ok=self.last_result is not None and code==0
         action=self.action
+        if not ok and action=='edit':
+            self.preview.hud.setText('补面失败：'+(self.last_error or '未知错误'))
         self.busy(False)
         if ok:
             result=self.last_result
@@ -875,11 +1144,16 @@ class Window(QMainWindow):
                 self.successes+=1
                 self.outputs[self.current]=result['project']
                 self.queue.item(self.current).setText('完成  ·  '+Path(self.items[self.current]).name)
-            if action=='apply':
+            keep=set()
+            if action in ('apply','edit'):
                 skipped=list(result.get('fallbacks') or [])
                 fallback=[r for r in result['tree'] if r['id'] in self.tree.checked_nodes and r.get('cad_fallback')]
-                self.tree.set_checked([])
+                keep=set(self.tree.checked_nodes)
             self.show_result(result)
+            # Converting must not drop the selection: keep working on the same parts.
+            if action in ('apply','edit'):
+                self.draft_touched=False
+                if keep:self.tree.set_checked(keep)
             if action=='apply' and result.get('cad'):
                 scope=result['scope'];self.log.appendPlainText(f"选中 {len(scope['selected'])} 个 · 读取 CAD 定义 {len(scope['cad_definitions_read'])} 个 · 复用网格 {scope['reused']} 个")
             if action=='apply':
@@ -896,10 +1170,43 @@ class Window(QMainWindow):
                         self.log.appendPlainText(f"{row['name']}（节点 {row['id']}）使用基础网格减面 · {row['cad_fallback']}")
             elif action=='export':
                 msg='整套装配已导出：'+result['output']
+            elif action=='edit':
+                reports=(result.get('mesh_edit') or {})
+                removed=sum(int(r.get('removed_faces') or 0) for r in reports.values())
+                holes=sum(int(r.get('holes') or 0) for r in reports.values())
+                patch=sum(int(r.get('patch_faces') or 0) for r in reports.values())
+                if any(r.get('undo') for r in reports.values()):
+                    msg='已撤回上一次网格编辑。'
+                elif holes:
+                    msg=f'已用矩形包住孔洞：删除 {removed} 个面，补上 {patch} 个三角面。'
+                    if any(r.get('wrapped') for r in reports.values()):
+                        msg+='矩形只罩住了一部分孔洞，已自动撑到把孔洞整个包住。'
+                else:
+                    msg=f'矩形内没有孔洞，已切出 {removed} 个面的开口。'
+                for report in reports.values():
+                    if report.get('undo'):
+                        self.log.appendPlainText('撤回 · 已恢复上一次补面之前的网格')
+                        continue
+                    self.log.appendPlainText(
+                        f"矩形补面 · 矩形 {2*float((report.get('half') or [0,0])[0])*1000:.1f} × "
+                        f"{2*float((report.get('half') or [0,0])[1])*1000:.1f} mm / "
+                        f"矩形边顶点 {report.get('rect_vertices',0)} / "
+                        f"孔洞点 {report.get('hole_vertices',0)} / "
+                        f"内圈 {report.get('inner_faces',0)} + 外圈 {report.get('outer_faces',0)} 面 / "
+                        f"删除 {report.get('removed_faces',0)} / 剩余 {report.get('faces',0)} 面 / "
+                        f"开放边 {report.get('open_edges_after',0)}")
+                if self.cad_view is not None:
+                    key=(self.tree.rows.get(getattr(self,'edit_node',-1)) or {}).get('variant')
+                    self.cad_view.drop_variant(key)
             elif action=='open':
                 msg='已恢复工作记录，可继续分组优化。'
             elif action=='load':msg='模型已打开。中键拖动旋转 · Shift+中键平移 · 滚轮缩放 · 按住右键自由视角（W/S 推进）· 单击选择。'
             else:msg='基础模型已保存：'+result['output']
+            if action=='edit' and self.preview.edit_mode:
+                # Keep the edit view exactly where the user left it: the reload
+                # runs with keep_camera, so re-syncing the CAD camera here would
+                # throw away the orbit the patch was drawn from.
+                self._show_edit_part()
             self.status.setText('模型已读取，视图显示失败：'+self.view_error if self.view_error else msg)
             self.log.appendPlainText(msg)
         else:
@@ -911,7 +1218,24 @@ class Window(QMainWindow):
                 self.queue.item(self.current).setText(('已取消' if self.cancelled else '失败')+'  ·  '+Path(self.items[self.current]).name)
             if action=='load' and self.dest.parent==self.cad_drafts:
                 shutil.rmtree(self.dest,ignore_errors=True)
-        if action in ('base','load'):self.next()
+        resumed=False
+        if self.resuming and action=='open':
+            # Continue with the existing record: no import, no second copy.
+            self.resuming=False
+            name=Path(self.items[self.current]).name if self.current is not None else ''
+            self.queue.item(self.current).setText(('完成  ·  ' if ok else '失败  ·  ')+name)
+            if ok:
+                self.successes+=1
+                resumed=True
+                self.outputs[self.current]=result['project']
+            else:
+                # A damaged record must not block the import: fall back to a
+                # fresh read of the STEP instead of leaving the queue stuck.
+                self.log.appendPlainText('已有的工作记录无法打开，改为重新导入：'+(self.last_error or ''))
+                self._start_load(Path(self.items[self.current]),self.cad_drafts/uuid.uuid4().hex)
+                return
+        if action in ('base','load') or resumed:
+            self.next()
 
     def cancel(self):
         self.cancelled=True;self.todo=[]

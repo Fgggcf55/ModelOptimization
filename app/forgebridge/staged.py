@@ -2,6 +2,7 @@
 from collections import Counter
 import argparse
 from contextlib import contextmanager, ExitStack
+import glob
 import hashlib
 import json
 import os
@@ -45,6 +46,61 @@ def available_output(folder, stem, suffix, *, base=False):
 def file_hash(path):
     with Path(path).open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def _record_matches(record, source, stem, suffix):
+    """Is this work record the finished CAD record of exactly this source file?"""
+    name = record.name
+    tail = suffix + '.forgebridge.json'
+    if not name.endswith(tail):
+        return False
+    head = name[:-len(tail)]
+    if head != stem and not (head.startswith(stem + '_') and head[len(stem) + 1:].isdigit()):
+        return False
+    try:
+        doc = json.loads(record.read_text(encoding='utf-8-sig'))
+    except (OSError, ValueError):
+        return False
+    if doc.get('schema') != 'forgebridge.cad.v2':
+        return False
+    if os.path.normcase(os.path.abspath(doc.get('source_path') or '')) != \
+            os.path.normcase(os.path.abspath(str(source))):
+        return False
+    # A record written by an older build has no size; the path is then the only
+    # evidence. A different size means the STEP itself changed, and reusing the
+    # cached parts would silently show the old geometry.
+    size = doc.get('source_size')
+    if isinstance(size, int) and size > 0 and size != Path(source).stat().st_size:
+        return False
+    store = doc.get('store')
+    if not store or Path(store).name != store:
+        return False
+    marker = record.parent / store / 'identity'
+    try:
+        return marker.read_text() == doc['id']
+    except (OSError, KeyError):
+        return False
+
+
+def existing_project(folder, source, suffix):
+    """The record already saved beside this source file, newest first.
+
+    Importing a model that was worked on before must continue that record
+    instead of writing a second copy of the record, the JSON and every cached
+    part beside it. ``available_output`` still protects unrelated files.
+    """
+    folder = Path(folder)
+    source = Path(source).resolve()
+    if not folder.is_dir():
+        return None
+    found = []
+    for record in folder.glob(glob.escape(source.stem) + '*.forgebridge.json'):
+        if _record_matches(record, source, source.stem, suffix):
+            found.append(record)
+    if not found:
+        return None
+    found.sort(key=lambda p: (p.stat().st_mtime, p.name), reverse=True)
+    return found[0]
 
 
 def _json(path, value):
@@ -316,7 +372,9 @@ def _check_layouts(working, rules, previous):
             checked.add(key)
             primitives = scene.data['meshes'][scene.nodes[i]['mesh']]['primitives']
             for j,(pos,tri,normal,_) in enumerate(scene.primitives(i)):
-                build_topology(pos,normal,tri,mode,cad_runs=primitives[j].get('extras',{}).get('forgebridgeCadRuns'))
+                build_topology(pos,normal,tri,mode,
+                               cad_runs=primitives[j].get('extras',{}).get('forgebridgeCadRuns'),
+                               protect_rects=primitives[j].get('extras',{}).get('forgebridgeEditRects'))
     finally:
         scene.close()
 
@@ -428,7 +486,7 @@ def main():
     commit.add_argument('--fbx-blender-compatible', action='store_true')
     base = sub.add_parser('base');base.add_argument('source');base.add_argument('destination')
     base.add_argument('--up',choices=('y','z'),default='z');base.add_argument('--fbx-blender-compatible',action='store_true')
-    for name in ('open','apply','export'):
+    for name in ('open','apply','export','edit'):
         cmd = sub.add_parser(name)
         cmd.add_argument('record')
         cmd.add_argument('--request',type=Path)

@@ -293,12 +293,14 @@ class PartTree(QTreeWidget):
             members = self.entries[item.data(0,self.member_role)][1]
             if event.modifiers() & Qt.ShiftModifier:
                 self.set_checked(self.checked_nodes | members)
-            elif event.modifiers() & Qt.ControlModifier or check.contains(pos):
+            elif event.modifiers() & Qt.ControlModifier:
                 self._toggle(item)
+            elif check.contains(pos) and self.checked_nodes and self.checked_nodes == members:
+                # Clicking the box of the only selected row unchecks it; every
+                # other plain click replaces the selection (single select).
+                self.set_checked(set())
             else:
-                # A checkbox row: a plain click toggles this row only. Replacing
-                # the whole set on every click made multi-selection fragile.
-                self._toggle(item)
+                self.set_checked(members)
             event.accept()
         elif item is None and event.button() == Qt.LeftButton:
             # Clicking the empty area must not throw away the current checks;
