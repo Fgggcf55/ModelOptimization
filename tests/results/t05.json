@@ -650,7 +650,7 @@
       "fbx": {
         "geometries": 1,
         "models": 2,
-        "polygons": 37,
+        "polygons": 39,
         "controls": 58
       },
       "glb_result": {
@@ -667,16 +667,20 @@
       "fbx_result": {
         "vertices": 58,
         "engine_triangles": 128,
-        "triangles": 0,
+        "triangles": 1,
         "quads": 29,
-        "ngons": 8,
-        "polygons": 37,
+        "ngons": 9,
+        "polygons": 39,
         "side_histogram": {
           "5": 1,
-          "10": 3,
-          "11": 1,
-          "12": 2,
+          "6": 1,
+          "7": 1,
+          "8": 2,
+          "10": 1,
+          "12": 1,
+          "15": 1,
           "16": 1,
+          "3": 1,
           "4": 29
         }
       }
@@ -798,5 +802,5 @@
   "findings": [],
   "passed": 112,
   "failed": 0,
-  "seconds": 88.98
+  "seconds": 90.01
 }

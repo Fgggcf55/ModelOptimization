@@ -10,42 +10,42 @@
     {
       "check": "box.export_under_60s",
       "ok": true,
-      "detail": "3.15"
+      "detail": "3.17"
     },
     {
       "check": "box.peak_under_2gb",
       "ok": true,
-      "detail": "245.4"
+      "detail": "245.1"
     },
     {
       "check": "plate_holes.load_under_30s",
       "ok": true,
-      "detail": "3.02"
+      "detail": "3.03"
     },
     {
       "check": "plate_holes.export_under_60s",
       "ok": true,
-      "detail": "3.18"
+      "detail": "3.27"
     },
     {
       "check": "plate_holes.peak_under_2gb",
       "ok": true,
-      "detail": "245.3"
+      "detail": "245.6"
     },
     {
       "check": "assembly.load_under_30s",
       "ok": true,
-      "detail": "3.04"
+      "detail": "3.02"
     },
     {
       "check": "assembly.export_under_60s",
       "ok": true,
-      "detail": "3.16"
+      "detail": "3.31"
     },
     {
       "check": "assembly.peak_under_2gb",
       "ok": true,
-      "detail": "245.1"
+      "detail": "245.3"
     },
     {
       "check": "many.first_group_reads_one_definition",
@@ -86,14 +86,14 @@
   "data": {
     "many.timings": {
       "load": {
-        "seconds": 3.06,
+        "seconds": 3.09,
         "peak_mb": 239.6
       },
       "nodes": 122,
       "leaves": 120,
       "apply_group1": {
-        "seconds": 3.21,
-        "peak_mb": 248.2,
+        "seconds": 3.39,
+        "peak_mb": 249.1,
         "scope": {
           "selected": [
             2,
@@ -110,7 +110,7 @@
         "triangles": 48
       },
       "apply_group2": {
-        "seconds": 3.0,
+        "seconds": 3.13,
         "peak_mb": 232.7,
         "scope": {
           "selected": [
@@ -126,8 +126,8 @@
         "triangles": 96
       },
       "export_glb": {
-        "seconds": 3.15,
-        "peak_mb": 246.9,
+        "seconds": 3.24,
+        "peak_mb": 248.1,
         "counts": {
           "vertices": 2880,
           "engine_triangles": 1440,
@@ -142,8 +142,8 @@
         "bytes": 16756
       },
       "export_fbx": {
-        "seconds": 3.21,
-        "peak_mb": 246.0,
+        "seconds": 3.32,
+        "peak_mb": 245.7,
         "counts": {
           "vertices": 2880,
           "engine_triangles": 1440,
@@ -163,7 +163,7 @@
         "task": "apply",
         "cad": true,
         "project": "D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\runs\\t10-assembly_many\\work.glb.forgebridge.json",
-        "project_id": "168d609e-d050-45d2-943e-b2466c5c83d6",
+        "project_id": "d6c45a9b-be74-44fb-a6e3-fed04e08fb6b",
         "revision": 2,
         "import_only": false,
         "fallbacks": [],
@@ -4128,19 +4128,19 @@
           "computed": 0,
           "reused": 4
         },
-        "elapsed_seconds": 0.5620000000053551
+        "elapsed_seconds": 0.625
       }
     },
     "many_all.timings": {
       "load": {
-        "seconds": 3.0,
-        "peak_mb": 239.7
+        "seconds": 3.07,
+        "peak_mb": 239.4
       },
       "nodes": 122,
       "leaves": 120,
       "apply_group1": {
-        "seconds": 3.26,
-        "peak_mb": 248.5,
+        "seconds": 5.87,
+        "peak_mb": 249.6,
         "scope": {
           "selected": [
             2,
@@ -4273,7 +4273,7 @@
         "triangles": 1440
       },
       "export_glb": {
-        "seconds": 3.13,
+        "seconds": 3.32,
         "peak_mb": 244.8,
         "counts": {
           "vertices": 2880,
@@ -4289,7 +4289,7 @@
         "bytes": 15352
       },
       "export_fbx": {
-        "seconds": 3.19,
+        "seconds": 3.41,
         "peak_mb": 245.9,
         "counts": {
           "vertices": 2880,
@@ -4307,20 +4307,20 @@
       "record": "D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\runs\\t10-assembly_many\\work.glb.forgebridge.json"
     },
     "warm": {
-      "seconds": 3.01,
-      "peak_mb": 233.2
+      "seconds": 3.28,
+      "peak_mb": 233.6
     },
     "results": {
       "box": {
         "load": {
           "seconds": 3.03,
-          "peak_mb": 238.2
+          "peak_mb": 238.6
         },
         "nodes": 1,
         "leaves": 1,
         "apply_group1": {
-          "seconds": 3.26,
-          "peak_mb": 248.1,
+          "seconds": 3.29,
+          "peak_mb": 249.2,
           "scope": {
             "selected": [
               0
@@ -4334,8 +4334,8 @@
           "triangles": 12
         },
         "export_glb": {
-          "seconds": 3.13,
-          "peak_mb": 244.7,
+          "seconds": 3.16,
+          "peak_mb": 244.9,
           "counts": {
             "vertices": 24,
             "engine_triangles": 12,
@@ -4350,8 +4350,8 @@
           "bytes": 1584
         },
         "export_fbx": {
-          "seconds": 3.15,
-          "peak_mb": 245.4,
+          "seconds": 3.17,
+          "peak_mb": 245.1,
           "counts": {
             "vertices": 24,
             "engine_triangles": 12,
@@ -4369,14 +4369,14 @@
       },
       "plate_holes": {
         "load": {
-          "seconds": 3.02,
-          "peak_mb": 238.8
+          "seconds": 3.03,
+          "peak_mb": 238.5
         },
         "nodes": 1,
         "leaves": 1,
         "apply_group1": {
-          "seconds": 3.31,
-          "peak_mb": 248.5,
+          "seconds": 3.39,
+          "peak_mb": 250.2,
           "scope": {
             "selected": [
               0
@@ -4390,7 +4390,7 @@
           "triangles": 128
         },
         "export_glb": {
-          "seconds": 3.12,
+          "seconds": 3.19,
           "peak_mb": 244.5,
           "counts": {
             "vertices": 124,
@@ -4406,38 +4406,42 @@
           "bytes": 5704
         },
         "export_fbx": {
-          "seconds": 3.18,
-          "peak_mb": 245.3,
+          "seconds": 3.27,
+          "peak_mb": 245.6,
           "counts": {
             "vertices": 58,
             "engine_triangles": 128,
-            "triangles": 0,
+            "triangles": 1,
             "quads": 29,
-            "ngons": 8,
-            "polygons": 37,
+            "ngons": 9,
+            "polygons": 39,
             "side_histogram": {
               "5": 1,
-              "10": 3,
-              "11": 1,
-              "12": 2,
+              "6": 1,
+              "7": 1,
+              "8": 2,
+              "10": 1,
+              "12": 1,
+              "15": 1,
               "16": 1,
+              "3": 1,
               "4": 29
             }
           },
-          "bytes": 6012
+          "bytes": 6028
         },
         "record": "D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\runs\\t10-plate_holes\\work.glb.forgebridge.json"
       },
       "assembly": {
         "load": {
-          "seconds": 3.04,
+          "seconds": 3.02,
           "peak_mb": 238.9
         },
         "nodes": 5,
         "leaves": 3,
         "apply_group1": {
-          "seconds": 3.29,
-          "peak_mb": 251.0,
+          "seconds": 3.37,
+          "peak_mb": 251.9,
           "scope": {
             "selected": [
               2,
@@ -4454,8 +4458,8 @@
           "triangles": 60
         },
         "export_glb": {
-          "seconds": 3.13,
-          "peak_mb": 244.7,
+          "seconds": 3.16,
+          "peak_mb": 244.8,
           "counts": {
             "vertices": 80,
             "engine_triangles": 60,
@@ -4470,8 +4474,8 @@
           "bytes": 4028
         },
         "export_fbx": {
-          "seconds": 3.16,
-          "peak_mb": 245.1,
+          "seconds": 3.31,
+          "peak_mb": 245.3,
           "counts": {
             "vertices": 52,
             "engine_triangles": 60,
@@ -4490,14 +4494,14 @@
       },
       "assembly_many": {
         "load": {
-          "seconds": 3.0,
-          "peak_mb": 239.7
+          "seconds": 3.07,
+          "peak_mb": 239.4
         },
         "nodes": 122,
         "leaves": 120,
         "apply_group1": {
-          "seconds": 3.26,
-          "peak_mb": 248.5,
+          "seconds": 5.87,
+          "peak_mb": 249.6,
           "scope": {
             "selected": [
               2,
@@ -4630,7 +4634,7 @@
           "triangles": 1440
         },
         "export_glb": {
-          "seconds": 3.13,
+          "seconds": 3.32,
           "peak_mb": 244.8,
           "counts": {
             "vertices": 2880,
@@ -4646,7 +4650,7 @@
           "bytes": 15352
         },
         "export_fbx": {
-          "seconds": 3.19,
+          "seconds": 3.41,
           "peak_mb": 245.9,
           "counts": {
             "vertices": 2880,
@@ -4668,5 +4672,5 @@
   "findings": [],
   "passed": 16,
   "failed": 0,
-  "seconds": 69.69
+  "seconds": 74.18
 }

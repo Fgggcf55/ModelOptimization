@@ -385,7 +385,7 @@
     {
       "check": "determinism.identical_fbx",
       "ok": true,
-      "detail": "got='4d6e6f7b7c01d65d73f3451fb06fe70ed7ce5fc7db38222cf3d7a33c0663c209' want='4d6e6f7b7c01d65d73f3451fb06fe70ed7ce5fc7db38222cf3d7a33c0663c209'"
+      "detail": "got='3423dec327856c97fdc3f57c1ca83cded98e0a5a67541aa5742239f3bf990c39' want='3423dec327856c97fdc3f57c1ca83cded98e0a5a67541aa5742239f3bf990c39'"
     }
   ],
   "data": {
@@ -532,5 +532,5 @@
   "findings": [],
   "passed": 77,
   "failed": 0,
-  "seconds": 105.37
+  "seconds": 106.58
 }

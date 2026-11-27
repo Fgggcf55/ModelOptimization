@@ -296,26 +296,46 @@ def _split_connected(rows, neighbours, side):
 
 
 def _cut_candidates(pos, tri, rows, loops, normal, cad_axes=None):
-    """Cut through holes along existing triangles; no boundary points move.
+    """Cut along existing triangle edges; no boundary point ever moves.
 
-    A cut passing through several hole centres can open all of them with just
-    two simple faces. Try that direction first, then the two coordinate axes.
+    On a planar patch the cut is a half space, so it always spans the whole
+    contour. Feed the cell lines first: the free corridors between hole boxes,
+    then the box of a single opening, so the remaining slit stays short.
     """
-    if cad_axes is not None and len(loops)>1:
-        # BreakHolesMinimal evaluates the two physical spans through the contour's UV box centre.
-        # On a plane these lengths are the orthonormal CAD coordinates' U and V spans.
+    if cad_axes is not None and len(loops) > 1:
+        # MoI wraps every opening in its own cell. Cut the free corridors
+        # between neighbouring hole boxes, then the four lines of one hole's
+        # box, and open the hole that is left inside that cell.
         frame = np.asarray(cad_axes).T
-        uv = (pos - pos[tri[rows[0],0]]) @ frame
+        uv = (pos - pos[tri[rows[0], 0]]) @ frame
         rings = [uv[loop] for loop in loops]
-        outer = int(np.argmax([abs(_cross(r,np.roll(r,-1,axis=0)).sum()) for r in rings]))
-        limits = np.ptp(rings[outer],axis=0)
-        axis = 0 if limits[0]>limits[1] else 1
-        centroids=uv[tri[rows]].mean(axis=1)[:,axis]
-        for i,ring in enumerate(rings):
-            if i!=outer:
-                centre=(ring[:,axis].min()+ring[:,axis].max())*.5
-                side=centroids>=centre
-                if side.any() and not side.all(): yield side
+        areas = [abs(_cross(r, np.roll(r, -1, axis=0)).sum()) for r in rings]
+        outer = int(np.argmax(areas))
+        holes = [r for i, r in enumerate(rings) if i != outer]
+        centre = uv[tri[rows]].mean(axis=1)
+        boxes = [(r.min(axis=0), r.max(axis=0)) for r in holes]
+        for axis in (0, 1):
+            edges = np.unique(
+                np.array([b[0][axis] for b in boxes] + [b[1][axis] for b in boxes])
+            )
+            for cut in (edges[:-1] + edges[1:]) * 0.5:
+                if any(box[0][axis] < cut < box[1][axis] for box in boxes):
+                    continue
+                side = centre[:, axis] >= cut
+                if side.any() and not side.all():
+                    yield side
+        for box in boxes:
+            for axis in (0, 1):
+                for cut in box[axis]:
+                    side = centre[:, axis] >= cut
+                    if side.any() and not side.all():
+                        yield side
+        for ring in holes:
+            for axis in (0, 1):
+                cut = (ring[:, axis].min() + ring[:, axis].max()) * 0.5
+                side = centre[:, axis] >= cut
+                if side.any() and not side.all():
+                    yield side
     axes = [i for i in range(3) if i != int(np.argmax(abs(normal)))]
     xyz = pos[tri[rows]]
     xy = (xyz - xyz[0, 0]).mean(axis=1)[:, axes]
@@ -373,7 +393,16 @@ def _patch(pos, normals, tri, neighbours, rows, incidence, direction):
     return None, loops
 
 
-def _partition(pos, normals, tri, neighbours, rows, incidence, directions, cad_axes=None):
+def _holes_inside(part, holes):
+    """Openings this part still carries; a hole is inside when its ring survives."""
+    if not holes:
+        return 0
+    return sum(1 for ring in holes if np.isin(ring, part).all())
+
+
+def _partition(
+    pos, normals, tri, neighbours, rows, incidence, directions, cad_axes=None, holes=None
+):
     pending = [(np.sort(rows), None)]
     while pending:
         group, known = pending.pop()
@@ -386,6 +415,11 @@ def _partition(pos, normals, tri, neighbours, rows, incidence, directions, cad_a
                 pos, normals, tri, neighbours, group, incidence, directions[group[0]]
             )
         )
+        closing = patch
+        if patch is not None and _holes_inside(group, holes) > 1:
+            # One editable face may not carry two openings: keep cutting until
+            # every hole sits in its own cell.
+            patch = None
         if patch is not None:
             yield group, *patch
             continue
@@ -410,6 +444,8 @@ def _partition(pos, normals, tri, neighbours, rows, incidence, directions, cad_a
                         directions[part[0]],
                     )
                 )
+                if check[0] is not None and _holes_inside(part, holes) > 1:
+                    check = (None, check[1])
                 tested.append((part, check))
             unresolved = [
                 len(p) for p, (result, _) in tested if len(p) > 1 and result is None
@@ -425,16 +461,31 @@ def _partition(pos, normals, tri, neighbours, rows, incidence, directions, cad_a
                 break
         if best is not None:
             pending.extend(reversed(best[1]))
+        elif closing is not None:
+            # No cut separates the openings any further; a closed outline beats
+            # leaving the triangles unmerged.
+            yield group, *closing
 
 
-def _pieces(pos, normals, tri, neighbours, rows, incidence, directions,cad_axes=None):
+def _pieces(
+    pos, normals, tri, neighbours, rows, incidence, directions, cad_axes=None, holes=None
+):
     """Remove residual cuts if two adjacent pieces form one editable face."""
     rows = np.sort(rows)
-    cuts = list(_partition(pos, normals, tri, neighbours, rows, incidence, directions,cad_axes))
+    cuts = list(
+        _partition(
+            pos, normals, tri, neighbours, rows, incidence, directions, cad_axes, holes
+        )
+    )
     # A split into two certified pieces came from an unsuccessful whole-patch
     # test; re-testing their union would give exactly the same answer.
     single_count = len(rows) - sum(len(part[0]) for part in cuts)
     if len(cuts) + single_count <= 2:
+        yield from cuts
+        return
+    if cad_axes is not None:
+        # A banded plane already follows MoI's cell outline; merging neighbours
+        # back would weld every opening into one keyhole face again.
         yield from cuts
         return
     owner = np.full(len(rows), -1, dtype=np.int64)
@@ -554,9 +605,24 @@ def merge(pos, normals, tri, directions, metrics, cad_axes=None):
         if len(ring) > 4:
             corners_by_face[seed] = raster
 
+    hole_rings = []
+    if cad_axes is not None:
+        loops, _ = _boundaries(tri, neighbours, np.arange(len(tri)), incidence)
+        if len(loops) > 1:
+            frame = np.asarray(cad_axes, dtype=float).reshape(2, 3)
+            shape = [
+                abs(_cross(r, np.roll(r, -1, axis=0)).sum())
+                for r in (pos[loop] @ frame.T for loop in loops)
+            ]
+            outer = int(np.argmax(shape))
+            hole_rings = [
+                np.asarray(loop, dtype=np.int64)
+                for i, loop in enumerate(loops)
+                if i != outer
+            ]
     for rows in _groups(neighbours):
         for piece, ring, raster, deviation in _pieces(
-            pos, normals, tri, neighbours, rows, incidence, directions,cad_axes
+            pos, normals, tri, neighbours, rows, incidence, directions, cad_axes, hole_rings
         ):
             accept(piece, ring, raster)
             metrics["surface_rounding_bound"] = max(

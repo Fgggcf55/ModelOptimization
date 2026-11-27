@@ -785,7 +785,7 @@
     {
       "check": "plate_holes.ngons.polygons_sum",
       "ok": true,
-      "detail": "got=37 want=37"
+      "detail": "got=39 want=39"
     },
     {
       "check": "plate_holes.ngons.engine_from_sides",
@@ -795,12 +795,12 @@
     {
       "check": "plate_holes.ngons.tri_plus_quad_plus_ngon",
       "ok": true,
-      "detail": "got=37 want=37"
+      "detail": "got=39 want=39"
     },
     {
       "check": "plate_holes.ngons.triangles_are_side3",
       "ok": true,
-      "detail": "got=0 want=0"
+      "detail": "got=1 want=1"
     },
     {
       "check": "plate_holes.ngons.quads_are_side4",
@@ -825,12 +825,12 @@
     {
       "check": "plate_holes.ngons.fbx_polygons_match",
       "ok": true,
-      "detail": "got=37 want=37"
+      "detail": "got=39 want=39"
     },
     {
       "check": "plate_holes.ngons.fbx_histogram_match",
       "ok": true,
-      "detail": "got={4: 29, 10: 3, 11: 1, 12: 2, 16: 1, 5: 1} want={5: 1, 10: 3, 11: 1, 12: 2, 16: 1, 4: 29}"
+      "detail": "got={4: 29, 8: 2, 15: 1, 7: 1, 10: 1, 6: 1, 3: 1, 16: 1, 12: 1, 5: 1} want={5: 1, 6: 1, 7: 1, 8: 2, 10: 1, 12: 1, 15: 1, 16: 1, 3: 1, 4: 29}"
     },
     {
       "check": "plate_holes.geometry_stable",
@@ -1240,7 +1240,7 @@
     {
       "check": "plate.ngons_exist",
       "ok": true,
-      "detail": "{'5': 1, '10': 3, '11': 1, '12': 2, '16': 1, '4': 29}"
+      "detail": "{'5': 1, '6': 1, '7': 1, '8': 2, '10': 1, '12': 1, '15': 1, '16': 1, '3': 1, '4': 29}"
     },
     {
       "check": "plate.holes_keep_splits",
@@ -1531,17 +1531,21 @@
           }
         },
         "ngons": {
-          "polygons": 37,
-          "triangles": 0,
+          "polygons": 39,
+          "triangles": 1,
           "quads": 29,
-          "ngons": 8,
+          "ngons": 9,
           "engine": 128,
           "histogram": {
             "5": 1,
-            "10": 3,
-            "11": 1,
-            "12": 2,
+            "6": 1,
+            "7": 1,
+            "8": 2,
+            "10": 1,
+            "12": 1,
+            "15": 1,
             "16": 1,
+            "3": 1,
             "4": 29
           },
           "scope": {
@@ -1677,5 +1681,5 @@
   "findings": [],
   "passed": 250,
   "failed": 0,
-  "seconds": 153.1
+  "seconds": 154.39
 }
