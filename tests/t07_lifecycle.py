@@ -41,6 +41,24 @@ def main():
             not [p for p in root.iterdir() if p.name.startswith(".forgebridge-")],
             [p.name for p in root.iterdir()])
 
+    # ---- one record per model ---------------------------------------------
+    # Importing the same STEP again must continue the existing record instead
+    # of writing a second copy of the JSON and of every cached part beside it.
+    sys.path.insert(0, str(fb.APP / "app"))
+    from forgebridge.staged import existing_project
+    copy = root / "plate_holes.step"
+    shutil.copy(fb.fixture("plate_holes.step"), copy)
+    loaded2 = fb.stage("load", copy, root / "draft2", home=home)
+    fb.stage("commit", loaded2["project"], root / "plate_holes.glb", "--work", root / "cache2",
+             request={"revision": loaded2["revision"],
+                      "edits": {"0": {"ratio": 0.10, "mode": "ngons"}}},
+             request_path=root / "req2.json", home=home)
+    again = existing_project(root, copy, ".glb")
+    S.eq("record.reuse_same_source",
+         None if again is None else again.name, "plate_holes.glb.forgebridge.json")
+    S.check("record.needs_same_source", existing_project(root, fb.fixture("box.step"), ".glb") is None,
+            existing_project(root, fb.fixture("box.step"), ".glb"))
+
     # ---- reopen ----------------------------------------------------------
     opened = fb.stage("open", record, "--work", root / "cache", home=home)
     S.eq("reopen.import_only", opened["import_only"], False)

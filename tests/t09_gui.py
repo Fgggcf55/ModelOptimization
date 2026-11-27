@@ -148,20 +148,6 @@ def main():
         S.eq("apply.revision", w.displayed["revision"], 1)
         S.eq("apply.triangles_positive", w.displayed["triangles"] > 0, True)
         S.eq("apply.rules", w.displayed["rules"][str(node)]["mode"], "ngons")
-        S.check("rect.enabled_after_convert", w.rect_btn.isEnabled(), w.rect_btn.isEnabled())
-        w.rect_btn.click()
-        app.processEvents()
-        S.check("rect.enters_edit_mode", w.preview.edit_mode and w.stack.currentWidget() is w.preview,
-                (w.preview.edit_mode, w.stack.currentWidget() is w.preview))
-        # clicking inside the edit view must not drop the assembly selection
-        w.preview.nodePicked.emit(999, "replace")
-        app.processEvents()
-        S.eq("rect.pick_keeps_selection", set(w.tree.checked_nodes), {node})
-        S.check("rect.still_enabled", w.rect_btn.isEnabled() and w.rect_btn.isChecked(),
-                (w.rect_btn.isEnabled(), w.rect_btn.isChecked()))
-        w.rect_btn.click()
-        app.processEvents()
-        S.check("rect.exits_edit_mode", not w.preview.edit_mode, w.preview.edit_mode)
         w.tree.set_checked([node])
         app.processEvents()
         w._update_view_stats()

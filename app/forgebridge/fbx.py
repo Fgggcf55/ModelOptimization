@@ -424,8 +424,7 @@ def export(scene,path,*,blender_compatible=False,polygon_mode='triangles',node_m
                         from .topology import build_topology
                         prim=scene.data['meshes'][key[0]]['primitives'][j]
                         topology=build_topology(pos,norm,tri,layout,
-                            cad_runs=prim.get('extras',{}).get('forgebridgeCadRuns'),
-                            protect_rects=prim.get('extras',{}).get('forgebridgeEditRects'))
+                            cad_runs=prim.get('extras',{}).get('forgebridgeCadRuns'))
                         pos=topology.positions
                         indices,normals,guard_triangles,quads=_polygon_arrays(pos,topology.polygons,topology.normals,topology.corner_rasters)
                         ngons = _ngon_groups(topology.polygons) if layout == 'ngons' else ()

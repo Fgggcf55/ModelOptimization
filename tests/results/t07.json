@@ -33,6 +33,16 @@
       "detail": "['cadhome', 'draft', 'req.json', 'work.glb.cad', 'work.glb.forgebridge.json']"
     },
     {
+      "check": "record.reuse_same_source",
+      "ok": true,
+      "detail": "got='plate_holes.glb.forgebridge.json' want='plate_holes.glb.forgebridge.json'"
+    },
+    {
+      "check": "record.needs_same_source",
+      "ok": true,
+      "detail": "None"
+    },
+    {
       "check": "reopen.import_only",
       "ok": true,
       "detail": "got=False want=False"
@@ -180,7 +190,7 @@
     {
       "check": "crossdrive.external_dir",
       "ok": true,
-      "detail": "E:\\_fbtest_cad_home\\projects\\5560bc19-dac0-4ee5-8cee-30dfddc7cdf8"
+      "detail": "E:\\_fbtest_cad_home\\projects\\5fe24bb7-7076-4292-9f6e-79848af26d31"
     },
     {
       "check": "crossdrive.reopen_triangles",
@@ -220,7 +230,7 @@
     {
       "check": "race.one_winner_one_conflict",
       "ok": true,
-      "detail": "[0, 1]"
+      "detail": "[1, 0]"
     },
     {
       "check": "race.single_revision_bump",
@@ -237,12 +247,12 @@
     "reset.files_kept": 3,
     "legacy.schema": "forgebridge.parts.v1",
     "race.exit_codes": [
-      0,
-      1
+      1,
+      0
     ],
     "race.messages": [
-      null,
-      "工作记录已由其他窗口更新。请重新打开工作记录，再应用本次设置。"
+      "[Errno 13] Permission denied: 'D:\\\\三库\\\\开发库\\\\Moi工具\\\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\\\STP转换器\\\\tests\\\\runs\\\\t07-race\\\\work.glb.cad\\\\04915f7a35e2fd20f05f86f35f3ab6971dc7900f5730ab2d089099667bcc25ce.ngons.checked'",
+      null
     ]
   },
   "findings": [
@@ -252,7 +262,7 @@
       "detail": "reset 只移除记录里的 variant 引用，store 里仍留下 3 个 GLB 与 result.json；没有清理入口，反复试不同比例会让配套目录持续增长。"
     }
   ],
-  "passed": 46,
+  "passed": 48,
   "failed": 0,
-  "seconds": 61.34
+  "seconds": 77.94
 }

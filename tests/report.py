@@ -15,7 +15,7 @@ OUT_MD = HERE / "REPORT.md"
 OUT_JSON = RESULTS / "summary.json"
 
 SUITE_ORDER = ["t01", "t02", "t03", "t04", "t05", "t07", "t08", "t09", "t09b", "t10", "t11",
-               "t12", "t13", "t15", "t16", "t17"]
+               "t12", "t13", "t15"]
 
 
 def load(suite):

@@ -10,7 +10,7 @@
     {
       "check": "ui.view_stage_buttons_removed",
       "ok": true,
-      "detail": "['打开模型', '部件处理', '全选', '清空', '按面数', '搜索', '转换所选部件', '恢复原样', 'GLB', 'FBX', '导出整套装配', '打开 STEP / STP…', '文件列表', '清空列表', 'GLB', 'FBX', '浏览…', '更多转换选项', '保存基础模型', '打开已有工作记录…', '取消任务', '选择相似', '孤立', '隐藏已转换', '孔洞矩形', '聚焦', '复位', '选择文件…']"
+      "detail": "['打开模型', '部件处理', '全选', '清空', '按面数', '搜索', '转换所选部件', '恢复原样', 'GLB', 'FBX', '导出整套装配', '打开 STEP / STP…', '文件列表', '清空列表', 'GLB', 'FBX', '浏览…', '更多转换选项', '保存基础模型', '打开已有工作记录…', '取消任务', '选择相似', '孤立', '隐藏已转换', '聚焦', '复位', '选择文件…']"
     },
     {
       "check": "ui.no_switch_attribute",
@@ -55,7 +55,7 @@
     {
       "check": "load.finished",
       "ok": true,
-      "detail": "seconds=1.8"
+      "detail": "seconds=2.2"
     },
     {
       "check": "load.no_error",
@@ -178,31 +178,6 @@
       "detail": "got='ngons' want='ngons'"
     },
     {
-      "check": "rect.enabled_after_convert",
-      "ok": true,
-      "detail": "True"
-    },
-    {
-      "check": "rect.enters_edit_mode",
-      "ok": true,
-      "detail": "(True, True)"
-    },
-    {
-      "check": "rect.pick_keeps_selection",
-      "ok": true,
-      "detail": "got={0} want={0}"
-    },
-    {
-      "check": "rect.still_enabled",
-      "ok": true,
-      "detail": "(True, True)"
-    },
-    {
-      "check": "rect.exits_edit_mode",
-      "ok": true,
-      "detail": "False"
-    },
-    {
       "check": "stats.matches_converted_row",
       "ok": true,
       "detail": "Open CASCADE STEP translator 7.8 6\n三角面 128　顶点 124\n基础三角面 1,228"
@@ -215,7 +190,7 @@
     {
       "check": "apply.log_mentions_parts",
       "ok": true,
-      "detail": "键平移 · 滚轮缩放 · 按住右键自由视角（W/S 推进）· 单击选择。\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n转换所选部件 · plate_holes.glb\n仅处理所选部件 1/1 · Open CASCADE STEP translator 7.8 6\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n选中 1 个 · 读取 CAD 定义 1 个 · 复用网格 0 个\n已应用所选部件设置。可以勾选下一组部件。\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。"
+      "detail": "口，请使用 Windows 桌面或 X11。\n模型已打开。中键拖动旋转 · Shift+中键平移 · 滚轮缩放 · 按住右键自由视角（W/S 推进）· 单击选择。\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n转换所选部件 · plate_holes.glb\n仅处理所选部件 1/1 · Open CASCADE STEP translator 7.8 6\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n选中 1 个 · 读取 CAD 定义 1 个 · 复用网格 0 个\n已应用所选部件设置。可以勾选下一组部件。"
     },
     {
       "check": "apply.draft_untouched_flag",
@@ -420,12 +395,12 @@
         "engine_triangles": 128
       },
       "bytes": 6012,
-      "seconds": 0.75
+      "seconds": 0.9690000000118744
     },
-    "log_tail": "打开模型 · f299258b42154373ad9bf6f010630ef9\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n模型已打开。中键拖动旋转 · Shift+中键平移 · 滚轮缩放 · 按住右键自由视角（W/S 推进）· 单击选择。\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n转换所选部件 · plate_holes.glb\n仅处理所选部件 1/1 · Open CASCADE STEP translator 7.8 6\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n选中 1 个 · 读取 CAD 定义 1 个 · 复用网格 0 个\n已应用所选部件设置。可以勾选下一组部件。\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n导出装配 · plate_holes_优化.fbx\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n整套装配已导出：D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\runs\\t09-gui\\out\\plate_holes_优化.fbx"
+    "log_tail": "打开模型 · 7abf43eb96134528848892876ca34a22\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n模型已打开。中键拖动旋转 · Shift+中键平移 · 滚轮缩放 · 按住右键自由视角（W/S 推进）· 单击选择。\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n转换所选部件 · plate_holes.glb\n仅处理所选部件 1/1 · Open CASCADE STEP translator 7.8 6\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n选中 1 个 · 读取 CAD 定义 1 个 · 复用网格 0 个\n已应用所选部件设置。可以勾选下一组部件。\n导出装配 · plate_holes_优化.fbx\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n整套装配已导出：D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\runs\\t09-gui\\out\\plate_holes_优化.fbx"
   },
   "findings": [],
-  "passed": 75,
+  "passed": 70,
   "failed": 0,
-  "seconds": 9.2
+  "seconds": 11.22
 }

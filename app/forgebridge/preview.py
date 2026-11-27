@@ -12,9 +12,9 @@ from shiboken6 import VoidPtr
 # PySide 6.8 uses its void* converter despite the generated int annotation.
 # An indexed draw takes a byte offset into the bound element buffer.
 INDEX_BUFFER_OFFSET_ZERO = VoidPtr(0)
-from PySide6.QtCore import Qt, QTimer, Signal, QPointF, QRectF
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import (QGuiApplication, QMatrix4x4, QOffscreenSurface, QOpenGLContext,
-                           QSurfaceFormat, QVector3D, QColor, QPainter, QPen, QPolygonF)
+                           QSurfaceFormat, QVector3D)
 from PySide6.QtOpenGL import QOpenGLBuffer, QOpenGLShader, QOpenGLShaderProgram
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QWidget, QLabel, QVBoxLayout, QApplication
@@ -360,10 +360,6 @@ class _Canvas(QOpenGLWidget):
             owner.last_pos = event.position()
             self.press_pos = event.position()
             self.dragging = False
-            if owner.edit_mode and event.button() == Qt.LeftButton:
-                if owner.start_rect(self, event.position()):
-                    event.accept()
-                    return
             mods = event.modifiers()
             mode = mode_for_mouse(event.button(), shift=bool(mods & Qt.ShiftModifier),
                                   ctrl=bool(mods & Qt.ControlModifier),
@@ -377,10 +373,6 @@ class _Canvas(QOpenGLWidget):
 
     def mouseMoveEvent(self, event):
         owner = self.owner
-        if getattr(owner, 'rect_active', False):
-            owner.update_rect(self, event.position())
-            event.accept()
-            return
         if owner.nav_mode == LOOK and owner.nav_button is not None:
             point = event.position().toPoint()
             last = owner.look_last or point
@@ -421,12 +413,6 @@ class _Canvas(QOpenGLWidget):
 
     def mouseReleaseEvent(self, event):
         owner = self.owner
-        if getattr(owner, 'rect_active', False):
-            owner.finish_rect(self, event.position())
-            self.press_pos = None
-            owner.press_pos = None
-            event.accept()
-            return
         if owner.nav_mode != NONE:
             if event.button() == owner.nav_button:
                 owner.end_navigation(self)
@@ -562,51 +548,9 @@ class _UnavailableCanvas(QWidget):
         pass
 
 
-class _RectBox(QWidget):
-    """Transparent QPainter overlay: shows the rectangle being dragged."""
-
-    def __init__(self, parent):
-        super().__init__(parent)
-        self.setAttribute(Qt.WA_TransparentForMouseEvents)
-        self.setAttribute(Qt.WA_NoSystemBackground)
-        self.a = None
-        self.b = None
-        self.hide()
-
-    def set_corners(self, a, b):
-        a, b = QPointF(a), QPointF(b)
-        self.set_polygon([a, QPointF(b.x(), a.y()), b, QPointF(a.x(), b.y())])
-
-    def set_polygon(self, points):
-        self.points = [QPointF(*p) if not isinstance(p, QPointF) else p for p in points]
-        parent = self.parentWidget()
-        if parent is not None:
-            self.setGeometry(0, 0, parent.width(), parent.height())
-        self.show()
-        self.raise_()
-        self.update()
-
-    def clear(self):
-        self.a = self.b = None
-        self.points = None
-        self.hide()
-
-    def paintEvent(self, event):
-        points = getattr(self, 'points', None)
-        if not points or len(points) < 3:
-            return
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(QPen(QColor('#3ddc8a'), 2, Qt.DashLine))
-        painter.setBrush(QColor(61, 220, 138, 48))
-        painter.drawPolygon(QPolygonF(points))
-        painter.end()
-
-
 class Preview(QWidget):
     """Stable GUI facade, with an error label that does not require OpenGL."""
     nodePicked = Signal(int, str)
-    rectPicked = Signal(int, object)
 
     def set_axis_view(self, kind):
         """T = top view, F = front view, in whatever up axis is loaded."""
@@ -635,133 +579,6 @@ class Preview(QWidget):
         self.nav = nav
         self.update()
 
-    def start_rect(self, canvas, position):
-        """Begin a rectangle drag on the surface under the cursor."""
-        from .viewport_pick import pick_surface, _ray
-        view, projection = canvas._camera()
-        matrix = projection @ view
-        hit = pick_surface(self.geometry, matrix, canvas.width(), canvas.height(),
-                           position.x(), position.y())
-        if hit is None:
-            self.rect_active = False
-            self.hud.setText('没有拾取到表面：把鼠标放到孔洞附近的实体面上再拖')
-            return False
-        self.rect_node, self.rect_anchor, self.rect_normal = hit
-        self.rect_active = True
-        self.rect_current = self.rect_anchor
-        self.rect_press = position
-        self.rect_box.set_corners(position, position)
-        self.hud.setText('把孔洞整个框进矩形：松开后孔洞四周重新接到矩形上')
-        return True
-
-    def _screen_safe(self, point, canvas):
-        """A projected corner must stay finite and near the viewport to be drawn."""
-        x, y = point.x(), point.y()
-        width, height = max(1, canvas.width()), max(1, canvas.height())
-        return (math.isfinite(x) and math.isfinite(y)
-                and -2 * width <= x <= 3 * width and -2 * height <= y <= 3 * height)
-
-    def update_rect(self, canvas, position):
-        if not getattr(self, 'rect_active', False) or self.rect_anchor is None:
-            return
-        view, projection = canvas._camera()
-        matrix = projection @ view
-        anchor = np.asarray(self.rect_anchor, dtype=float)
-        normal = np.asarray(self.rect_normal, dtype=float)
-        normal = normal / max(float(np.linalg.norm(normal)), 1e-30)
-        x0, y0 = self.rect_press.x(), self.rect_press.y()
-        x1, y1 = position.x(), position.y()
-        # Draw the rectangle as it will land on the surface: four ray/plane hits
-        # are cheap, unlike the triangle picking that used to stall the frame.
-        screen = []
-        for cx, cy in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)):
-            point = self._plane_point(canvas, matrix, cx, cy, anchor, normal)
-            if point is None:
-                screen = []
-                break
-            clip = matrix @ np.array([point[0], point[1], point[2], 1.0])
-            if abs(clip[3]) < 1e-12:
-                screen = []
-                break
-            ndc = clip[:3] / clip[3]
-            screen.append(QPointF((ndc[0] * .5 + .5) * canvas.width(),
-                                  (1 - (ndc[1] * .5 + .5)) * canvas.height()))
-        if len(screen) == 4 and all(self._screen_safe(p, canvas) for p in screen):
-            self.rect_box.set_polygon(screen)
-            width = float(np.hypot(screen[1].x() - screen[0].x(), screen[1].y() - screen[0].y()))
-            height = float(np.hypot(screen[3].x() - screen[0].x(), screen[3].y() - screen[0].y()))
-            self.hud.setText(f'矩形 {width:.0f} × {height:.0f} px · 松开后孔洞四周接到矩形上')
-        else:
-            self.rect_box.set_corners(self.rect_press, position)
-            self.hud.setText('矩形超出视野：松开前请把四角留在模型上')
-
-    def _plane_point(self, canvas, matrix, x, y, anchor, normal):
-        """Where the cursor ray meets the picked surface's plane."""
-        from .viewport_pick import _ray
-        start, direction = _ray(self.geometry, matrix, canvas.width(), canvas.height(), x, y)
-        denominator = float(np.dot(direction, normal))
-        if abs(denominator) < 1e-12:
-            return None
-        distance = float(np.dot(anchor - start, normal)) / denominator
-        if distance <= 0:
-            return None
-        return start + direction * distance
-
-    def finish_rect(self, canvas, position=None):
-        """Turn the drag into a real 3D rectangle on the picked surface.
-
-        The four corners are ray/plane hits, so the rectangle lies in the plane of
-        the face under the cursor; the mesh side then only has to clip a flat
-        region, which is what makes the patch stay planar.
-        """
-        if not getattr(self, 'rect_active', False):
-            return None
-        self.rect_active = False
-        self.rect_box.clear()
-        if self.rect_press is None or position is None:
-            self.hud.setText('矩形太小，已忽略')
-            return None
-        x0, y0 = self.rect_press.x(), self.rect_press.y()
-        x1, y1 = position.x(), position.y()
-        if abs(x1 - x0) < 6 or abs(y1 - y0) < 6:
-            self.hud.setText('矩形太小，已忽略')
-            return None
-        view, projection = canvas._camera()
-        matrix = projection @ view
-        anchor = np.asarray(self.rect_anchor, dtype=float)
-        normal = np.asarray(self.rect_normal, dtype=float)
-        normal = normal / max(float(np.linalg.norm(normal)), 1e-30)
-        corners = []
-        for cx, cy in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)):
-            corners.append(self._plane_point(canvas, matrix, cx, cy, anchor, normal))
-        if any(corner is None for corner in corners):
-            self.hud.setText('矩形超出了视野，请重新框选')
-            return None
-        centre = sum(corners) / 4.0
-        across = corners[1] - corners[0]
-        down = corners[3] - corners[0]
-        half_u = float(np.linalg.norm(across)) / 2
-        half_v = float(np.linalg.norm(down)) / 2
-        if half_u <= 1e-9 or half_v <= 1e-9:
-            self.hud.setText('矩形太小，已忽略')
-            return None
-        u_axis = across / (2 * half_u)
-        v_axis = down / (2 * half_v)
-        radius = float(getattr(self.geometry, 'radius', 0.05) or 0.05)
-        spec = {'origin': centre.tolist(),
-                'normal': np.cross(u_axis, v_axis).tolist(),
-                'u': u_axis.tolist(),
-                'half': [half_u, half_v],
-                # Flat band: everything this close to the plane is the surface
-                # being cut. The wall of a drilled hole stays outside the band
-                # and survives, so the part keeps its watertightness. The band
-                # only has to absorb rounding: the plane passes through the
-                # picked triangle, so a tight band is the safest one.
-                'thickness': max(5e-5, radius * 0.005)}
-        self.hud.setText(f'矩形 {half_u * 2000:.1f} × {half_v * 2000:.1f} mm · 正在把孔洞接到矩形上…')
-        self.rectPicked.emit(self.rect_node, spec)
-        return spec
-
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setMinimumSize(380, 320)
@@ -783,12 +600,6 @@ class Preview(QWidget):
         self.reduced_nodes = set()
         self.hidden_nodes = set()
         self.pick_enabled = True
-        self.edit_mode = False
-        self.rect_active = False
-        self.rect_node = None
-        self.rect_anchor = None
-        self.rect_normal = None
-        self.rect_current = None
         self.compact_hud = False
         self.wire = False
         self.overlay = False
@@ -796,7 +607,6 @@ class Preview(QWidget):
         self.render_info = {'preview_mode': 'full_mesh', 'drawn_triangles': 0}
         self.context_problem = _probe_context()
         self.canvas = _UnavailableCanvas(self) if self.context_problem else _Canvas(self)
-        self.rect_box = _RectBox(self.canvas)
         self.message = QLabel('导入 STEP / STP\n转换完成后显示完整三维网格', self)
         self.message.setAlignment(Qt.AlignCenter)
         self.message.setWordWrap(True)

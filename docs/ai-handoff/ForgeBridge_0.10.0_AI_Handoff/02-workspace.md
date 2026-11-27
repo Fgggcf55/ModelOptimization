@@ -58,4 +58,14 @@ Windows 默认缓存根为 `%LOCALAPPDATA%\ForgeBridge\CAD`，`FORGEBRIDGE_CAD_H
 
 若看到 `cad_definitions_read=[]` 且 `computed=1`，本次仍做了计算，只是复用了现有基础几何。v1 使用 `staged._working` 和整机基础网格；要改局部读取性能，先检查记录首行附近的 `schema`。源码见 `staged.py:324 · process_record`、`staged.py:184 · _working`。
 
+## 一个模型只留一份记录
+
+`staged.available_output` 永远往后加 `_1`、`_2`…，所以每导入一次同一个 STEP 就会多出一整套 `<模型>.glb`、`<模型>.glb.forgebridge.json` 和 `<模型>.glb.cad`。
+
+导入时先找**同一个源文件**的成品记录（`staged.py · existing_project`）。命中条件是全部满足：文件名是 `<stem><ext>.forgebridge.json` 或 `<stem>_N<ext>.forgebridge.json`；记录 `schema == forgebridge.cad.v2`；`source_path` 与所选 STEP 同一路径；记录里的 `source_size`（`cad_workspace.load` 写入）与当前文件大小一致；`<store>/identity` 里的 UUID 与记录 `id` 相同。命中就安静地走 `open_record`，一个字节都不重写，状态栏说明"已继续上次的工作记录：…"。
+
+* 源文件被改过（大小变了）→ 当作新模型重新导入，`_N` 这次是**合法的版本**，不会拿旧缓存冒充新几何。
+* 记录损坏/缓存目录被删 → 退回正常导入（`gui.finished` 里的回退分支），不会卡住队列。
+* 同名的另一个文件（路径不同）不会被误认：`source_path` 必须完全一致。
+
 [下一篇　从 CAD 曲面到网格](03-cad-meshing.md)

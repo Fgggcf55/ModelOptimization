@@ -373,8 +373,7 @@ def _check_layouts(working, rules, previous):
             primitives = scene.data['meshes'][scene.nodes[i]['mesh']]['primitives']
             for j,(pos,tri,normal,_) in enumerate(scene.primitives(i)):
                 build_topology(pos,normal,tri,mode,
-                               cad_runs=primitives[j].get('extras',{}).get('forgebridgeCadRuns'),
-                               protect_rects=primitives[j].get('extras',{}).get('forgebridgeEditRects'))
+                               cad_runs=primitives[j].get('extras',{}).get('forgebridgeCadRuns'))
     finally:
         scene.close()
 
