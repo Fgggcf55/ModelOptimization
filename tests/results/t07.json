@@ -190,7 +190,7 @@
     {
       "check": "crossdrive.external_dir",
       "ok": true,
-      "detail": "E:\\_fbtest_cad_home\\projects\\8970fa85-4198-4f6a-bfab-adb3e5a53ce6"
+      "detail": "E:\\_fbtest_cad_home\\projects\\2c053a0f-b6ca-4a9a-a4cc-9890c1852c13"
     },
     {
       "check": "crossdrive.reopen_triangles",
@@ -230,7 +230,7 @@
     {
       "check": "race.one_winner_one_conflict",
       "ok": true,
-      "detail": "[0, 1]"
+      "detail": "[1, 0]"
     },
     {
       "check": "race.single_revision_bump",
@@ -247,12 +247,12 @@
     "reset.files_kept": 3,
     "legacy.schema": "forgebridge.parts.v1",
     "race.exit_codes": [
-      0,
-      1
+      1,
+      0
     ],
     "race.messages": [
-      null,
-      "[Errno 13] Permission denied: 'D:\\\\三库\\\\开发库\\\\Moi工具\\\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\\\STP转换器\\\\tests\\\\runs\\\\t07-race\\\\work.glb.cad\\\\d64190d3d35e6b1faccfbfb55dd98e9b39c1f8aba4686cacbc21f1365b8c7a80.ngons.checked'"
+      "工作记录已由其他窗口更新。请重新打开工作记录，再应用本次设置。",
+      null
     ]
   },
   "findings": [
@@ -264,5 +264,5 @@
   ],
   "passed": 48,
   "failed": 0,
-  "seconds": 67.46
+  "seconds": 67.68
 }

@@ -1,5 +1,5 @@
 {
-  "generated": "2026-11-27 23:37",
+  "generated": "2026-11-27 23:53",
   "environment": {
     "windows": "Windows-11-10.0.26300-SP0",
     "machine": "AMD64",
@@ -9,56 +9,56 @@
     "gpu": "OrayIddDriver Device\nNVIDIA GeForce RTX 5070 Laptop GPU\nAMD Radeon(TM) 610M",
     "python": "3.12.10",
     "package": "D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器",
-    "tested_at": "2026-11-27 23:37"
+    "tested_at": "2026-11-27 23:53"
   },
   "suites": {
     "t01": {
       "title": "导入与场景树",
       "passed": 55,
       "failed": 0,
-      "seconds": 62.67
+      "seconds": 62.08
     },
     "t02": {
       "title": "参数校验与错误处理",
       "passed": 64,
       "failed": 0,
-      "seconds": 94.44
+      "seconds": 93.69
     },
     "t03": {
       "title": "几何路线与减面结果",
       "passed": 83,
       "failed": 0,
-      "seconds": 184.85
+      "seconds": 184.66
     },
     "t04": {
       "title": "布线模式与面数一致性",
       "passed": 250,
       "failed": 0,
-      "seconds": 155.12
+      "seconds": 155.43
     },
     "t05": {
       "title": "GLB/FBX 导出校验",
       "passed": 112,
       "failed": 0,
-      "seconds": 90.61
+      "seconds": 90.55
     },
     "t07": {
       "title": "工作记录生命周期",
       "passed": 48,
       "failed": 0,
-      "seconds": 67.46
+      "seconds": 67.68
     },
     "t08": {
       "title": "几何质量不变量",
       "passed": 77,
       "failed": 0,
-      "seconds": 106.67
+      "seconds": 106.83
     },
     "t09": {
       "title": "GUI 桌面交互",
       "passed": 70,
       "failed": 0,
-      "seconds": 8.73
+      "seconds": 8.65
     },
     "t09b": {
       "title": "真桌面视口",
@@ -70,31 +70,31 @@
       "title": "性能与增量读取",
       "passed": 16,
       "failed": 0,
-      "seconds": 70.76
+      "seconds": 70.82
     },
     "t11": {
       "title": "整文件命令行",
       "passed": 31,
       "failed": 0,
-      "seconds": 38.29
+      "seconds": 38.35
     },
     "t12": {
       "title": "Godot 风格导航",
       "passed": 138,
       "failed": 0,
-      "seconds": 9.88
+      "seconds": 9.19
     },
     "t13": {
       "title": "场景树排序/搜索、选择相似、孤立、隐藏已转换、坏曲面报名字",
       "passed": 46,
       "failed": 3,
-      "seconds": 7.13
+      "seconds": 7.09
     },
     "t15": {
       "title": "手工编辑网格（删点 / 删线 / 矩形穿越）",
       "passed": 19,
       "failed": 0,
-      "seconds": 0.16
+      "seconds": 0.15
     }
   },
   "total_passed": 1021,
