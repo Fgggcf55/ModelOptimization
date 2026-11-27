@@ -1,0 +1,106 @@
+{
+  "suite": "t15",
+  "title": "手工编辑网格（删点 / 删线 / 矩形穿越）",
+  "checks": [
+    {
+      "check": "read.faces",
+      "ok": true,
+      "detail": "got=70 want=70"
+    },
+    {
+      "check": "read.name",
+      "ok": true,
+      "detail": "got='grid' want='grid'"
+    },
+    {
+      "check": "read.open_edges",
+      "ok": true,
+      "detail": "got=28 want=28"
+    },
+    {
+      "check": "vertex.removed_faces",
+      "ok": true,
+      "detail": "got=2 want=2"
+    },
+    {
+      "check": "vertex.faces_left",
+      "ok": true,
+      "detail": "got=68 want=68"
+    },
+    {
+      "check": "vertex.glb_triangles",
+      "ok": true,
+      "detail": "got=68 want=68"
+    },
+    {
+      "check": "edge.removed_faces",
+      "ok": true,
+      "detail": "got=2 want=2"
+    },
+    {
+      "check": "edge.open_edges_grew",
+      "ok": true,
+      "detail": "got=True want=True"
+    },
+    {
+      "check": "rect.found_edges",
+      "ok": true,
+      "detail": "20"
+    },
+    {
+      "check": "rect.removed_faces",
+      "ok": true,
+      "detail": "16"
+    },
+    {
+      "check": "rect.left_geometry",
+      "ok": true,
+      "detail": "54"
+    },
+    {
+      "check": "rect.glb_triangles",
+      "ok": true,
+      "detail": "got=54 want=54"
+    },
+    {
+      "check": "boundary.removed_faces",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "boundary.kept_edges",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "boundary.faces_unchanged",
+      "ok": true,
+      "detail": "got=70 want=70"
+    },
+    {
+      "check": "guard.rejects_empty_result",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "guard.no_partial_file",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "rect.no_hits_removed",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "rect.no_hits_faces",
+      "ok": true,
+      "detail": "got=70 want=70"
+    }
+  ],
+  "data": {},
+  "findings": [],
+  "passed": 19,
+  "failed": 0,
+  "seconds": 0.15
+}

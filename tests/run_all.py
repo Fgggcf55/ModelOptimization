@@ -1,4 +1,4 @@
-﻿"""Run every suite in order and report a compact summary.
+"""Run every suite in order and report a compact summary.
 
 Usage (from the delivered package root, or anywhere):
     runtime\\python.exe tests\\run_all.py            # functional suites
@@ -27,6 +27,8 @@ SUITES = [
     ("t11_cli.py", "整文件命令行"),
     ("t12_nav.py", "Godot 风格导航"),
     ("t13_features.py", "场景树与视口控制"),
+    ("t15_mesh_edit.py", "手工编辑网格"),
+    ("t16_rect_hole.py", "孔洞矩形"),
 ]
 
 

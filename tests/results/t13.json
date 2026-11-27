@@ -113,19 +113,29 @@
       "detail": ""
     },
     {
-      "check": "select.row_click_accumulates",
+      "check": "select.plain_click_replaces",
+      "ok": true,
+      "detail": "got={3} want={3}"
+    },
+    {
+      "check": "select.ctrl_click_adds",
       "ok": true,
       "detail": "got={2, 3} want={2, 3}"
     },
     {
-      "check": "select.row_click_toggles",
+      "check": "select.ctrl_click_removes",
       "ok": true,
-      "detail": "got={2} want={2}"
+      "detail": "got={3} want={3}"
     },
     {
-      "check": "select.two_again",
+      "check": "select.shift_click_adds",
       "ok": true,
       "detail": "got={2, 3} want={2, 3}"
+    },
+    {
+      "check": "select.box_click_clears_only_one",
+      "ok": true,
+      "detail": "got=set() want=set()"
     },
     {
       "check": "select.empty_click_keeps",
@@ -269,7 +279,7 @@
     ]
   },
   "findings": [],
-  "passed": 49,
+  "passed": 51,
   "failed": 0,
-  "seconds": 9.97
+  "seconds": 9.53
 }

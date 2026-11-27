@@ -10,7 +10,7 @@
     {
       "check": "ui.view_stage_buttons_removed",
       "ok": true,
-      "detail": "['打开模型', '部件处理', '全选', '清空', '按面数', '搜索', '转换所选部件', '恢复原样', 'GLB', 'FBX', '导出整套装配', '打开 STEP / STP…', '文件列表', '清空列表', 'GLB', 'FBX', '浏览…', '更多转换选项', '保存基础模型', '打开已有工作记录…', '取消任务', '选择相似', '孤立', '隐藏已转换', '聚焦', '复位', '选择文件…']"
+      "detail": "['打开模型', '部件处理', '全选', '清空', '按面数', '搜索', '转换所选部件', '恢复原样', 'GLB', 'FBX', '导出整套装配', '打开 STEP / STP…', '文件列表', '清空列表', 'GLB', 'FBX', '浏览…', '更多转换选项', '保存基础模型', '打开已有工作记录…', '取消任务', '选择相似', '孤立', '隐藏已转换', '孔洞矩形', '聚焦', '复位', '选择文件…']"
     },
     {
       "check": "ui.no_switch_attribute",
@@ -113,6 +113,26 @@
       "detail": "got=[0] want=[0]"
     },
     {
+      "check": "stats.hidden_initially",
+      "ok": true,
+      "detail": "False"
+    },
+    {
+      "check": "stats.shown",
+      "ok": true,
+      "detail": "True"
+    },
+    {
+      "check": "stats.text_has_name",
+      "ok": true,
+      "detail": "Open CASCADE STEP translator 7.8 6\n未转换（还没有网格）"
+    },
+    {
+      "check": "stats.hidden_again",
+      "ok": true,
+      "detail": "False"
+    },
+    {
       "check": "controls.ngons_present",
       "ok": true,
       "detail": "2"
@@ -140,7 +160,7 @@
     {
       "check": "apply.record_written",
       "ok": true,
-      "detail": "D:\\三库\\开发库\\Moi控制\\_fbtest\\runs\\t09-gui\\out\\plate_holes.glb.forgebridge.json"
+      "detail": "D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\runs\\t09-gui\\out\\plate_holes.glb.forgebridge.json"
     },
     {
       "check": "apply.revision",
@@ -158,6 +178,36 @@
       "detail": "got='ngons' want='ngons'"
     },
     {
+      "check": "rect.enabled_after_convert",
+      "ok": true,
+      "detail": "True"
+    },
+    {
+      "check": "rect.enters_edit_mode",
+      "ok": true,
+      "detail": "(True, True)"
+    },
+    {
+      "check": "rect.pick_keeps_selection",
+      "ok": true,
+      "detail": "got={0} want={0}"
+    },
+    {
+      "check": "rect.still_enabled",
+      "ok": true,
+      "detail": "(True, True)"
+    },
+    {
+      "check": "rect.exits_edit_mode",
+      "ok": true,
+      "detail": "False"
+    },
+    {
+      "check": "stats.matches_converted_row",
+      "ok": true,
+      "detail": "Open CASCADE STEP translator 7.8 6\n三角面 128　顶点 124\n基础三角面 1,228"
+    },
+    {
       "check": "apply.metrics_filled",
       "ok": true,
       "detail": "128"
@@ -165,7 +215,7 @@
     {
       "check": "apply.log_mentions_parts",
       "ok": true,
-      "detail": "口，请使用 Windows 桌面或 X11。\n模型已打开。中键拖动旋转 · Shift+中键平移 · 滚轮缩放 · 按住右键自由视角（W/S 推进）· 单击选择。\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n转换所选部件 · plate_holes.glb\n仅处理所选部件 1/1 · Open CASCADE STEP translator 7.8 6\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n选中 1 个 · 读取 CAD 定义 1 个 · 复用网格 0 个\n已应用所选部件设置。可以勾选下一组部件。"
+      "detail": "键平移 · 滚轮缩放 · 按住右键自由视角（W/S 推进）· 单击选择。\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n转换所选部件 · plate_holes.glb\n仅处理所选部件 1/1 · Open CASCADE STEP translator 7.8 6\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n选中 1 个 · 读取 CAD 定义 1 个 · 复用网格 0 个\n已应用所选部件设置。可以勾选下一组部件。\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。"
     },
     {
       "check": "apply.draft_untouched_flag",
@@ -273,6 +323,51 @@
       "detail": "got={} want={}"
     },
     {
+      "check": "select.apply_finished",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "select.kept_after_apply",
+      "ok": true,
+      "detail": "got={0} want={0}"
+    },
+    {
+      "check": "select.rules_applied",
+      "ok": true,
+      "detail": "{'0': {'ratio': 0.1, 'mode': 'triangles'}}"
+    },
+    {
+      "check": "select.undo_available",
+      "ok": true,
+      "detail": "2"
+    },
+    {
+      "check": "select.undo_finished",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "select.undo_removed_rule",
+      "ok": true,
+      "detail": "got=None want=None"
+    },
+    {
+      "check": "select.kept_after_undo",
+      "ok": true,
+      "detail": "got={0} want={0}"
+    },
+    {
+      "check": "shortcut.select_all",
+      "ok": true,
+      "detail": "got={0} want={0}"
+    },
+    {
+      "check": "shortcut.clear_all",
+      "ok": true,
+      "detail": "got=set() want=set()"
+    },
+    {
       "check": "cancel.returns_to_idle",
       "ok": true,
       "detail": "worker did not stop"
@@ -306,7 +401,7 @@
       "selection_note": "已选 1 个 · 三角面 1,228 → 128"
     },
     "export": {
-      "file": "D:\\三库\\开发库\\Moi控制\\_fbtest\\runs\\t09-gui\\out\\plate_holes_优化.fbx",
+      "file": "D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\runs\\t09-gui\\out\\plate_holes_优化.fbx",
       "counts": {
         "geometries": 1,
         "models": 2,
@@ -325,12 +420,12 @@
         "engine_triangles": 128
       },
       "bytes": 6012,
-      "seconds": 0.6719999999622814
+      "seconds": 0.7339999999967404
     },
-    "log_tail": "打开模型 · 71898aca187d49daa2d89ca3faa183d9\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n模型已打开。中键拖动旋转 · Shift+中键平移 · 滚轮缩放 · 按住右键自由视角（W/S 推进）· 单击选择。\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n转换所选部件 · plate_holes.glb\n仅处理所选部件 1/1 · Open CASCADE STEP translator 7.8 6\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n选中 1 个 · 读取 CAD 定义 1 个 · 复用网格 0 个\n已应用所选部件设置。可以勾选下一组部件。\n导出装配 · plate_holes_优化.fbx\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n整套装配已导出：D:\\三库\\开发库\\Moi控制\\_fbtest\\runs\\t09-gui\\out\\plate_holes_优化.fbx"
+    "log_tail": "打开模型 · 441089378cf84fbab0ccc0dd44066664\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n模型已打开。中键拖动旋转 · Shift+中键平移 · 滚轮缩放 · 按住右键自由视角（W/S 推进）· 单击选择。\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n转换所选部件 · plate_holes.glb\n仅处理所选部件 1/1 · Open CASCADE STEP translator 7.8 6\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n选中 1 个 · 读取 CAD 定义 1 个 · 复用网格 0 个\n已应用所选部件设置。可以勾选下一组部件。\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n导出装配 · plate_holes_优化.fbx\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n整套装配已导出：D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\runs\\t09-gui\\out\\plate_holes_优化.fbx"
   },
   "findings": [],
-  "passed": 56,
+  "passed": 75,
   "failed": 0,
-  "seconds": 6.13
+  "seconds": 8.71
 }

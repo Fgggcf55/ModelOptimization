@@ -130,7 +130,7 @@
     {
       "check": "diagnostics.dir",
       "ok": true,
-      "detail": "D:\\三库\\开发库\\Moi控制\\_fbtest\\runs\\t11-convert\\diag.json is_dir=True"
+      "detail": "D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\runs\\t11-convert\\diag.json is_dir=True"
     },
     {
       "check": "diagnostics.mesh_audit",
@@ -161,7 +161,7 @@
   "data": {
     "default": {
       "triangles": 1228,
-      "seconds": 3.12,
+      "seconds": 3.21,
       "result_keys": [
         "angle_degrees",
         "bounds_m",
@@ -327,5 +327,5 @@
   "findings": [],
   "passed": 31,
   "failed": 0,
-  "seconds": 36.4
+  "seconds": 38.23
 }

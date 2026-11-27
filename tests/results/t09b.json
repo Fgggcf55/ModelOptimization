@@ -30,7 +30,7 @@
     {
       "check": "capture.window_saved",
       "ok": true,
-      "detail": "90940"
+      "detail": "92419"
     },
     {
       "check": "viewport.area_present",
@@ -40,7 +40,7 @@
     {
       "check": "viewport.renders",
       "ok": true,
-      "detail": "37"
+      "detail": "40"
     },
     {
       "check": "selection.synced",
@@ -71,16 +71,16 @@
         1060,
         705
       ],
-      "distinct_colours": 37,
-      "window_colours": 70
+      "distinct_colours": 40,
+      "window_colours": 71
     },
     "shots": [
-      "D:\\三库\\开发库\\Moi控制\\_fbtest\\shots\\t09b-window.png"
+      "D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\shots\\t09b-window.png"
     ],
-    "log": "打开模型 · 2f57371ad7de4e2a98cfa774f1693ee7\n模型已打开。中键拖动旋转 · Shift+中键平移 · 滚轮缩放 · 按住右键自由视角（W/S 推进）· 单击选择。"
+    "log": "打开模型 · 9adf97b3707240b5a4ff382c6e258aff\n模型已打开。中键拖动旋转 · Shift+中键平移 · 滚轮缩放 · 按住右键自由视角（W/S 推进）· 单击选择。"
   },
   "findings": [],
   "passed": 12,
   "failed": 0,
-  "seconds": 7.74
+  "seconds": 7.98
 }

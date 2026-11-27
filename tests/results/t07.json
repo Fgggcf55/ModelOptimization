@@ -5,7 +5,7 @@
     {
       "check": "record.exists",
       "ok": true,
-      "detail": "D:\\三库\\开发库\\Moi控制\\_fbtest\\runs\\t07\\work.glb.forgebridge.json"
+      "detail": "D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\runs\\t07\\work.glb.forgebridge.json"
     },
     {
       "check": "record.schema",
@@ -180,7 +180,7 @@
     {
       "check": "crossdrive.external_dir",
       "ok": true,
-      "detail": "E:\\_fbtest_cad_home\\projects\\36415bcc-05db-4180-af60-ad6aa63198f2"
+      "detail": "E:\\_fbtest_cad_home\\projects\\b4fd898f-dcd3-431f-b592-80589a97d00c"
     },
     {
       "check": "crossdrive.reopen_triangles",
@@ -220,7 +220,7 @@
     {
       "check": "race.one_winner_one_conflict",
       "ok": true,
-      "detail": "[0, 1]"
+      "detail": "[1, 0]"
     },
     {
       "check": "race.single_revision_bump",
@@ -237,12 +237,12 @@
     "reset.files_kept": 3,
     "legacy.schema": "forgebridge.parts.v1",
     "race.exit_codes": [
-      0,
-      1
+      1,
+      0
     ],
     "race.messages": [
-      null,
-      "工作记录已由其他窗口更新。请重新打开工作记录，再应用本次设置。"
+      "工作记录已由其他窗口更新。请重新打开工作记录，再应用本次设置。",
+      null
     ]
   },
   "findings": [
@@ -254,5 +254,5 @@
   ],
   "passed": 46,
   "failed": 0,
-  "seconds": 57.75
+  "seconds": 61.87
 }

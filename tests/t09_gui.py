@@ -116,6 +116,19 @@ def main():
     node = result["tree"][0]["id"]
     w.tree.set_checked([node])
     S.eq("selection.checked", list(w.tree.checked_nodes), [node])
+
+    # 7 键：视口左上角显示所选对象的三角面与顶点数
+    S.check("stats.hidden_initially", not w.view_stats.isVisible(), w.view_stats.isVisible())
+    w.shortcut_stats.activated.emit()
+    app.processEvents()
+    S.check("stats.shown", w.view_stats.isVisible(), w.view_stats.isVisible())
+    S.check("stats.text_has_name",
+            "Open CASCADE" in w.view_stats.text() or "部件" in w.view_stats.text(),
+            w.view_stats.text())
+    w.shortcut_stats.activated.emit()
+    app.processEvents()
+    S.check("stats.hidden_again", not w.view_stats.isVisible(), w.view_stats.isVisible())
+
     w.retain_ratio.setValue(0.10)
     ngons = w.polygon_mode.findData("ngons")
     S.check("controls.ngons_present", ngons >= 0, ngons)
@@ -135,6 +148,28 @@ def main():
         S.eq("apply.revision", w.displayed["revision"], 1)
         S.eq("apply.triangles_positive", w.displayed["triangles"] > 0, True)
         S.eq("apply.rules", w.displayed["rules"][str(node)]["mode"], "ngons")
+        S.check("rect.enabled_after_convert", w.rect_btn.isEnabled(), w.rect_btn.isEnabled())
+        w.rect_btn.click()
+        app.processEvents()
+        S.check("rect.enters_edit_mode", w.preview.edit_mode and w.stack.currentWidget() is w.preview,
+                (w.preview.edit_mode, w.stack.currentWidget() is w.preview))
+        # clicking inside the edit view must not drop the assembly selection
+        w.preview.nodePicked.emit(999, "replace")
+        app.processEvents()
+        S.eq("rect.pick_keeps_selection", set(w.tree.checked_nodes), {node})
+        S.check("rect.still_enabled", w.rect_btn.isEnabled() and w.rect_btn.isChecked(),
+                (w.rect_btn.isEnabled(), w.rect_btn.isChecked()))
+        w.rect_btn.click()
+        app.processEvents()
+        S.check("rect.exits_edit_mode", not w.preview.edit_mode, w.preview.edit_mode)
+        w.tree.set_checked([node])
+        app.processEvents()
+        w._update_view_stats()
+        converted = w.tree.rows.get(node, {})
+        S.check("stats.matches_converted_row",
+                f"{int(converted.get('triangles') or 0):,}" in w.view_stats.text()
+                and f"{int(converted.get('vertices') or 0):,}" in w.view_stats.text(),
+                w.view_stats.text())
         S.check("apply.metrics_filled", w.numbers[0].text().strip() not in ("", "0"),
                 w.numbers[0].text())
         S.check("apply.log_mentions_parts",
@@ -204,6 +239,34 @@ def main():
         S.check("restore.finished", restored, w2.last_error)
         S.eq("restore.triangles_zero", w2.displayed["triangles"], 0)
         S.eq("restore.rules_empty", w2.displayed["rules"], {})
+
+        # ---- selection survives a conversion, and Ctrl+Z undoes it --------
+        node2 = w2.tree.rows[0]["id"]
+        w2.tree.set_checked([node2])
+        w2.retain_ratio.setValue(0.10)
+        app.processEvents()
+        revision = w2.displayed["revision"]
+        w2.apply_selection()
+        S.check("select.apply_finished",
+                pump(app, lambda: w2.proc is None and w2.displayed["revision"] > revision),
+                w2.last_error)
+        S.eq("select.kept_after_apply", set(w2.tree.checked_nodes), {node2})
+        S.check("select.rules_applied", str(node2) in w2.displayed["rules"], w2.displayed["rules"])
+        S.check("select.undo_available", bool(w2.undo_stack), len(w2.undo_stack))
+        revision = w2.displayed["revision"]
+        w2.undo_last()
+        S.check("select.undo_finished",
+                pump(app, lambda: w2.proc is None and w2.displayed["revision"] > revision),
+                w2.last_error)
+        S.eq("select.undo_removed_rule", w2.displayed["rules"].get(str(node2)), None)
+        S.eq("select.kept_after_undo", set(w2.tree.checked_nodes), {node2})
+
+        w2.select_all_parts()
+        app.processEvents()
+        S.eq("shortcut.select_all", set(w2.tree.checked_nodes), set(w2.tree.rows))
+        w2.clear_selection()
+        app.processEvents()
+        S.eq("shortcut.clear_all", w2.tree.checked_nodes, set())
 
     # ---- cancel a long job ----------------------------------------------
     w3 = gui.Window()

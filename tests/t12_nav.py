@@ -594,7 +594,7 @@ def part_d(app):
     w.tree.set_checked([2])
     app.processEvents()
     S.eq("window.selection_synced", sorted(cv.selection), [2])
-    cv.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_F, Qt.NoModifier))
+    cv.keyPressEvent(QKeyEvent(QEvent.KeyPress, Qt.Key_Z, Qt.NoModifier))
     app.processEvents()
     framed = cv.view.Camera().Center()
     selected_center = cv.nav.state()["pivot"]
