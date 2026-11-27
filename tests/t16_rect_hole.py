@@ -124,19 +124,22 @@ def mesh_checks(root):
     # edges instead of splitting the rectangle border into a hundred vertices.
     S.eq("cut.four_corners", report["rect_vertices"], 4)
     patch = faces[len(faces) - report["patch_faces"]:]
-    collar, inner = patch[:report["outer_faces"]], patch[report["outer_faces"]:]
+    uv_patch = out[patch][:, :, :2]
+    inside = ((np.abs(uv_patch[:, :, 0] - .03) <= .015 + 1e-6)
+              & (np.abs(uv_patch[:, :, 1] - .03) <= .015 + 1e-6)).all(axis=1)
+    inner, collar = patch[inside], patch[~inside]
     S.eq("cut.patch_split", len(collar) + len(inner), report["patch_faces"])
     uv_inner = out[inner][:, :, :2]
-    inside_rect = (np.abs(uv_inner[:, :, 0] - .03) <= .015 + 1e-6).all(axis=1) & \
-                  (np.abs(uv_inner[:, :, 1] - .03) <= .015 + 1e-6).all(axis=1)
-    uv_collar = out[collar][:, :, :2]
-    outside_rect = ((np.abs(uv_collar[:, :, 0] - .03) > .015 - 1e-6) |
-                    (np.abs(uv_collar[:, :, 1] - .03) > .015 - 1e-6)).any(axis=1)
     in_hole = (np.abs(uv_inner[:, :, 0] - .025) < .005 - 1e-9).all(axis=1) & \
               (np.abs(uv_inner[:, :, 1] - .025) < .005 - 1e-9).all(axis=1)
     S.check("cut.no_face_in_the_hole", not in_hole.any(), int(in_hole.sum()))
-    S.eq("cut.inner_inside_rect", int(inside_rect.sum()), len(inner))
-    S.eq("cut.collar_outside_rect", int(outside_rect.sum()), len(collar))
+    S.eq("cut.inner_inside_rect", len(inner), report["inner_faces"])
+    S.eq("cut.collar_outside_rect", len(collar), report["outer_faces"])
+    # the ring is the four fans plus one triangle per side: a quad between two
+    # sectors would need a diagonal, and that diagonal is the stray line that
+    # used to run from a corner to the far side of the hole
+    S.eq("cut.ring_is_fans_plus_sides",
+         report["inner_faces"], sum(report["rim_points"]) + 4 * report["rectangles"])
 
     # Every hole point is joined to one of the four corners (never to a vertex
     # that the old triangulation left on the rectangle border - there is none).
@@ -190,12 +193,26 @@ def mesh_checks(root):
     # two holes inside one rectangle would produce overlapping patches
     two = np.concatenate((tri, tri[:, ::-1] + len(pos)))
     doubled = np.concatenate((pos, pos + [0.005, 0.005, 0.0]))
+    # holes whose outlines overlap cannot be separated by a middle line
+    uv_flat = np.zeros((8, 2))
+    left_rim, right_rim = [0, 1, 2, 3], [4, 5, 6, 7]
+    uv_flat[:4] = [[0., 0.], [.01, 0.], [.01, .01], [0., .01]]
+    uv_flat[4:] = [[.008, 0.], [.018, 0.], [.018, .01], [.008, .01]]
     refused = False
     try:
-        mesh_edit.rect_patch(doubled, two, dict(square, half=[0.02, 0.02]))
+        mesh_edit._split_rects([left_rim, right_rim], uv_flat, .05, .05)
     except mesh_edit.MeshEditError as exc:
-        refused = '个孔洞' in str(exc)
-    S.check("guard.one_hole_at_a_time", refused)
+        refused = '重叠' in str(exc)
+    S.check("guard.overlapping_holes", refused)
+    # two rims that merely touch still split, on the line they share
+    uv_touch = np.zeros((8, 2))
+    uv_touch[:4] = [[0., 0.], [.01, 0.], [.01, .01], [0., .01]]
+    uv_touch[4:] = [[.01, 0.], [.02, 0.], [.02, .01], [.01, .01]]
+    cells = mesh_edit._split_rects([left_rim, right_rim], uv_touch, .05, .05)
+    S.eq("guard.touching_holes_split", len(cells), 2)
+    S.check("guard.split_line_is_shared",
+            any(abs(cell[0] - .01) < 1e-12 or abs(cell[1] - .01) < 1e-12 for cell in cells),
+            [cell[:4] for cell in cells])
 
     # the written file drops the CAD hints that the surgery invalidated
     part = root / "grid.glb"
@@ -305,8 +322,11 @@ def stage_checks(root, source):
     S.eq("ngon.rect_covers_patch", kept.metrics.get("protected_faces"), report["inner_faces"])
     S.check("ngon.ring_survives", kept.metrics["output_triangles"] >= report["inner_faces"],
             [kept.metrics["output_triangles"], report["inner_faces"]])
-    S.check("ngon.would_have_merged", loose.metrics["output_triangles"] < report["inner_faces"],
-            [loose.metrics["output_triangles"], report["inner_faces"]])
+    S.check("ngon.would_have_merged",
+            kept.metrics["output_triangles"] - loose.metrics["output_triangles"]
+            >= report["inner_faces"],
+            [kept.metrics["output_triangles"], loose.metrics["output_triangles"],
+             report["inner_faces"]])
     S.check("ngon.polygons_added",
             kept.metrics["output_polygons"] - loose.metrics["output_polygons"] >= report["inner_faces"],
             [kept.metrics["output_polygons"], loose.metrics["output_polygons"]])
@@ -450,6 +470,11 @@ def window_checks(app, root, info):
                 [(w.tree.rows.get(node) or {}).get("triangles"), triangles_before])
         # n-gon reconstruction must not swallow the ring, or the viewport and the
         # exported FBX look exactly like before the drag
+        S.check("drag.geometry_loaded", w.preview.geometry is not None,
+                [w.last_error, getattr(w, "view_error", None),
+                 w.preview.render_info.get("error"), spec])
+        if w.preview.geometry is None:
+            return
         counts = (w.preview.geometry.summary or {}).get("unique_polygon_counts") or {}
         S.eq("drag.mode_is_ngons", (w.preview.geometry.summary or {}).get("polygon_mode"), "ngons")
         metrics = ((w.preview.geometry.geometries[0].topology or {}).get("metrics") or {})

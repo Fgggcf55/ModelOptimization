@@ -1178,7 +1178,9 @@ class Window(QMainWindow):
                 if any(r.get('undo') for r in reports.values()):
                     msg='已撤回上一次网格编辑。'
                 elif holes:
-                    msg=f'已用矩形包住孔洞：删除 {removed} 个面，补上 {patch} 个三角面。'
+                    msg=f'已用矩形包住 {holes} 个孔洞：删除 {removed} 个面，补上 {patch} 个三角面。'
+                    if any(int(r.get('rectangles') or 1) > 1 for r in reports.values()):
+                        msg+='孔洞之间已拉中线分格，每个孔连自己那格的四个角。'
                     if any(r.get('wrapped') for r in reports.values()):
                         msg+='矩形只罩住了一部分孔洞，已自动撑到把孔洞整个包住。'
                 else:
@@ -1191,7 +1193,8 @@ class Window(QMainWindow):
                         f"矩形补面 · 矩形 {2*float((report.get('half') or [0,0])[0])*1000:.1f} × "
                         f"{2*float((report.get('half') or [0,0])[1])*1000:.1f} mm / "
                         f"矩形边顶点 {report.get('rect_vertices',0)} / "
-                        f"孔洞点 {report.get('hole_vertices',0)} / "
+                        f"孔洞 {report.get('holes',0)} 个（分格 {report.get('rectangles',1)}） / "
+                        f"孔边 {report.get('rim_points_before',0)} → {report.get('hole_vertices',0)} 点 / "
                         f"内圈 {report.get('inner_faces',0)} + 外圈 {report.get('outer_faces',0)} 面 / "
                         f"删除 {report.get('removed_faces',0)} / 剩余 {report.get('faces',0)} 面 / "
                         f"开放边 {report.get('open_edges_after',0)}")

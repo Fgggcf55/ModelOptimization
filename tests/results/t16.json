@@ -73,6 +73,11 @@
       "detail": "got=32 want=32"
     },
     {
+      "check": "cut.ring_is_fans_plus_sides",
+      "ok": true,
+      "detail": "got=8 want=8"
+    },
+    {
       "check": "cut.corner_vertices",
       "ok": true,
       "detail": "got=4 want=4"
@@ -148,9 +153,19 @@
       "detail": ""
     },
     {
-      "check": "guard.one_hole_at_a_time",
+      "check": "guard.overlapping_holes",
       "ok": true,
       "detail": ""
+    },
+    {
+      "check": "guard.touching_holes_split",
+      "ok": true,
+      "detail": "got=2 want=2"
+    },
+    {
+      "check": "guard.split_line_is_shared",
+      "ok": true,
+      "detail": "[(0.01, 0.05, -0.05, 0.05), (-0.05, 0.01, -0.05, 0.05)]"
     },
     {
       "check": "extras.cad_hints_dropped",
@@ -160,7 +175,7 @@
     {
       "check": "extras.edit_recorded",
       "ok": true,
-      "detail": "{'removed_faces': 30, 'remaining_faces': 132, 'crossing_edges': 0, 'kept_edges': 0, 'open_edges_before': 28, 'open_edges_after': 28, 'holes': 1, 'hole_vertices': 4, 'rect_vertices': 4, 'gap_vertices': 28, 'crossing_faces': 24, 'patch_faces': 40, 'outer_faces': 32, 'inner_faces': 8, 'dropped_faces': 0, 'flipped_faces': 0, 'wrapped': False, 'half': [0.015, 0.015]}"
+      "detail": "{'removed_faces': 30, 'remaining_faces': 132, 'crossing_edges': 0, 'kept_edges': 0, 'open_edges_before': 28, 'open_edges_after': 28, 'holes': 1, 'rim_points_before': 4, 'rim_points': [4], 'hole_vertices': 4, 'rect_vertices': 4, 'rectangles': 1, 'gap_vertices': 28, 'crossing_faces': 24, 'patch_faces': 40, 'outer_faces': 32, 'inner_faces': 8, 'dropped_faces': 0, 'flipped_faces': 12, 'wrapped': False, 'half': [0.015, 0.015]}"
     },
     {
       "check": "extras.snapped_rect_stored",
@@ -185,12 +200,12 @@
     {
       "check": "plate.hole_points",
       "ok": true,
-      "detail": "35"
+      "detail": "12"
     },
     {
       "check": "plate.patch_faces",
       "ok": true,
-      "detail": "86"
+      "detail": "63"
     },
     {
       "check": "plate.watertight_before",
@@ -210,7 +225,7 @@
     {
       "check": "plate.faces_match_report",
       "ok": true,
-      "detail": "got=258 want=258"
+      "detail": "got=212 want=212"
     },
     {
       "check": "plate.only_cap_moved",
@@ -235,7 +250,7 @@
     {
       "check": "plate.rim_reaches_nearest_corner",
       "ok": true,
-      "detail": "[35, 35]"
+      "detail": "[12, 12]"
     },
     {
       "check": "ngon.rects_remembered",
@@ -245,32 +260,32 @@
     {
       "check": "ngon.rect_covers_patch",
       "ok": true,
-      "detail": "got=39 want=39"
+      "detail": "got=16 want=16"
     },
     {
       "check": "ngon.ring_survives",
       "ok": true,
-      "detail": "[39, 39]"
+      "detail": "[63, 16]"
     },
     {
       "check": "ngon.would_have_merged",
       "ok": true,
-      "detail": "[0, 39]"
+      "detail": "[63, 47, 16]"
     },
     {
       "check": "ngon.polygons_added",
       "ok": true,
-      "detail": "[82, 43]"
+      "detail": "[71, 55]"
     },
     {
       "check": "ngon.fbx_keeps_ring",
       "ok": true,
-      "detail": "{'vertices': 249, 'engine_triangles': 178, 'triangles': 39, 'quads': 37, 'ngons': 6, 'polygons': 82, 'side_histogram': {'6': 2, '10': 1, '12': 1, '21': 1, '22': 1, '3': 39, '4': 37}}"
+      "detail": "{'vertices': 227, 'engine_triangles': 132, 'triangles': 63, 'quads': 2, 'ngons': 6, 'polygons': 71, 'side_histogram': {'6': 2, '10': 1, '12': 1, '21': 1, '22': 1, '3': 63, '4': 2}}"
     },
     {
       "check": "ngon.fbx_ngons",
       "ok": true,
-      "detail": "{'vertices': 249, 'engine_triangles': 178, 'triangles': 39, 'quads': 37, 'ngons': 6, 'polygons': 82, 'side_histogram': {'6': 2, '10': 1, '12': 1, '21': 1, '22': 1, '3': 39, '4': 37}}"
+      "detail": "{'vertices': 227, 'engine_triangles': 132, 'triangles': 63, 'quads': 2, 'ngons': 6, 'polygons': 71, 'side_histogram': {'6': 2, '10': 1, '12': 1, '21': 1, '22': 1, '3': 63, '4': 2}}"
     },
     {
       "check": "gui.loaded",
@@ -345,7 +360,12 @@
     {
       "check": "drag.mesh_changed",
       "ok": true,
-      "detail": "[336, 156]"
+      "detail": "[290, 156]"
+    },
+    {
+      "check": "drag.geometry_loaded",
+      "ok": true,
+      "detail": "['', None, None, {'origin': [2.6020852139652106e-18, 0.0, 0.004999999888241291], 'normal': [0.0, 0.0, -1.0], 'u': [0.0, 1.0, 0.0], 'half': [0.011999999999999995, 0.011999999999999993], 'thickness': 0.00018071039964581974}]"
     },
     {
       "check": "drag.mode_is_ngons",
@@ -355,12 +375,12 @@
     {
       "check": "drag.ring_protected",
       "ok": true,
-      "detail": "{'mode': 'ngons', 'method': 'bounded_planar_regions_with_trimmed_outlines', 'source_triangles': 336, 'source_vertices': 328, 'output_vertices': 249, 'output_polygons': 82, 'output_triangles': 39, 'output_quads': 37, 'added_vertices': 0, 'surface_rounding_bound': 0.0, 'max_new_vertex_plane_distance': 0.0, 'analytic_cad_equality_claimed': False, 'estimated_working_bytes': 149888, 'topology_scope': 'vertex indices within one primitive; coincident attribute-seam vertices stay distinct', 'protected_faces': 39, 'planarity_check': 'whole patch, float32 noise bounded by local extent', 'surface_bound_scope': 'projected height difference between source and output triangulation in mesh units', 'output_ngons': 6, 'max_polygon_sides': 22, 'removed_interior_vertices': 79}"
+      "detail": "{'mode': 'ngons', 'method': 'bounded_planar_regions_with_trimmed_outlines', 'source_triangles': 290, 'source_vertices': 306, 'output_vertices': 226, 'output_polygons': 71, 'output_triangles': 63, 'output_quads': 2, 'added_vertices': 0, 'surface_rounding_bound': 0.0, 'max_new_vertex_plane_distance': 0.0, 'analytic_cad_equality_claimed': False, 'estimated_working_bytes': 131200, 'topology_scope': 'vertex indices within one primitive; coincident attribute-seam vertices stay distinct', 'protected_faces': 16, 'planarity_check': 'whole patch, float32 noise bounded by local extent', 'surface_bound_scope': 'projected height difference between source and output triangulation in mesh units', 'output_ngons': 6, 'max_polygon_sides': 22, 'removed_interior_vertices': 80}"
     },
     {
       "check": "drag.ngon_ring_visible",
       "ok": true,
-      "detail": "[{'triangles': 39, 'quads': 37, 'polygons': 82, 'polygon_vertices': 342, 'wire_segments': 342, 'ngons': 6}, 39]"
+      "detail": "[{'triangles': 63, 'quads': 2, 'polygons': 71, 'polygon_vertices': 272, 'wire_segments': 272, 'ngons': 6}, 16]"
     },
     {
       "check": "drag.camera_kept",
@@ -380,7 +400,7 @@
     {
       "check": "drag.logged",
       "ok": true,
-      "detail": "已用矩形包住孔洞：删除 39 个面，补上 86 个三角面。"
+      "detail": "已用矩形包住 1 个孔洞：删除 39 个面，补上 63 个三角面。"
     },
     {
       "check": "undo.faces_restored",
@@ -430,25 +450,25 @@
   ],
   "data": {
     "ring": {
-      "inner": 39,
+      "inner": 16,
       "collar": 47,
       "rect_vertices": 4,
       "kept": {
         "mode": "ngons",
         "method": "bounded_planar_regions_with_trimmed_outlines",
-        "source_triangles": 258,
-        "source_vertices": 129,
-        "output_vertices": 89,
-        "output_polygons": 82,
-        "output_triangles": 39,
-        "output_quads": 37,
+        "source_triangles": 212,
+        "source_vertices": 106,
+        "output_vertices": 66,
+        "output_polygons": 71,
+        "output_triangles": 63,
+        "output_quads": 2,
         "added_vertices": 0,
         "surface_rounding_bound": 0.0,
         "max_new_vertex_plane_distance": 0.0,
         "analytic_cad_equality_claimed": false,
-        "estimated_working_bytes": 105264,
+        "estimated_working_bytes": 86496,
         "topology_scope": "vertex indices within one primitive; coincident attribute-seam vertices stay distinct",
-        "protected_faces": 39,
+        "protected_faces": 16,
         "planarity_check": "whole patch, float32 noise bounded by local extent",
         "surface_bound_scope": "projected height difference between source and output triangulation in mesh units",
         "output_ngons": 6,
@@ -458,30 +478,30 @@
       "loose": {
         "mode": "ngons",
         "method": "bounded_planar_regions_with_trimmed_outlines",
-        "source_triangles": 258,
-        "source_vertices": 129,
-        "output_vertices": 88,
-        "output_polygons": 43,
-        "output_triangles": 0,
-        "output_quads": 37,
+        "source_triangles": 212,
+        "source_vertices": 106,
+        "output_vertices": 66,
+        "output_polygons": 55,
+        "output_triangles": 47,
+        "output_quads": 2,
         "added_vertices": 0,
         "surface_rounding_bound": 0.0,
         "max_new_vertex_plane_distance": 0.0,
         "analytic_cad_equality_claimed": false,
-        "estimated_working_bytes": 105264,
+        "estimated_working_bytes": 86496,
         "topology_scope": "vertex indices within one primitive; coincident attribute-seam vertices stay distinct",
         "planarity_check": "whole patch, float32 noise bounded by local extent",
         "surface_bound_scope": "projected height difference between source and output triangulation in mesh units",
         "output_ngons": 6,
-        "max_polygon_sides": 30,
-        "removed_interior_vertices": 41
+        "max_polygon_sides": 22,
+        "removed_interior_vertices": 40
       }
     },
     "plate": {
       "triangles_before": 156,
-      "triangles_after": 258,
-      "hole_points": 35,
-      "patch_faces": 86,
+      "triangles_after": 212,
+      "hole_points": 12,
+      "patch_faces": 63,
       "open_edges": [
         0,
         0
@@ -492,7 +512,7 @@
     }
   },
   "findings": [],
-  "passed": 85,
+  "passed": 89,
   "failed": 0,
-  "seconds": 20.56
+  "seconds": 21.09
 }

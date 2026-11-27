@@ -29,6 +29,7 @@ SUITES = [
     ("t13_features.py", "场景树与视口控制"),
     ("t15_mesh_edit.py", "手工编辑网格"),
     ("t16_rect_hole.py", "孔洞矩形"),
+    ("t17_multi_hole.py", "多孔洞与孔边降点"),
 ]
 
 

@@ -595,12 +595,23 @@ def _ccw(loop, uv):
 
 
 def _bridge(outer, inner, uv, flip):
-    """Bridge two nested loops with a ring of triangles.
+    """Bridge two nested loops with the cheapest ring of triangles.
 
     Both loops run the same way round, so the ring is walked as outer forward
-    plus inner backward; that is what keeps every triangle's normal pointing the
-    same way as the surface. At each step the shorter diagonal wins, which keeps
-    the ring local even when the hole sits off-centre in the rectangle.
+    plus inner backward: that is what keeps every triangle's normal pointing
+    the same way as the surface.
+
+    Walking it greedily - always taking the shorter of the two next diagonals -
+    is fine for two loops of similar density. It is not fine for a cut box: the
+    box carries a burst of vertices wherever the part's own edges happen to be
+    dense (a drilled cap is a fan from the plate corners, so its edges pile up
+    near them). Greedy then alternates between the two loops, and the band fills
+    as a staircase of folded lines instead of a fan. So the walk is solved
+    properly: over every monotone staircase from the nearest pair back to
+    itself, keep the one whose diagonals add up to the least length. A burst on
+    one side then fills as a single fan from the opposite vertex - which is what
+    a modeller would have drawn - and long diagonals only appear where the band
+    actually is wide.
     """
     n, m = len(outer), len(inner)
     if n < 3 or m < 3:
@@ -609,28 +620,37 @@ def _bridge(outer, inner, uv, flip):
     inner_points = uv[inner]
     gaps = ((outer_points[:, None, :] - inner_points[None, :, :]) ** 2).sum(axis=2)
     start_i, start_j = (int(v) for v in np.unravel_index(int(np.argmin(gaps)), gaps.shape))
+    ring = [int(outer[(start_i + k) % n]) for k in range(n)]
+    hole = [int(inner[(start_j + k) % m]) for k in range(m)]
+    a = np.asarray([uv[v] for v in ring] + [uv[ring[0]]], dtype=float)
+    b = np.asarray([uv[v] for v in hole] + [uv[hole[0]]], dtype=float)
+    # cost[i][j]: least diagonal length to triangulate the band up to the
+    # diagonal (ring[i], hole[j]); step records which loop moved to get there.
+    cost = np.full((n + 1, m + 1), np.inf)
+    step = np.zeros((n + 1, m + 1), dtype=np.int8)
+    cost[0, 0] = 0.0
+    for i in range(n + 1):
+        for j in range(m + 1):
+            if i == 0 and j == 0:
+                continue
+            span = float(np.linalg.norm(a[i] - b[j]))
+            if i and cost[i - 1, j] + span < cost[i, j]:
+                cost[i, j] = cost[i - 1, j] + span
+                step[i, j] = 1
+            if j and cost[i, j - 1] + span < cost[i, j]:
+                cost[i, j] = cost[i, j - 1] + span
+                step[i, j] = 2
     triangles = []
-    step_i = step_j = 0
-    while step_i < n or step_j < m:
-        i = (start_i + step_i) % n
-        j = (start_j + step_j) % m
-        if step_i >= n:
-            triangles.append((outer[i], inner[(j + 1) % m], inner[j]))
-            step_j += 1
-        elif step_j >= m:
-            triangles.append((outer[i], outer[(i + 1) % n], inner[j]))
-            step_i += 1
+    i, j = n, m
+    while i or j:
+        if step[i, j] == 1:
+            triangles.append((ring[i - 1], ring[i % n], hole[j % m]))
+            i -= 1
         else:
-            advance_outer = float(((outer_points[(i + 1) % n] - inner_points[j]) ** 2).sum())
-            advance_inner = float(((outer_points[i] - inner_points[(j + 1) % m]) ** 2).sum())
-            if advance_outer <= advance_inner:
-                triangles.append((outer[i], outer[(i + 1) % n], inner[j]))
-                step_i += 1
-            else:
-                triangles.append((outer[i], inner[(j + 1) % m], inner[j]))
-                step_j += 1
+            triangles.append((ring[i % n], hole[(j - 1) % m], hole[j % m]))
+            j -= 1
     if flip:
-        triangles = [(a, c, b) for a, b, c in triangles]
+        triangles = [(x, z, y) for x, y, z in triangles]
     return triangles
 
 
@@ -658,50 +678,255 @@ def _orient(triangles, uv):
     return out, flipped
 
 
+def _thin(loop, uv, target, forced=()):
+    """Decide which vertices of a boundary loop to collapse, evenly spaced.
+
+    The hole rim of a drilled part carries a vertex every few degrees, and the
+    ring around it inherits every one of them: eighty-odd spokes that read as a
+    spider web. Collapsing most of them (into the previous kept vertex, so each
+    entry is a legal half-edge collapse of a ring) leaves a low-poly hole that
+    the four corners can actually cover. ``forced`` vertices - the corners of the
+    cutting box - are never dropped, or the collar would lose its outline.
+
+    Returns ``{doomed: keeper}``.
+    """
+    count = len(loop)
+    if count <= target or target < 4:
+        return {}
+    forced = {int(v) for v in forced}
+    start = next((k for k in range(count) if int(loop[k]) in forced), 0)
+    order = [int(loop[(start + k) % count]) for k in range(count)]
+    points = np.asarray([uv[v] for v in order] + [uv[order[0]]], dtype=float)
+    steps = np.linalg.norm(np.diff(points, axis=0), axis=1)
+    total = float(steps.sum())
+    if total <= 0:
+        return {}
+    spacing = total / max(target - len(forced), 1)
+    doomed = {}
+    keeper = None
+    previous = None
+    travel = 0.0
+    for k, v in enumerate(order):
+        if keeper is None or v in forced:
+            keeper = v
+            previous = v
+            travel = 0.0
+            continue
+        travel += float(steps[k - 1])
+        if travel >= spacing:
+            keeper = v
+            previous = v
+            travel = 0.0
+        else:
+            # each entry merges into the vertex before it, never into the far
+            # keeper: a collapse is only legal along an edge
+            doomed[v] = previous
+    return doomed
+
+
+def _lut(size, doomed):
+    """Vertex remapping for a collapse, resolving chains of doomed vertices."""
+    table = np.arange(size)
+    for v in doomed:
+        target = int(doomed[v])
+        for _ in range(32):
+            if target not in doomed or doomed[target] == target:
+                break
+            target = int(doomed[target])
+        table[int(v)] = target
+    return table
+
+
+def _collapse_faces(faces, doomed):
+    """Re-point faces off the doomed vertices and drop the ones that vanish."""
+    if not doomed:
+        return faces, 0
+    out = _lut(int(faces.max()) + 1, doomed)[faces]
+    keep = (out[:, 0] != out[:, 1]) & (out[:, 1] != out[:, 2]) & (out[:, 0] != out[:, 2])
+    return out[keep], int((~keep).sum())
+
+
+def _safe_thin(loop, uv, target, pos, faces, forced=()):
+    """A thinning plan that never leaves a face with zero-length normals.
+
+    Collapsing most of a ring is fine: the faces behind it are re-pointed and the
+    quads of the hole wall become triangles of the same outline. But a face may
+    also reach across to the point being merged, and then its three corners come
+    out collinear - no area, no normal, and the viewport refuses the part with
+    "存在零长度顶点法线". Such a vertex is left where it is: the rim is one point
+    denser, which nobody notices, and the ring stays closed.
+    """
+    doomed = _thin(loop, uv, target, forced)
+    if not doomed:
+        return {}
+    for _ in range(4):
+        table = _lut(int(faces.max()) + 1, doomed)
+        mapped = table[faces]
+        flat = set()
+        for index, face in enumerate(faces.tolist()):
+            row = mapped[index]
+            if row[0] == row[1] or row[1] == row[2] or row[0] == row[2]:
+                continue                  # a face folded onto an edge, not a line
+            a, b, c = pos[row[0]], pos[row[1]], pos[row[2]]
+            if float(np.linalg.norm(np.cross(b - a, c - a))) > 1e-15:
+                continue
+            flat.update(v for v in face if v in doomed)
+        if not flat:
+            break
+        doomed = {v: t for v, t in doomed.items() if v not in flat}
+        if not doomed:
+            break
+    return doomed
+
+
 def _corner_fan(rim, rect, uv):
     """Fan a loop out to the four corners of a rectangle.
 
-    Every point of ``rim`` is handed to the corner nearest to it, so the ring
-    reads as four sectors instead of a bridge that walks round and leaves long
-    diagonals across the rectangle. Returns the triangles (counter-clockwise in
-    the frame's uv plane) and how many had to be turned round, or ``None`` when
-    the loop does not split into four contiguous sectors - the caller then falls
-    back to the greedy bridge.
+    The rim is split into four sectors, one per corner, and each sector is
+    fanned to its own corner; the two sectors that meet are joined *through
+    their shared rim vertex*, so the gap between them is covered by one
+    triangle instead of a quad. A quad has to be cut along a diagonal, and that
+    diagonal is the stray line the artist kept seeing run from a corner across
+    the hole.
+
+    Sectors are measured *from the centre of the rim*, not by picking the
+    nearest corner: a hole sitting in one corner of the cell is nearer to that
+    corner than to any other for every one of its vertices, so a nearest-corner
+    split would hand that corner the whole loop and the other three corners
+    would get no spoke at all. Angles around the rim's own centre always wrap
+    four times, which keeps one sector per corner however the hole sits.
+
+    Returns the triangles and how many had to be turned round, or ``None`` when
+    the sectors do not come out as four contiguous arcs - the caller then
+    falls back to the ring bridge.
     """
     count = len(rim)
     if count < 4 or len(rect) != 4:
         return None
     rim_uv = uv[np.asarray(rim, dtype=np.int64)]
-    rect_uv = uv[np.asarray(rect, dtype=np.int64)]
-    gaps = ((rim_uv[:, None, :] - rect_uv[None, :, :]) ** 2).sum(axis=2)
-    owner = np.argmin(gaps, axis=1)
+    corner_uv = uv[np.asarray(rect, dtype=np.int64)]
+    hub = rim_uv.mean(axis=0)
+    rim_angle = np.arctan2(rim_uv[:, 1] - hub[1], rim_uv[:, 0] - hub[0])
+    corner_angle = np.arctan2(corner_uv[:, 1] - hub[1], corner_uv[:, 0] - hub[0])
+    delta = np.abs(rim_angle[:, None] - corner_angle[None, :])
+    delta = np.minimum(delta, 2 * np.pi - delta)      # the short way round
+    owner = np.argmin(delta, axis=1)
     starts = [k for k in range(count) if owner[k] != owner[k - 1]]
     if len(starts) != 4 or sorted(int(owner[k]) for k in starts) != [0, 1, 2, 3]:
-        return None                      # a corner owns nothing, or a sector is split
-    runs = [(starts[k], starts[(k + 1) % 4], int(owner[starts[k]])) for k in range(4)]
+        return None                      # a corner owns nothing, or an arc is split
     triangles = []
-    for start, stop, corner in runs:
-        index = start
-        while (index + 1) % count != stop:
-            following = (index + 1) % count
-            triangles.append((rect[corner], rim[index], rim[following]))
-            index = following
     for k in range(4):
-        start, stop, corner = runs[k]
-        following = runs[(k + 1) % 4]
-        left, right = rim[(stop - 1) % count], rim[stop]
-        here, there = rect[corner], rect[following[2]]
-        # the quad between two sectors, split along its shorter diagonal
-        near = float(((uv[here] - uv[right]) ** 2).sum())
-        far = float(((uv[left] - uv[there]) ** 2).sum())
-        if near <= far:
-            triangles.append((here, left, right))
-            triangles.append((here, right, there))
-        else:
-            triangles.append((here, left, there))
-            triangles.append((left, right, there))
+        begin = starts[k]
+        end = starts[(k + 1) % 4]
+        corner = rect[int(owner[begin])]
+        index = begin
+        while (index + 1) % count != end:
+            following = (index + 1) % count
+            triangles.append((corner, rim[index], rim[following]))
+            index = following
+        triangles.append((corner, rim[index], rim[end]))
+    for k in range(4):
+        corner = rect[int(owner[starts[k]])]
+        other = rect[int(owner[starts[(k + 1) % 4]])]
+        triangles.append((corner, rim[starts[(k + 1) % 4]], other))
     triangles = [t for t in triangles if t[0] != t[1] and t[1] != t[2] and t[0] != t[2]]
     return _orient(triangles, uv)
+
+
+def _box_border(faces, local, hu, hv, eps):
+    """The cut boundary that lies on the sides of the box, as closed loops."""
+    pairs = []
+    for p, q in _subset_border(faces):
+        if abs(abs(local[p, 0]) - hu) <= eps and abs(local[p, 1]) <= hv + eps \
+                and abs(abs(local[q, 0]) - hu) <= eps and abs(local[q, 1]) <= hv + eps:
+            pairs.append((int(p), int(q)))
+        elif abs(abs(local[p, 1]) - hv) <= eps and abs(local[p, 0]) <= hu + eps \
+                and abs(abs(local[q, 1]) - hv) <= eps and abs(local[q, 0]) <= hu + eps:
+            pairs.append((int(p), int(q)))
+    return _loops(pairs)
+
+
+def _cell_border(quads):
+    """The outer outline of a grid of cells, as one closed loop.
+
+    With one hole per cell the cells tile the drawn rectangle, but a cell keeps
+    four corners, so the middle line lands on the outline as an extra vertex.
+    The collar has to meet the outline exactly - edge for edge - or the seam
+    between the two patches shows up as open edges.
+    """
+    counts = {}
+    for quad in quads:
+        for k in range(4):
+            a, b = int(quad[k]), int(quad[(k + 1) % 4])
+            key = (a, b) if a < b else (b, a)
+            counts[key] = counts.get(key, 0) + 1
+    loops = _loops([edge for edge, used in counts.items() if used == 1])
+    return max(loops, key=len) if loops else None
+
+
+def _frame_fill(collar, rectangle, uv, eps):
+    """Fill the collar between the cutting box and the drawn rectangle.
+
+    A single fan from the four corners cannot do this: a collar vertex sits in
+    the middle of a box side, far from every corner, so its spoke would run the
+    whole length of the band and cross its neighbours. The band is walked as a
+    ring instead, least diagonal first, which keeps every triangle inside one
+    side of the frame and every spoke straight from the rim to a corner.
+
+    A least-perimeter triangulation of the whole ring would in principle do
+    better, but the ring is only simple once it is cut open, and the cut leaves
+    the two real edges at the seam uncovered - four open edges for a prettier
+    picture. The staircase never breaks the ring.
+    """
+    out = _bridge(collar, rectangle, uv, flip=False)
+    out = [t for t in out if t[0] != t[1] and t[1] != t[2] and t[0] != t[2]]
+    return _orient(out, uv)
+
+
+def _split_rects(rims, uv, hu, hv):
+    """Cut the drawn rectangle into one cell per hole, along the widest gap.
+
+    Two holes cannot share one four-corner fan: each needs its own rectangle, and
+    the line between them becomes the edge the two cells share - the middle line
+    the artist asks for. A cell that still holds more than one hole is cut again,
+    so any number of holes works.
+    """
+    def bounds(rim):
+        points = uv[np.asarray(rim, dtype=np.int64)]
+        return points.min(axis=0), points.max(axis=0)
+
+    cells = []
+    stack = [(-hu, hu, -hv, hv, list(rims))]
+    while stack:
+        u0, u1, v0, v1, group = stack.pop()
+        if len(group) == 1:
+            cells.append((u0, u1, v0, v1, group[0]))
+            continue
+        boxes = [bounds(rim) for rim in group]
+        best = None
+        for axis in (0, 1):
+            order = sorted(range(len(group)),
+                           key=lambda i: 0.5 * float(boxes[i][0][axis] + boxes[i][1][axis]))
+            reach = float(boxes[order[0]][1][axis])
+            for k in range(len(order) - 1):
+                reach = max(reach, float(boxes[order[k]][1][axis]))
+                start = float(boxes[order[k + 1]][0][axis])
+                gap = start - reach
+                if best is None or gap > best[0]:
+                    best = (gap, axis, order, k, reach, start)
+        gap, axis, order, k, reach, start = best
+        if gap < -1e-12:
+            raise MeshEditError('矩形里的孔洞在投影上互相重叠，无法在中间加中线：请分开框。')
+        cut = 0.5 * (reach + start)
+        left = [group[i] for i in order[:k + 1]]
+        right = [group[i] for i in order[k + 1:]]
+        if axis == 0:
+            stack.append((u0, cut, v0, v1, left))
+            stack.append((cut, u1, v0, v1, right))
+        else:
+            stack.append((u0, u1, v0, cut, left))
+            stack.append((u0, u1, cut, v1, right))
+    return cells
 
 
 def _patch_triangles(rim, rect, uv, flip):
@@ -819,6 +1044,20 @@ def _wrap_partial(loops, uv, hu, hv, eps, flat_face, tri):
     return grow_u + margin, grow_v + margin, True
 
 
+def _rim_points(spec, count):
+    """How many vertices the hole rim keeps: the artist's number, or a sane one.
+
+    Four corners can cover a hole of a dozen points cleanly; eighty is a spider
+    web. The default keeps the hole round enough to read as a hole while cutting
+    the ring down to something a modeller would have drawn by hand.
+    """
+    wanted = spec.get('rim_points')
+    if wanted:
+        return max(4, min(int(count), int(wanted)))
+    if count <= 24:
+        return count
+    return max(12, min(48, 4 * int(round(count / 16.0))))
+
 def rect_patch(pos, tri, spec):
     """Wrap a hole in a rectangle and connect the rim to the rectangle corners.
 
@@ -862,8 +1101,6 @@ def rect_patch(pos, tri, spec):
                 # The box cuts through the rim, so the patch could not close.
                 clipped_hole = True
     rims = [loop for loop in _loops(rim_pairs) if len(loop) >= 3]
-    if len(rims) > 1:
-        raise MeshEditError(f'矩形内有 {len(rims)} 个孔洞边界，请一次只框一个孔。')
 
     # --- two rectangles
     #
@@ -922,18 +1159,39 @@ def rect_patch(pos, tri, spec):
            if cut_faces else untouched)
     cut = cut[(cut[:, 0] != cut[:, 1]) & (cut[:, 1] != cut[:, 2]) & (cut[:, 0] != cut[:, 2])]
     cut = _resolve_tee_junctions(cut, pool.cuts, local)
-    pairs = []
-    for p, q in _subset_border(cut):
-        if abs(abs(local[p, 0]) - hu_clip) <= eps and abs(local[p, 1]) <= hv_clip + eps \
-                and abs(abs(local[q, 0]) - hu_clip) <= eps and abs(local[q, 1]) <= hv_clip + eps:
-            pairs.append((int(p), int(q)))
-        elif abs(abs(local[p, 1]) - hv_clip) <= eps and abs(local[p, 0]) <= hu_clip + eps \
-                and abs(abs(local[q, 1]) - hv_clip) <= eps and abs(local[q, 0]) <= hu_clip + eps:
-            pairs.append((int(p), int(q)))
-    collars = _loops(pairs)
+    collars = _box_border(cut, local, hu_clip, hv_clip, eps)
     if len(collars) != 1:
         raise MeshEditError('矩形没有完整落在同一片面上：请把矩形整个放在网格内部。')
+
+    # The outer rim of the collar is the cut box, and every point on it is a
+    # place where the part's own edges happened to meet the box. It is left
+    # exactly as cut: those points are corners of triangles that cross the box,
+    # so merging any pair folds such a triangle flat, the face is dropped and the
+    # rim springs a leak ("矩形没有完整落在同一片面上"). The band's lines are
+    # straightened by the fill instead - see _frame_fill.
+    dropped = 0
+    flipped = 0
     collar = _ccw(collars[0], local)
+
+    # --- thin both rings
+    #
+    # A drilled hole carries a vertex every few degrees, and the ring inherited
+    # every one of them: eighty-odd spokes, with a long one at each axis where
+    # the sectors meet. Collapsing most of them is what the artist asked for
+    # ("把孔本身的点数降下来"), and it is also what lets four corners cover the
+    # hole without leaving a stray line. Only the faces *behind* the rim are
+    # re-pointed, so the part stays closed; the wall of the hole turns from quads
+    # into a triangle strip of the same outline.
+    local = pool.coordinates()
+    rim_before = [len(rim) for rim in rims]
+    rim_doomed = {}
+    for rim in rims:
+        rim_doomed.update(_safe_thin(rim, local, _rim_points(spec, len(rim)), pool.pos, cut))
+    if rim_doomed:
+        cut, lost = _collapse_faces(cut, rim_doomed)
+        dropped += lost
+        rims = [[int(v) for v in rim if int(v) not in rim_doomed] for rim in rims]
+    local = pool.coordinates()
 
     # --- the drawn rectangle itself: four corners, and only four
     corners = [pool.add(frame.corner(-hu, -hv)), pool.add(frame.corner(hu, -hv)),
@@ -941,44 +1199,46 @@ def rect_patch(pos, tri, spec):
     local = pool.coordinates()
     rectangle = _ccw(corners, local)
 
-    # --- fan both sides of the rectangle out to those corners
     face_normals = _face_normals(pos, tri[flat_face])
     facing = float(np.mean(face_normals @ frame.normal))
-    # Both loops run counter-clockwise in the frame's uv plane. Seen from the
-    # inside of a loop, the fan comes out facing +frame.normal; seen from
-    # outside (the rim vs. the rectangle, where the corner sits beyond the rim)
-    # it comes out facing -frame.normal. The collar is the first case, the hole
-    # the second, hence the opposite flips. A patch wound backwards renders as a
-    # black hole.
-    flip = facing > 0
+
+    # --- one cell per hole, each fanned out to its own four corners
     patch = []
-    dropped = 0
-    flipped = 0
-    fan = _corner_fan(collar, rectangle, local)
-    if fan is None:
-        ring, lost, turned = _patch_triangles(collar, rectangle, local, flip=not flip)
-        dropped += lost
-        flipped += turned
-    else:
-        ring, turned = fan
-        flipped += turned
-        if not flip:
-            ring = [(a, c, b) for a, b, c in ring]
-    patch.extend(ring)
-    outer_faces = len(ring)
-    if rims:
-        rim = _ccw(rims[0], local)
-        fan = _corner_fan(rim, rectangle, local)
+    cells = _split_rects(rims, local, hu, hv) if rims else []
+    quads = []
+    for u0, u1, v0, v1, rim in cells:
+        quad = [pool.add(frame.corner(u0, v0)), pool.add(frame.corner(u1, v0)),
+                pool.add(frame.corner(u1, v1)), pool.add(frame.corner(u0, v1))]
+        local = pool.coordinates()
+        cell = _ccw(quad, local)
+        quads.append(quad)
+        loop = _ccw(rim, local)
+        fan = _corner_fan(loop, cell, local)
         if fan is None:
-            ring, lost, turned = _patch_triangles(rim, rectangle, local, flip=flip)
+            # the hole sits so far off centre that one corner owns nothing
+            ring, lost, turned = _patch_triangles(loop, cell, local, flip=False)
             dropped += lost
             flipped += turned
         else:
             ring, turned = fan
             flipped += turned
-            if flip:
-                ring = [(a, c, b) for a, b, c in ring]
         patch.extend(ring)
+
+    # --- the collar outside the rectangle, wrapped round the cells' outline
+    outline = _cell_border(quads) if quads else None
+    inner = _ccw(outline, local) if outline else rectangle
+    ring, turned = _frame_fill(collar, inner, local, eps)
+    flipped += turned
+    outer_faces = len(ring)
+    patch.extend(ring)
+
+    # Both sides of one planar patch must wind alike, and the patch has to face
+    # the way the surface around it does - a patch wound backwards renders as a
+    # black hole.
+    patch, turned = _orient(patch, local)
+    flipped += turned
+    if facing < 0:
+        patch = [(a, c, b) for a, b, c in patch]
 
     result = cut if not patch else np.concatenate((cut, np.asarray(patch, dtype=np.int64).reshape(-1, 3)))
     if not len(result):
@@ -988,8 +1248,11 @@ def rect_patch(pos, tri, spec):
     vertex = np.asarray(pool.pos, dtype=float)
     vertex, result = _compact(vertex, result)
     return vertex, result, {'holes': len(rims),
+                            'rim_points_before': max(rim_before) if rim_before else 0,
+                            'rim_points': [int(len(rim)) for rim in rims],
                             'hole_vertices': 0 if not rims else len(rims[0]),
                             'rect_vertices': len(rectangle),
+                            'rectangles': len(cells),
                             'gap_vertices': len(collar),
                             'removed_faces': replaced,
                             'crossing_faces': crossing,
