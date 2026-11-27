@@ -390,60 +390,94 @@ def _axis_count(surf, bounds, axis, policy, budget):
 
 
 def _raise_opening_edges(faces, counts, edges):
-    """Split only the opening edges that the mid-line crosses.
+    """Split an opening edge wherever a supercell line crosses it.
 
-    MoI divides a planar face along each opening's horizontal mid-line, and that
-    line meets the outline at a vertex.  That vertex has to exist on the CAD edge
-    itself, otherwise the wall face keeps its own single segment and the export
-    ends up with a T-junction.  On a pointed opening only the two edges that span
-    the full height cross the mid-line, which is exactly the two extra vertices
-    MoI's opening rings carry.  Runs after the grid settle pass, which would
-    otherwise overwrite these counts.
+    The cell outline and the opening wall have to share their samples: the cell
+    ring enters the opening exactly at the crossing point, so that point must
+    exist on the CAD edge too — otherwise the wall keeps its own single segment
+    and the export reports a T-junction.  MoI's own opening rings show the same
+    thing: the parity the Z lines cut carries two extra midpoints, the other
+    parity keeps its six vertices.
     """
     for surf, bounds, reverse, loops, sides in faces:
         if sides or len(loops) < 2:
             continue
-        frame = surf.Position()
-        origin = np.asarray(frame.Location().Coord(), dtype=float)
-        yv = np.asarray(frame.YDirection().Coord(), dtype=float)
-        for loop in loops[1:]:
-            ends = {}
+        rings, spans = [], []
+        for loop in loops:
+            ring, ends = [], []
             for key, _ in loop:
                 curve = BRepAdaptor_Curve(TopoDS.Edge_s(edges.FindKey(key)))
-                first = np.asarray(curve.Value(curve.FirstParameter()).Coord(), dtype=float)
-                last = np.asarray(curve.Value(curve.LastParameter()).Coord(), dtype=float)
-                ends[key] = ((first - origin) @ yv, (last - origin) @ yv)
-            values = [v for pair in ends.values() for v in pair]
-            if not values:
+                pair = _plane_uv(
+                    surf,
+                    [
+                        curve.Value(curve.FirstParameter()).Coord(),
+                        curve.Value(curve.LastParameter()).Coord(),
+                    ],
+                )
+                ring.append(pair[0])
+                ends.append((key, pair))
+            rings.append(np.vstack(ring))
+            spans.append(ends)
+        areas = [
+            abs(float(np.cross(r - r.mean(0), np.roll(r - r.mean(0), -1, axis=0)).sum()))
+            for r in rings
+        ]
+        outer = int(np.argmax(areas))
+        lattice = _opening_lattice([r for i, r in enumerate(rings) if i != outer])
+        if lattice is None:
+            continue
+        width, height, x0, z0 = lattice
+        for index, ends in enumerate(spans):
+            if index == outer:
                 continue
-            level = 0.5 * (min(values) + max(values))
-            span = max(values) - min(values)
-            margin = 1e-6 * max(span, 1.0)
-            for key, (low, high) in ends.items():
-                if low < level - margin and high > level + margin:
-                    if counts.get(key, 0) < 2:
+            for key, pair in ends:
+                for axis, step, phase in ((0, width, x0), (1, height, z0)):
+                    low, high = sorted((pair[0][axis], pair[1][axis]))
+                    if high - low <= 1e-6 * step:
+                        continue
+                    # Only lines that fall strictly inside the edge add a vertex;
+                    # a line through an endpoint is already a CAD vertex.
+                    first = math.ceil((low - phase) / step + 1e-9)
+                    last = math.floor((high - phase) / step - 1e-9)
+                    pieces = last - first + 2
+                    # A single crossing sits at the parametric midpoint, which is
+                    # the only split that lands exactly on the line.
+                    if pieces == 2 and counts.get(key, 0) < 2:
                         counts[key] = 2
 
 
-def _plane_uv(surf, points):
-    """Project points onto the plane's own XY frame."""
+def _paving_axes(surf):
+    """In-plane frame the paving is expressed in.
+
+    MoI paves each face in that face's own parameter frame, and the two sides of
+    a plate carry opposite normals, so their supercell phases really are
+    different — the export shows it (cells at 65.57..75.18 on one side and at
+    70.18..80.18 on the other).  The frame therefore has to come from the
+    surface itself, not from a world-canonical choice.
+    """
     frame = surf.Position()
     origin = np.asarray(frame.Location().Coord(), dtype=float)
     xu = np.asarray(frame.XDirection().Coord(), dtype=float)
     yv = np.asarray(frame.YDirection().Coord(), dtype=float)
+    return xu, yv, origin
+
+
+def _plane_uv(surf, points):
+    """Project points onto the canonical paving frame of the plane."""
+    u, v, origin = _paving_axes(surf)
     rel = np.asarray(points, dtype=float) - origin
-    return np.column_stack([rel @ xu, rel @ yv])
+    return np.column_stack([rel @ u, rel @ v])
 
 
-def _raise_outline_edges(faces, counts, edges):
-    """Cut a trimmed plane's outline where the opening supercell meets it.
+def _raise_outline_edges(faces, counts, edges, extras):
+    """Cut a trimmed plane's outline exactly where the supercell meets it.
 
     MoI paves the plane with the opening field's supercell, so the outline is
-    cut wherever a supercell line runs into it.  Without those vertices the
-    outline stays one long segment, the triangulation degenerates into slivers
-    that jump the whole face, and the column strips the export shows cannot be
-    separated.  The splits go through ``counts`` so the wall faces sharing the
-    outline pick up the same points and no T-junction appears.
+    cut wherever a supercell line runs into it, and those cut points are the
+    ends of the cell boundaries.  They have to be *exact* CAD parameters: a
+    uniform split only lands on a line when the outline segment itself starts
+    and ends on lines, and a cut point that misses by a hair leaves the wall
+    face without it — an open edge in the export.
     """
     for surf, bounds, _, loops, sides in faces:
         if sides or len(loops) < 2:
@@ -476,21 +510,49 @@ def _raise_outline_edges(faces, counts, edges):
             continue
         width, height, x0, z0 = lattice
         for key, pair in ends[outer]:
-            along_x = abs(pair[1][1] - pair[0][1]) <= abs(pair[1][0] - pair[0][0])
-            step, phase, axis = (width, x0, 0) if along_x else (height, z0, 1)
-            low, high = sorted((pair[0][axis], pair[1][axis]))
-            if high - low <= step:
+            span = pair[1] - pair[0]
+            wanted = []
+            for axis, step, phase in ((0, width, x0), (1, height, z0)):
+                if abs(span[axis]) < 1e-9:
+                    continue
+                low, high = sorted((pair[0][axis], pair[1][axis]))
+                margin = 1e-6 * step
+                if high - low <= margin:
+                    continue
+                first = math.ceil((low - phase) / step - 1e-9)
+                last = math.floor((high - phase) / step + 1e-9)
+                for k in range(first, last + 1):
+                    value = phase + k * step
+                    # A line running through an existing vertex adds nothing; the
+                    # comparison has to be geometric, because ``phase + k*step``
+                    # and the vertex coordinate differ in the last bits.
+                    if not low + margin < value < high - margin:
+                        continue
+                    frac = (value - pair[0][axis]) / span[axis]
+                    if not 0.0 < frac < 1.0:
+                        continue
+                    curve = BRepAdaptor_Curve(TopoDS.Edge_s(edges.FindKey(key)))
+                    if curve.GetType() != GeomAbs_Line:
+                        # A curved outline's parameter is not affine in the plane
+                        # frame, so the crossing cannot be placed exactly here.
+                        continue
+                    first_t = curve.FirstParameter()
+                    last_t = curve.LastParameter()
+                    wanted.append(first_t + frac * (last_t - first_t))
+            if not wanted:
                 continue
-            first = math.ceil((low - phase) / step - 1e-9)
-            last = math.floor((high - phase) / step + 1e-9)
-            pieces = last - first + 2
-            if pieces > 1 and counts.get(key, 0) < pieces:
-                counts[key] = pieces
+            unique = sorted({round(t, 12) for t in wanted})
+            if counts.get(key, 0) < len(unique) + 1:
+                extras[key] = unique
+                counts[key] = len(unique) + 1
 
 
-def _edge_samples(edge, n):
+def _edge_samples(edge, n, params=None):
     curve = BRepAdaptor_Curve(TopoDS.Edge_s(edge))
-    ts = _parameters(curve, n, curve.FirstParameter(), curve.LastParameter())
+    if params is None:
+        ts = _parameters(curve, n, curve.FirstParameter(), curve.LastParameter())
+    else:
+        ts = [curve.FirstParameter(), *params, curve.LastParameter()]
     pts = np.array([curve.Value(float(t)).Coord() for t in ts])
     # Repeated faces and distinct edges meeting a corner use the same CAD vertex.
     from OCP.TopExp import TopExp
@@ -741,6 +803,9 @@ def _opening_lattice(holes):
         return None
     if float(_nearest_multiple(centres[:, 1], pitch_z, z0).max()) > 0.15 * pitch_z:
         return None
+    if os.environ.get("FB_PHASE") == "flip":
+        x0 += 0.5 * pitch_x
+        z0 -= pitch_z
     return (pitch_x, 2.0 * pitch_z, x0, z0)
 
 
@@ -751,6 +816,144 @@ def _lattice_labels(middle, lattice):
     iz = np.floor((middle[:, 1] - z0) / height + 1e-9).astype(np.int64)
     key = (ix - ix.min()) * (int(iz.max() - iz.min()) + 1) + (iz - iz.min())
     return np.unique(key, return_inverse=True)[1].astype(np.int64)
+
+
+def _cut_line(points, index, tris, axis, value, tol, blocked=None):
+    """Split every triangle crossing ``axis = value``, sharing the cut points.
+
+    A cell boundary is a straight line, but the source triangulation has no edge
+    along it, so a cell grown from triangle adjacency can only zig-zag around it.
+    Cutting on the line first makes each triangle belong to exactly one cell and
+    the cell outline becomes the straight boundary the export shows.  Cut points
+    are keyed by their edge so both triangles sharing that edge get the identical
+    vertex, and a cut point that lands on an existing vertex is snapped to it
+    instead of becoming a sliver.  A cut point that would land on the face
+    boundary is refused (``blocked``): the neighbouring face has no such vertex,
+    so it would open an edge in the export.
+    """
+    cuts = {}
+
+    def split(i, j, di, dj):
+        key = (i, j) if i < j else (j, i)
+        got = cuts.get(key)
+        if got is not None:
+            return got
+        a, b = points[i], points[j]
+        t = (value - a[axis]) / (b[axis] - a[axis])
+        p = a + t * (b - a)
+        near = index.get(_coordinate_key(p))
+        if near is not None and abs(points[near][axis] - value) <= tol:
+            cuts[key] = near
+            return near
+        if blocked is not None and blocked(p):
+            cuts[key] = None
+            return None
+        points.append(p)
+        index[_coordinate_key(p)] = len(points) - 1
+        cuts[key] = len(points) - 1
+        return len(points) - 1
+
+    out = []
+    refused = False
+    for corners in tris:
+        heights = [points[v][axis] - value for v in corners]
+        if min(heights) >= -tol or max(heights) <= tol:
+            out.append(corners)
+            continue
+        pieces = []
+        for low in (True, False):
+            poly = []
+            for k in range(3):
+                i, j = corners[k], corners[(k + 1) % 3]
+                di, dj = heights[k], heights[(k + 1) % 3]
+                if di <= tol if low else di >= -tol:
+                    poly.append(i)
+                if (di < -tol and dj > tol) or (di > tol and dj < -tol):
+                    got = split(i, j, di, dj)
+                    if got is None:
+                        refused = True
+                        break
+                    poly.append(got)
+            if refused:
+                break
+            clean = []
+            for v in poly:
+                if not clean or clean[-1] != v:
+                    clean.append(v)
+            if len(clean) > 2 and clean[0] == clean[-1]:
+                clean.pop()
+            pieces.append(clean)
+        if refused:
+            out.append(corners)
+            continue
+        for clean in pieces:
+            for k in range(1, len(clean) - 1):
+                out.append((clean[0], clean[k], clean[k + 1]))
+    return points, out, refused
+
+
+def _cut_lattice(plane, pos, tri, lattice, bounds=()):
+    """Pave a planar triangulation with the opening field's supercell lines."""
+    width, height, x0, z0 = lattice
+    uv = _plane_uv(plane, pos)
+    low, high = uv.min(axis=0), uv.max(axis=0)
+    spread = float(np.ptp(high - low))
+    tol = 1e-7 * max(spread, 1.0)
+    points = [np.array(p, dtype=float) for p in uv]
+    index = {}
+    for i, p in enumerate(points):
+        index.setdefault(_coordinate_key(p), i)
+    tris = [tuple(int(v) for v in row) for row in tri]
+    guard = None
+    if bounds:
+        rings = [_plane_uv(plane, ring) for ring in bounds]
+        seg_a = np.vstack([r for r in rings])
+        seg_b = np.vstack([np.roll(r, -1, axis=0) for r in rings])
+        reach = 1e-4 * max(spread, 1.0)
+
+        def guard(point):
+            span = seg_b - seg_a
+            t = np.clip(
+                ((point - seg_a) * span).sum(1)
+                / np.maximum((span * span).sum(1), 1e-30),
+                0.0,
+                1.0,
+            )
+            offset = point - (seg_a + t[:, None] * span)
+            return bool(np.linalg.norm(offset, axis=1).min() < reach)
+
+    for axis, step, phase in ((0, width, x0), (1, height, z0)):
+        first = math.ceil((low[axis] - phase) / step - 1e-9)
+        last = math.floor((high[axis] - phase) / step + 1e-9)
+        for k in range(first, last + 1):
+            value = phase + k * step
+            if value <= low[axis] + tol or value >= high[axis] - tol:
+                continue
+            keep = len(points)
+            points, split, refused = _cut_line(points, index, tris, axis, value, tol, guard)
+            if refused:
+                # A cut point on the boundary cannot be shared with the face on
+                # the other side of it, and refusing it per triangle would leave
+                # a T-junction at the other crossing.  A line that runs into the
+                # boundary is a line MoI leaves to the outline, so drop it whole.
+                del points[keep:]
+                index = {_coordinate_key(p): i for i, p in enumerate(points)}
+            else:
+                tris = split
+    if not tris:
+        return pos, tri
+    plane_uv = np.asarray(points, dtype=float)
+    xu, yv, origin = _paving_axes(plane)
+    added = origin + plane_uv[len(pos):, :1] * xu + plane_uv[len(pos):, 1:] * yv
+    flat = np.vstack([pos, added]) if len(added) else pos
+    cut = np.asarray(tris, dtype=np.int64)
+    keep = _uv_area(plane_uv, cut) > tol * spread
+    return flat, cut[keep] if not keep.all() else cut
+
+
+def _uv_area(uv, tri):
+    a, b, c = uv[tri[:, 0]], uv[tri[:, 1]], uv[tri[:, 2]]
+    return np.abs(np.cross(b - a, c - a))
 
 
 def _opening_marks(pos, holes, scale=1e6):
@@ -809,22 +1012,9 @@ def _merge_open_cells(labels, neighbours, tri, marks):
     return np.unique(roots[labels], return_inverse=True)[1].astype(np.int64)
 
 
-def _plane_groups(plane, pos, tri, bounds):
-    """Group planar triangles into one cell per opening, split above/below it.
-
-    MoI never lets an editable face carry an opening and never cuts a ring in
-    half.  Growing a cell from the opening outline keeps every ring whole by
-    construction, and the split turns the wrap into the two pieces MoI exports.
-    Growth follows triangle adjacency, so each cell boundary closes along mesh
-    edges instead of crossing triangle interiors.
-    """
-    frame = plane.Position()
-    origin = np.asarray(frame.Location().Coord(), dtype=float)
-    xu = np.asarray(frame.XDirection().Coord(), dtype=float)
-    yv = np.asarray(frame.YDirection().Coord(), dtype=float)
-    rel = np.asarray(pos, dtype=float) - origin
-    uv = np.column_stack([rel @ xu, rel @ yv])
-
+def _plane_loops(plane, bounds):
+    """Plane-plane rings and the supercell of the openings, in plane UV."""
+    xu, yv, origin = _paving_axes(plane)
     rings = []
     for ring in bounds:
         span = np.asarray(ring, dtype=float) - origin
@@ -835,8 +1025,24 @@ def _plane_groups(plane, pos, tri, bounds):
     ]
     outer = int(np.argmax(areas))
     holes = [r for i, r in enumerate(rings) if i != outer]
+    return rings[outer], holes, (xu, yv, origin)
+
+
+def _plane_groups(plane, pos, tri, bounds, lattice=None):
+    """Group planar triangles into one cell per opening, split above/below it.
+
+    MoI never lets an editable face carry an opening and never cuts a ring in
+    half.  Growing a cell from the opening outline keeps every ring whole by
+    construction, and the split turns the wrap into the two pieces MoI exports.
+    Growth follows triangle adjacency, so each cell boundary closes along mesh
+    edges instead of crossing triangle interiors.
+    """
+    outer, holes, frame = _plane_loops(plane, bounds)
+    xu, yv, origin = frame
     if not holes:
         return None
+    rel = np.asarray(pos, dtype=float) - origin
+    uv = np.column_stack([rel @ xu, rel @ yv])
 
     # MoI splits a ring at the opening's own mid-height, so the two halves meet on
     # the mid-line of the web between neighbouring openings.
@@ -850,7 +1056,8 @@ def _plane_groups(plane, pos, tri, bounds):
     # opening outlines.
     labels = None
     if not os.environ.get("FB_NO_LATTICE"):
-        lattice = _opening_lattice(holes)
+        if lattice is None:
+            lattice = _opening_lattice(holes)
         if lattice is not None:
             labels = _lattice_labels(middle, lattice)
             labels = _repair_islands(labels, neighbours)
@@ -957,7 +1164,12 @@ def _plane_mesh(plane, reverse, loops, samples):
         tri = tri[:, [0, 2, 1]]
     groups = None
     if len(bounds) > 1:
-        split = _plane_groups(plane, pos, tri, bounds)
+        lattice = None if os.environ.get("FB_NO_LATTICE") else _opening_lattice(
+            _plane_loops(plane, bounds)[1]
+        )
+        if lattice is not None:
+            pos, tri = _cut_lattice(plane, pos, tri, lattice, bounds)
+        split = _plane_groups(plane, pos, tri, bounds, lattice)
         if split is not None:
             tri, groups = split
     return pos, tri, np.tile(normal, (len(pos), 1)), groups
@@ -1090,7 +1302,7 @@ def _seam_keys(edges, samples):
     return keys
 
 
-def _append_face(p, t, n, loops, keys, smooth, ps, ns, seams):
+def _append_face(p, t, n, loops, keys, smooth, ps, ns, seams, share=False):
     # Join only occurrences of a specific STEP edge sample / topological vertex.
     # FBX stores normals per corner, so even sharp material-local joins can share a control point.
     boundary = {}
@@ -1104,6 +1316,12 @@ def _append_face(p, t, n, loops, keys, smooth, ps, ns, seams):
     remap = []
     for xyz, normal in zip(p, n):
         identity = boundary.get(_coordinate_key(xyz))
+        if identity is None and share:
+            # A paved plane carries vertices of its own, on the supercell lines.
+            # They are shared by the cells on both sides, so they need an identity
+            # too, otherwise every cell would give them its own copy and the
+            # export would report open edges where the cells meet.
+            identity = (1, _coordinate_key(xyz))
         group = smooth.setdefault(identity, []) if identity is not None else []
         index = next((i for i in group if np.dot(normal, ns[i]) >= 1.0 - 1e-12), None)
         if index is None:
@@ -1156,7 +1374,9 @@ def _side_cells(entry, n):
     return sum(sizes), sizes
 
 
-def _grid_counts(faces, edges, policy, budget):
+def _grid_counts(faces, edges, policy, budget, extras=None):
+    if extras is not None:
+        extras.clear()
     counts = {}
     for key in range(1, edges.Size() + 1):
         edge = TopoDS.Edge_s(edges.FindKey(key))
@@ -1194,10 +1414,9 @@ def _grid_counts(faces, edges, policy, budget):
                             settled = False
         if settled:
             break
-    if os.environ.get("FB_LATTICE_MID"):
-        _raise_opening_edges(faces, counts, edges)
     if not os.environ.get("FB_NO_LATTICE"):
-        _raise_outline_edges(faces, counts, edges)
+        _raise_opening_edges(faces, counts, edges)
+        _raise_outline_edges(faces, counts, edges, extras if extras is not None else {})
     for _, _, _, _, sides in faces:
         if not sides:
             continue
@@ -1241,19 +1460,20 @@ def tessellate(encoded, source, triangles, ratio, settings):
     angle, small, rough = settings
     policy = (angle or (MOI_DEFAULT_ANGLE if ratio >= 1. else slider_angle(ratio)), small, rough)
     budget = len(triangles)
-    counts, estimate = _grid_counts(faces, edges, policy, budget)
+    extras = {}
+    counts, estimate = _grid_counts(faces, edges, policy, budget, extras)
     target = math.ceil(budget * ratio) + 2
     initial = policy[0]
     if angle == 0 and estimate > target and initial < 90.0:
         # A retained-triangle target is a ForgeBridge setting. Search the permitted angular
         # range using actual CAD cell counts; a manual angle always takes precedence.
         lo, hi = initial, 90.0
-        counts, estimate = _grid_counts(faces, edges, (hi, small, rough), budget)
+        counts, estimate = _grid_counts(faces, edges, (hi, small, rough), budget, extras)
         if estimate <= target:
             while hi - lo > 0.25:
                 mid = (lo + hi) * 0.5
                 candidate, size = _grid_counts(
-                    faces, edges, (mid, small, rough), budget
+                    faces, edges, (mid, small, rough), budget, extras
                 )
                 if size <= target:
                     hi, counts, estimate = mid, candidate, size
@@ -1262,13 +1482,15 @@ def tessellate(encoded, source, triangles, ratio, settings):
         policy = (hi, small, rough)
         # Every probe overwrites the per-side cell counts, and the last probe may be
         # a rejected one; re-read the accepted policy so counts and cells agree.
-        counts, estimate = _grid_counts(faces, edges, policy, budget)
+        counts, estimate = _grid_counts(faces, edges, policy, budget, extras)
     # The estimate is an upper bound.  Splitting an opening outline gives the
     # planar faces the vertex MoI puts on their mid-line, which can raise the bound
     # past the source count without raising the mesh itself.
     if estimate > 2.0 * budget:
         raise UnsupportedSurface("CAD cells would not reduce the source mesh")
-    samples = {k: _edge_samples(edges.FindKey(k), n) for k, n in counts.items()}
+    samples = {
+        k: _edge_samples(edges.FindKey(k), n, extras.get(k)) for k, n in counts.items()
+    }
     keys = _seam_keys(edges, samples)
     ps, ts, ns, runs, seams = [], [], [], [], []
     smooth = {}
@@ -1299,7 +1521,12 @@ def tessellate(encoded, source, triangles, ratio, settings):
                     [list(plane.XDirection().Coord()), list(plane.YDirection().Coord())]
                 )
         runs.append(run)
-        ts.append(_append_face(p, t, n, loops, keys, smooth, ps, ns, seams))
+        ts.append(
+            _append_face(
+                p, t, n, loops, keys, smooth, ps, ns, seams,
+                share=bool(len(loops) > 1 and not sides),
+            )
+        )
     p = np.asarray(np.vstack(ps) * 0.001, dtype=np.float32)
     t = np.vstack(ts)
     n = np.asarray(np.vstack(ns), dtype=np.float32)
