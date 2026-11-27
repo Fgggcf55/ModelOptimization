@@ -40,7 +40,7 @@
     {
       "check": "box.glb_mesh_per_variant",
       "ok": true,
-      "detail": "{(0, 'a38118021c9bf2106d120a43e3fcc43c28049181dd1b5f56f4ebece26ec45624'): {0}}"
+      "detail": "{(0, 'ac24e26193de10a1b56c08f241c72705ffecfafdfd977489f69b2227960cb8c7'): {0}}"
     },
     {
       "check": "box.glb_mesh_count",
@@ -145,7 +145,7 @@
     {
       "check": "cylinder.glb_mesh_per_variant",
       "ok": true,
-      "detail": "{(0, '168274dd2f07914581ecac76295a53dd1ee2d1761c0bbc08f70db2a4e2ac29b6'): {0}}"
+      "detail": "{(0, '417e2f5c4b2345b636f7f0982813d1f2f5d07fae5effa78b0bd37127a4e06ff0'): {0}}"
     },
     {
       "check": "cylinder.glb_mesh_count",
@@ -260,7 +260,7 @@
     {
       "check": "plate_holes.glb_mesh_per_variant",
       "ok": true,
-      "detail": "{(0, 'd2773c4b5d54484a581f3ddea0f407c85ab8032e6dec2f6308cb4537a01bdea7'): {0}}"
+      "detail": "{(0, '839fbf7cefd3ff255f6682e59dc89868295810dc276363540c74aa1ece72601e'): {0}}"
     },
     {
       "check": "plate_holes.glb_mesh_count",
@@ -375,7 +375,7 @@
     {
       "check": "assembly.glb_mesh_per_variant",
       "ok": true,
-      "detail": "{(0, 'b2e6f454a4fe938578f99956a243c57e0f260089894e447f97e0c2e2f638b5a2'): {0}, (1, '59be0a194c9c05102272a4f19e56cf262b85317f3a7fe5aa7369b280d080ebb1'): {1}}"
+      "detail": "{(0, '2753f29d5496f02b675140a7fbb15fc7f5425fef6b01b5cc36a297996ae274d0'): {0}, (1, 'cb57611d4a5418e281d92f3f9bee2b2c7bd00ecdaf790419c6a96e510c8034a3'): {1}}"
     },
     {
       "check": "assembly.glb_mesh_count",
@@ -480,7 +480,7 @@
     {
       "check": "assembly_many.glb_mesh_per_variant",
       "ok": true,
-      "detail": "{(0, '033323a0509f56fa5aeb8b7391a59b4a15a674479d33561a3fccae381b031a5b'): {0}}"
+      "detail": "{(0, '896dd9e8af640b722bb4e970e28b7f71de4d7fbc02d719373101c173a8e8056a'): {0}}"
     },
     {
       "check": "assembly_many.glb_mesh_count",
@@ -798,5 +798,5 @@
   "findings": [],
   "passed": 112,
   "failed": 0,
-  "seconds": 98.77
+  "seconds": 88.98
 }

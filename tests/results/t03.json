@@ -65,17 +65,17 @@
     {
       "check": "sphere.has_triangles",
       "ok": true,
-      "detail": "184"
+      "detail": "156"
     },
     {
       "check": "sphere.not_more_than_base",
       "ok": true,
-      "detail": "184 > 1844"
+      "detail": "156 > 1844"
     },
     {
       "check": "sphere.export_matches_variant",
       "ok": true,
-      "detail": "got=184 want=184"
+      "detail": "got=156 want=156"
     },
     {
       "check": "sphere.fbx_structure",
@@ -88,19 +88,34 @@
       "detail": "100.0"
     },
     {
+      "check": "sphere.cad_faces_covered",
+      "ok": true,
+      "detail": "{'angle_deg': 30.4, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': 30.4, 'budget_adjusted': False, 'grid_faces': 1, 'plane_faces': 0}"
+    },
+    {
+      "check": "sphere.cad_angle_recorded",
+      "ok": true,
+      "detail": "{'angle_deg': 30.4, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': 30.4, 'budget_adjusted': False, 'grid_faces': 1, 'plane_faces': 0}"
+    },
+    {
+      "check": "sphere.budget_respected",
+      "ok": true,
+      "detail": "156 > 187"
+    },
+    {
       "check": "cone.has_triangles",
       "ok": true,
-      "detail": "54"
+      "detail": "24"
     },
     {
       "check": "cone.not_more_than_base",
       "ok": true,
-      "detail": "54 > 538"
+      "detail": "24 > 538"
     },
     {
       "check": "cone.export_matches_variant",
       "ok": true,
-      "detail": "got=54 want=54"
+      "detail": "got=24 want=24"
     },
     {
       "check": "cone.fbx_structure",
@@ -111,6 +126,21 @@
       "check": "cone.fbx_unit_100",
       "ok": true,
       "detail": "100.0"
+    },
+    {
+      "check": "cone.cad_faces_covered",
+      "ok": true,
+      "detail": "{'angle_deg': 30.4, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': 30.4, 'budget_adjusted': False, 'grid_faces': 1, 'plane_faces': 1}"
+    },
+    {
+      "check": "cone.cad_angle_recorded",
+      "ok": true,
+      "detail": "{'angle_deg': 30.4, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': 30.4, 'budget_adjusted': False, 'grid_faces': 1, 'plane_faces': 1}"
+    },
+    {
+      "check": "cone.budget_respected",
+      "ok": true,
+      "detail": "24 > 56"
     },
     {
       "check": "torus.has_triangles",
@@ -333,9 +363,9 @@
       "detail": "got='cad' want='cad'"
     },
     {
-      "check": "route.sphere_not_cad",
+      "check": "route.sphere_is_cad",
       "ok": true,
-      "detail": "mesh"
+      "detail": "got='cad' want='cad'"
     },
     {
       "check": "route.box_is_mesh",
@@ -350,12 +380,12 @@
     {
       "check": "sweep.non_decreasing_with_ratio",
       "ok": true,
-      "detail": "[128, 128, 128, 308, 608, 1228]"
+      "detail": "[128, 128, 128, 308, 608, 668]"
     },
     {
-      "check": "sweep.ratio1_is_base",
+      "check": "sweep.ratio1_keeps_wiring",
       "ok": true,
-      "detail": "got=1228 want=1228"
+      "detail": "{'ratio': 1.0, 'base': 1228, 'triangles': 668, 'route': 'cad', 'angle': 12.0, 'budget_adjusted': False}"
     },
     {
       "check": "sweep.1pct_capped_by_angle",
@@ -408,7 +438,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.83
+      "export_seconds": 0.66
     },
     "cylinder.budget": {
       "budget": 26,
@@ -442,16 +472,24 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.8
+      "export_seconds": 0.66
     },
     "sphere": {
-      "route": "mesh",
+      "route": "cad",
       "cad_faces": 1,
       "base": 1844,
-      "triangles": 184,
-      "vertices": 102,
-      "ratio_actual": 0.0998,
-      "surface_parameters": null,
+      "triangles": 156,
+      "vertices": 80,
+      "ratio_actual": 0.0846,
+      "surface_parameters": {
+        "angle_deg": 30.4,
+        "small_mm": 0.0,
+        "rough_angle_deg": 35.0,
+        "slider_angle_deg": 30.4,
+        "budget_adjusted": false,
+        "grid_faces": 1,
+        "plane_faces": 0
+      },
       "cad_fallback": null,
       "scope": {
         "selected": [
@@ -463,16 +501,24 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.77
+      "export_seconds": 0.64
     },
     "cone": {
-      "route": "mesh",
+      "route": "cad",
       "cad_faces": 2,
       "base": 538,
-      "triangles": 54,
-      "vertices": 49,
-      "ratio_actual": 0.1004,
-      "surface_parameters": null,
+      "triangles": 24,
+      "vertices": 27,
+      "ratio_actual": 0.0446,
+      "surface_parameters": {
+        "angle_deg": 30.4,
+        "small_mm": 0.0,
+        "rough_angle_deg": 35.0,
+        "slider_angle_deg": 30.4,
+        "budget_adjusted": false,
+        "grid_faces": 1,
+        "plane_faces": 1
+      },
       "cad_fallback": null,
       "scope": {
         "selected": [
@@ -484,7 +530,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.76
+      "export_seconds": 0.67
     },
     "torus": {
       "route": "cad",
@@ -513,7 +559,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.83
+      "export_seconds": 0.66
     },
     "slot.budget": {
       "budget": 27,
@@ -547,7 +593,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.83
+      "export_seconds": 0.67
     },
     "loft": {
       "route": "cad",
@@ -576,7 +622,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.77
+      "export_seconds": 0.66
     },
     "plate_holes.budget": {
       "budget": 125,
@@ -610,7 +656,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.86
+      "export_seconds": 0.7
     },
     "shell_box": {
       "route": "mesh",
@@ -631,7 +677,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.8
+      "export_seconds": 0.67
     },
     "fillet_box.budget": {
       "budget": 52,
@@ -665,13 +711,13 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.98
+      "export_seconds": 0.69
     },
     "routes": {
       "box": "mesh",
       "cylinder": "cad",
-      "sphere": "mesh",
-      "cone": "mesh",
+      "sphere": "cad",
+      "cone": "cad",
       "torus": "cad",
       "slot": "cad",
       "loft": "cad",
@@ -723,10 +769,10 @@
       {
         "ratio": 1.0,
         "base": 1228,
-        "triangles": 1228,
-        "route": "mesh",
-        "angle": null,
-        "budget_adjusted": null
+        "triangles": 668,
+        "route": "cad",
+        "angle": 12.0,
+        "budget_adjusted": false
       }
     ],
     "angle_compare": {
@@ -760,7 +806,7 @@
       "detail": "shell_box 基础 28 三角面，ratio=0.10 结果仍为 28 面；variant 的 surface_parameters 与 cad_fallback 都是 null，与『本来就没减面』无法区分。文档 04 说候选被拒时保留上一步候选，但整件失败时没有可用信号，脚本与界面上都看不出减面失败。"
     }
   ],
-  "passed": 77,
+  "passed": 83,
   "failed": 0,
-  "seconds": 201.74
+  "seconds": 182.25
 }

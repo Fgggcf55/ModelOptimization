@@ -105,12 +105,12 @@
     {
       "check": "sphere.volume_plausible",
       "ok": true,
-      "detail": "0.9222"
+      "detail": "0.9139"
     },
     {
       "check": "sphere.area_plausible",
       "ok": true,
-      "detail": "0.9612"
+      "detail": "0.9560"
     },
     {
       "check": "sphere.watertight",
@@ -125,7 +125,7 @@
     {
       "check": "sphere.outward_winding",
       "ok": true,
-      "detail": "3.862803960992198e-06"
+      "detail": "3.8281720994149984e-06"
     },
     {
       "check": "sphere.polygons_simple",
@@ -135,7 +135,7 @@
     {
       "check": "sphere.polygons_planar",
       "ok": true,
-      "detail": "4.3410959089690025e-09"
+      "detail": "1.872228284542838e-08"
     },
     {
       "check": "cone.no_nonmanifold",
@@ -150,12 +150,12 @@
     {
       "check": "cone.volume_plausible",
       "ok": true,
-      "detail": "0.9703"
+      "detail": "0.9615"
     },
     {
       "check": "cone.area_plausible",
       "ok": true,
-      "detail": "0.9858"
+      "detail": "0.9829"
     },
     {
       "check": "cone.watertight",
@@ -170,7 +170,7 @@
     {
       "check": "cone.outward_winding",
       "ok": true,
-      "detail": "1.9509242050177918e-06"
+      "detail": "1.933248364943333e-06"
     },
     {
       "check": "cone.polygons_simple",
@@ -180,7 +180,7 @@
     {
       "check": "cone.polygons_planar",
       "ok": true,
-      "detail": "2.8110438422537253e-16"
+      "detail": "2.7935841177833415e-17"
     },
     {
       "check": "torus.no_nonmanifold",
@@ -370,7 +370,7 @@
     {
       "check": "determinism.same_key",
       "ok": true,
-      "detail": "got='d2773c4b5d54484a581f3ddea0f407c85ab8032e6dec2f6308cb4537a01bdea7' want='d2773c4b5d54484a581f3ddea0f407c85ab8032e6dec2f6308cb4537a01bdea7'"
+      "detail": "got='839fbf7cefd3ff255f6682e59dc89868295810dc276363540c74aa1ece72601e' want='839fbf7cefd3ff255f6682e59dc89868295810dc276363540c74aa1ece72601e'"
     },
     {
       "check": "determinism.same_triangles",
@@ -424,38 +424,38 @@
       "route": "cad"
     },
     "sphere": {
-      "triangles": 184,
+      "triangles": 156,
       "base": 1844,
-      "points": 94,
+      "points": 80,
       "euler": 2,
       "boundary": 0,
       "nonmanifold": 0,
-      "volume_ratio": 0.9222,
-      "area_ratio": 0.9612,
+      "volume_ratio": 0.9139,
+      "area_ratio": 0.956,
       "cad_volume_mm3": 4188.8,
-      "mesh_volume_mm3": 3862.8,
+      "mesh_volume_mm3": 3828.2,
       "planarity": {
-        "worst_planarity": 4.3410959089690025e-09,
+        "worst_planarity": 1.872228284542838e-08,
         "repeated_corners": 0
       },
-      "route": "mesh"
+      "route": "cad"
     },
     "cone": {
-      "triangles": 54,
+      "triangles": 24,
       "base": 538,
-      "points": 29,
+      "points": 14,
       "euler": 2,
       "boundary": 0,
       "nonmanifold": 0,
-      "volume_ratio": 0.9703,
-      "area_ratio": 0.9858,
+      "volume_ratio": 0.9615,
+      "area_ratio": 0.9829,
       "cad_volume_mm3": 2010.6,
-      "mesh_volume_mm3": 1950.9,
+      "mesh_volume_mm3": 1933.2,
       "planarity": {
-        "worst_planarity": 2.8110438422537253e-16,
+        "worst_planarity": 2.7935841177833415e-17,
         "repeated_corners": 0
       },
-      "route": "mesh"
+      "route": "cad"
     },
     "torus": {
       "triangles": 338,
@@ -532,5 +532,5 @@
   "findings": [],
   "passed": 77,
   "failed": 0,
-  "seconds": 113.03
+  "seconds": 105.37
 }

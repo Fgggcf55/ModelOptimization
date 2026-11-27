@@ -136,8 +136,9 @@ def main():
     # documented expectations from the handover notes
     S.eq("route.cylinder_is_cad", by_name["cylinder"]["route"], "cad")
     S.eq("route.torus_is_cad", by_name["torus"]["route"], "cad")
-    S.check("route.sphere_not_cad", by_name["sphere"]["route"] in ("mesh", "fallback"),
-            by_name["sphere"]["route"])
+    # Poles and split domain sides are sampled like every other trimmed face now,
+    # so a sphere is a CAD route instead of the old triangle fallback.
+    S.eq("route.sphere_is_cad", by_name["sphere"]["route"], "cad")
     # a box is already minimal at 12 triangles, so CAD resampling cannot reduce it
     S.eq("route.box_is_mesh", by_name["box"]["route"], "mesh")
     S.eq("route.shell_is_mesh", by_name["shell_box"]["route"], "mesh")
@@ -165,7 +166,11 @@ def main():
     S.check("sweep.non_decreasing_with_ratio",
             all(a["triangles"] <= b["triangles"] for a, b in zip(sweep, sweep[1:])),
             [s["triangles"] for s in sweep])
-    S.eq("sweep.ratio1_is_base", sweep[-1]["triangles"], sweep[-1]["base"])
+    # A wiring mode owns density at every ratio: 100% is the CAD cell mesh at the
+    # surface angle (MoI has no retention control), not the raw OCCT triangulation.
+    S.check("sweep.ratio1_keeps_wiring",
+            sweep[-1]["route"] == "cad" and sweep[-1]["triangles"] <= sweep[-1]["base"],
+            sweep[-1])
     S.check("sweep.1pct_capped_by_angle", sweep[0]["angle"] in (90.0, None),
             sweep[0])
 
@@ -174,11 +179,12 @@ def main():
     manual_low = one("cylinder", angle=12.0, tag="t03-angle-12")
     manual_high = one("cylinder", angle=60.0, tag="t03-angle-60")
     S.note("angle_compare", {
-        "auto": {"triangles": auto["triangles"], "angle": auto["variant"]["surface_parameters"]["angle_deg"]},
+        "auto": {"triangles": auto["triangles"],
+                 "angle": (auto["variant"]["surface_parameters"] or {}).get("angle_deg")},
         "manual12": {"triangles": manual_low["triangles"],
-                     "angle": manual_low["variant"]["surface_parameters"]["angle_deg"]},
+                     "angle": (manual_low["variant"]["surface_parameters"] or {}).get("angle_deg")},
         "manual60": {"triangles": manual_high["triangles"],
-                     "angle": manual_high["variant"]["surface_parameters"]["angle_deg"]},
+                     "angle": (manual_high["variant"]["surface_parameters"] or {}).get("angle_deg")},
     })
     print(f"  cylinder auto={auto['triangles']} manual12={manual_low['triangles']} "
           f"manual60={manual_high['triangles']}")

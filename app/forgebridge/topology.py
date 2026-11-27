@@ -439,7 +439,7 @@ def _cad_layout(pos, norm, tri, mode, runs, metrics):
         if len(run) not in (2, 3):
             raise TopologyError('invalid CAD face run')
         kind, count = run[:2]
-        if kind not in ('grid', 'plane') or type(count) is not int or not 0 < count <= len(tri)-start:
+        if kind not in ('grid', 'plane', 'pole') or type(count) is not int or not 0 < count <= len(tri)-start:
             raise TopologyError('invalid CAD cell range')
         part = tri[start:start+count]
         if kind == 'grid':

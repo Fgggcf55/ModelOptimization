@@ -83,6 +83,12 @@ def _wire_edges(wire, face):
 
 
 def _domain_side(edge, face, bounds):
+    """Locate the UV domain side a trim edge runs along, with its moving span.
+
+    A side may be split into several collinear trim edges (a seam-opposite break
+    on a full revolution, a corner cut on a boss), so each edge only covers part
+    of the side. The caller stitches the pieces back into one full side.
+    """
     curve = BRepAdaptor_Curve2d(edge, face)
     kind = curve.GetType()
     first, last = curve.FirstParameter(), curve.LastParameter()
@@ -100,12 +106,47 @@ def _domain_side(edge, face, bounds):
     tol = np.maximum(1e-10, np.ptp(bounds, axis=1) * 1e-8)
     for fixed in (0, 1):
         moving = 1 - fixed
-        if np.any(np.abs(np.sort(ends[:, moving]) - bounds[moving]) > tol[moving]):
+        at = next(
+            (
+                a
+                for a in (0, 1)
+                if np.all(np.abs(control[:, fixed] - bounds[fixed, a]) <= tol[fixed])
+            ),
+            None,
+        )
+        if at is None:
             continue
-        for at in (0, 1):
-            if np.all(np.abs(control[:, fixed] - bounds[fixed, at]) <= tol[fixed]):
-                return 2 * fixed + at, ends[0, moving] > ends[1, moving]
+        lo, hi = float(ends[:, moving].min()), float(ends[:, moving].max())
+        return 2 * fixed + at, (lo, hi), bool(ends[0, moving] > ends[1, moving])
     raise UnsupportedSurface("trim cuts the UV rectangle")
+
+
+def _order_sides(sides, bounds):
+    """Sort each side's pieces along its moving axis and require full coverage."""
+    bounds = np.asarray(bounds).reshape(2, 2)
+    tol = np.maximum(1e-9, np.ptp(bounds, axis=1) * 1e-7)
+    for side, entry in sides.items():
+        fixed = side // 2
+        moving = 1 - fixed
+        if entry["pole"]:
+            lo, hi = entry["span"]
+            if (
+                abs(lo - bounds[moving, 0]) > tol[moving]
+                or abs(hi - bounds[moving, 1]) > tol[moving]
+            ):
+                raise UnsupportedSurface("pole does not span the domain side")
+            entry["segs"], entry["spans"] = [], []
+            continue
+        pieces = sorted(entry["segs"], key=lambda piece: piece[2][0])
+        cursor = bounds[moving, 0]
+        for _, _, (lo, hi) in pieces:
+            if abs(lo - cursor) > tol[moving]:
+                raise UnsupportedSurface("trim leaves a gap on a domain side")
+            cursor = hi
+        if abs(cursor - bounds[moving, 1]) > tol[moving]:
+            raise UnsupportedSurface("trim does not cover the domain side")
+        entry["segs"] = [(key, inverted) for key, inverted, _ in pieces]
+        entry["spans"] = [span for _, _, span in pieces]
 
 
 def _plane(surf, bounds):
@@ -149,22 +190,29 @@ def _faces(shape):
         for wire in wires:
             loop = []
             for edge in _wire_edges(wire, face):
-                if BRep_Tool.Degenerated_s(edge):
-                    raise UnsupportedSurface("parametric pole")
                 key = edges.Add(edge)
                 loop.append((key, edge.Orientation() == TopAbs_REVERSED))
-                if not planar:
-                    side, inverted = _domain_side(edge, face, bounds)
-                    if side in sides:
-                        raise UnsupportedSurface("split trim on one side")
-                    sides[side] = key, inverted
+                if planar:
+                    continue
+                side, span, inverted = _domain_side(edge, face, bounds)
+                entry = sides.setdefault(
+                    side, {"segs": [], "spans": [], "pole": False, "span": span, "cells": 0}
+                )
+                if BRep_Tool.Degenerated_s(edge):
+                    # A cone apex or sphere pole: the whole side collapses to a point.
+                    entry["pole"] = True
+                    entry["span"] = span
+                else:
+                    entry["segs"].append((key, inverted, span))
             if not loop or len(loop) != sum(
                 1 for _ in _children(wire, TopAbs_EDGE, TopoDS.Edge_s)
             ):
                 raise UnsupportedSurface("incomplete trim wire")
             loops.append(loop)
-        if not planar and len(sides) != 4:
-            raise UnsupportedSurface("incomplete rectangular domain")
+        if not planar:
+            if len(sides) != 4:
+                raise UnsupportedSurface("incomplete rectangular domain")
+            _order_sides(sides, bounds)
         faces.append((plane if planar else surf, bounds, reverse, loops, sides))
     return faces, edges
 
@@ -312,8 +360,18 @@ def _axis_count(surf, bounds, axis, policy, budget):
         n = _curve_count(curve, a, b, *policy, budget)
         while n <= budget:
             ts = _parameters(curve, 2 * n, a, b)
+            # A pole end has a zero-length tangent, so the surface normal there is
+            # undefined; count from just inside it instead.
+            span = b - a
+            if span:
+                ts = np.clip(ts, a + span * 1e-7, b - span * 1e-7)
             other = bounds[(1 - axis) * 2 : (1 - axis) * 2 + 2]
-            fixed = np.full_like(ts, other[0] + fraction * (other[1] - other[0]))
+            across = other[0] + fraction * (other[1] - other[0])
+            # The isoparametric line needed for counting may itself lie on a pole
+            # latitude, where the surface normal vanishes; nudge it just inside.
+            if fraction in (0.0, 1.0) and other[1] != other[0]:
+                across += (other[1] - other[0]) * 1e-7 * (1 if fraction == 0.0 else -1)
+            fixed = np.full_like(ts, across)
             pts, norm = _surface_points(
                 surf, ts if axis == 0 else fixed, fixed if axis == 0 else ts, False
             )
@@ -385,7 +443,10 @@ def _plane_mesh(plane, reverse, loops, samples):
             else:
                 maker.Add(wire.Wire())
         face = maker.Face()
-        BRepMesh_IncrementalMesh(face, 0.001, False, 0.2, False)
+        # The wires already carry the CAD boundary points, so this must not add an
+        # interior grid: a fine deflection would tessellate the face into thousands
+        # of triangles and every one of them then merges into a single n-gon.
+        BRepMesh_IncrementalMesh(face, 1e4, False, 1.0, False)
         loc = TopLoc_Location()
         mesh = BRep_Tool.Triangulation_s(face, loc)
         if mesh is None or not mesh.NbTriangles():
@@ -406,26 +467,86 @@ def _plane_mesh(plane, reverse, loops, samples):
     return pos, tri, np.tile(normal, (len(pos), 1))
 
 
-def _grid_mesh(surf, bounds, reverse, sides, counts, samples):
-    nv, nu = counts[sides[0][0]], counts[sides[2][0]]
+def _side_points(entry, samples):
+    """Boundary vertex chain of one domain side, shared bit-for-bit with its neighbour."""
+    pieces = []
+    for key, inverted in entry["segs"]:
+        pts = samples[key][::-1] if inverted else samples[key]
+        pieces.append(pts if not pieces else pts[1:])
+    return np.vstack(pieces) if pieces else None
+
+
+def _curve_deviation(shared, adaptor):
+    """Worst distance from the shared CAD points to the analytic iso curve."""
+    from OCP.GeomAPI import GeomAPI_ProjectPointOnCurve
+
+    curve = adaptor.Curve()
+    lo, hi = adaptor.FirstParameter(), adaptor.LastParameter()
+    worst = 0.0
+    for point in shared:
+        projection = GeomAPI_ProjectPointOnCurve(gp_Pnt(*point), curve, lo, hi)
+        if not projection.NbPoints():
+            return np.inf
+        worst = max(worst, projection.LowerDistance())
+    return worst
+
+
+def _grid_mesh(surf, bounds, reverse, sides, samples):
+    nv, nu = sides[0]["cells"], sides[2]["cells"]
     axes = []
     for axis, n in ((0, nu), (1, nv)):
         curve, a, b = _iso(surf, bounds, axis, 0.5)
         axes.append(_parameters(curve, n, a, b))
     uu, vv = np.meshgrid(*axes, indexing="xy")
+    # A parametric pole collapses one whole row into a single vertex, like the CAD
+    # edge it replaces; evaluating the surface there divides by a zero tangent.
+    # A sphere has one at each end of the V range.
+    poles = [k for k in (2, 3) if sides[k]["pole"]]
+    for k in poles:
+        row = 0 if k == 2 else -1
+        vv[row, :] = axes[1][row] + (axes[1][1] - axes[1][0]) * 1e-7 * (1 if k == 2 else -1)
     pos, normal = _surface_points(surf, uu.ravel(), vv.ravel(), reverse)
     ids = np.arange(len(pos)).reshape(nv + 1, nu + 1)
+    for k in poles:
+        row = 0 if k == 2 else nv
+        ids[row, :] = ids[row, 0]
     for k, idx in enumerate((ids[:, 0], ids[:, -1], ids[0, :], ids[-1, :])):
-        edge, inverted = sides[k]
+        entry = sides[k]
+        if entry["pole"]:
+            continue
+        shared = _side_points(entry, samples)
+        if len(shared) != len(idx):
+            raise UnsupportedSurface(
+                "side %d sample/cell mismatch: grid %d, side %d, cells %d, segs %s"
+                % (k, len(idx), len(shared), sides[k]["cells"],
+                   [len(samples[key]) for key, _ in entry["segs"]])
+            )
         curve, a0, a1 = _iso(surf, bounds, 1 if k < 2 else 0, k % 2)
-        moving = _parameters(curve, len(idx) - 1, a0, a1)
+        moving = _parameters(curve, len(shared) - 1, a0, a1)
+        # U sides run from pole to pole, where the normal vanishes; the pole vertex
+        # is taken from the shared CAD sample below, so only the check is skipped.
+        ends = ()
+        if poles and k < 2:
+            span = a1 - a0
+            moving = np.clip(moving, a0 + span * 1e-7, a1 - span * 1e-7)
+            ends = tuple(
+                i for i, side in ((0, 2), (-1, 3)) if sides[side]["pole"]
+            )
         fixed = np.full_like(moving, bounds[k])
         points, edge_normals = _surface_points(
             surf, fixed if k < 2 else moving, moving if k < 2 else fixed, reverse
         )
-        shared = samples[edge][::-1] if inverted else samples[edge]
         tolerance = max(1e-5, np.linalg.norm(np.ptp(shared, axis=0)) * 1e-7)
-        if np.linalg.norm(points - shared, axis=1).max() > tolerance:
+        # A side split into several trim edges cannot be compared point by point,
+        # so verify that every shared CAD point lies on the analytic iso curve.
+        if len(entry["segs"]) == 1:
+            error = np.linalg.norm(points - shared, axis=1)
+            if ends:
+                error = np.delete(error, ends)
+            error = error.max() if len(error) else 0.0
+        else:
+            error = _curve_deviation(shared, curve)
+        if error > tolerance:
             raise UnsupportedSurface("shared edge disagrees with the CAD surface")
         pos[idx], normal[idx] = shared, edge_normals
     a, b, c, d = (
@@ -437,7 +558,13 @@ def _grid_mesh(surf, bounds, reverse, sides, counts, samples):
     if reverse:
         b, d = d, b
     tri = np.column_stack((a, b, c, a, c, d)).reshape(-1, 3)
-    return pos, tri, normal
+    # Collapsed pole cells emit one degenerate triangle each; drop them and the
+    # vertices that only existed for the collapse.
+    tri = tri[(tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 0] != tri[:, 2])]
+    used = np.unique(tri)
+    remap = np.full(len(pos), -1, dtype=np.int64)
+    remap[used] = np.arange(len(used))
+    return pos[used], remap[tri], normal[used]
 
 
 def _coordinate_key(point):
@@ -509,38 +636,73 @@ def _boundary_signature(p, t):
     )
 
 
+def _side_cells(entry, n):
+    """Split one side's cell count among its trim pieces, keeping junctions on grid lines."""
+    if not entry["segs"]:
+        return max(1, n), []
+    n = max(1, n)
+    if len(entry["segs"]) == 1:
+        return n, [n]
+    spans = [hi - lo for lo, hi in entry["spans"]]
+    total = sum(spans) or 1.0
+    sizes = [max(1, int(round(n * span / total))) for span in spans]
+    while sum(sizes) > n and max(sizes) > 1:
+        sizes[sizes.index(max(sizes))] -= 1
+    while sum(sizes) < n:
+        sizes[sizes.index(max(sizes))] += 1
+    return sum(sizes), sizes
+
+
 def _grid_counts(faces, edges, policy, budget):
     counts = {}
-    parent = {i: i for i in range(1, edges.Size() + 1)}
-
-    def root(i):
-        while parent[i] != i:
-            parent[i] = parent[parent[i]]
-            i = parent[i]
-        return i
-
-    for key in parent:
-        curve = BRepAdaptor_Curve(TopoDS.Edge_s(edges.FindKey(key)))
+    for key in range(1, edges.Size() + 1):
+        edge = TopoDS.Edge_s(edges.FindKey(key))
+        if BRep_Tool.Degenerated_s(edge):
+            counts[key] = 1
+            continue
+        curve = BRepAdaptor_Curve(edge)
         counts[key] = _curve_count(
             curve, curve.FirstParameter(), curve.LastParameter(), *policy, budget
         )
-    for surf, bounds, _, _, sides in faces:
+    # Opposite sides of a cell grid must agree. A split side also has to give each
+    # piece the same count on both faces that share it, so settle by repetition.
+    for _ in range(4):
+        settled = True
+        for surf, bounds, _, _, sides in faces:
+            if not sides:
+                continue
+            for axis, pair in ((0, (2, 3)), (1, (0, 1))):
+                need = _axis_count(surf, bounds, axis, policy, budget)
+                for side in pair:
+                    entry = sides[side]
+                    shared = sum(counts[key] for key, _ in entry["segs"])
+                    need = max(need, shared or 1)
+                for side in pair:
+                    entry = sides[side]
+                    cells, sizes = _side_cells(entry, need)
+                    if entry["cells"] != cells:
+                        entry["cells"] = cells
+                        settled = False
+                    for (key, _), size in zip(entry["segs"], sizes):
+                        if counts[key] != size:
+                            # The side's own count wins: the boundary samples must
+                            # line up one-to-one with the grid columns.
+                            counts[key] = size
+                            settled = False
+        if settled:
+            break
+    for _, _, _, _, sides in faces:
         if not sides:
             continue
-        for axis, pair in ((0, (2, 3)), (1, (0, 1))):
-            a, b = (sides[i][0] for i in pair)
-            parent[root(a)] = root(b)
-            counts[a] = max(counts[a], _axis_count(surf, bounds, axis, policy, budget))
-    maximum = {}
-    for k, n in counts.items():
-        maximum[root(k)] = max(maximum.get(root(k), 1), n)
-    counts = {k: maximum[root(k)] for k in counts}
-    estimate = sum(
-        2 * counts[s[0][0]] * counts[s[2][0]]
-        if s
-        else sum(counts[k] for w in loops for k, _ in w) + 2 * len(loops) - 4
-        for _, _, _, loops, s in faces
-    )
+        for entry in sides.values():
+            if entry["segs"]:
+                entry["cells"] = sum(counts[key] for key, _ in entry["segs"])
+    estimate = 0
+    for _, _, _, loops, sides in faces:
+        if sides:
+            estimate += 2 * sides[0]["cells"] * sides[2]["cells"]
+        else:
+            estimate += sum(counts[k] for w in loops for k, _ in w) + 2 * len(loops) - 4
     return counts, estimate
 
 
@@ -591,6 +753,9 @@ def tessellate(encoded, source, triangles, ratio, settings):
                 else:
                     lo = mid
         policy = (hi, small, rough)
+        # Every probe overwrites the per-side cell counts, and the last probe may be
+        # a rejected one; re-read the accepted policy so counts and cells agree.
+        counts, estimate = _grid_counts(faces, edges, policy, budget)
     if estimate >= budget:
         raise UnsupportedSurface("CAD cells would not reduce the source mesh")
     samples = {k: _edge_samples(edges.FindKey(k), n) for k, n in counts.items()}
@@ -599,11 +764,14 @@ def tessellate(encoded, source, triangles, ratio, settings):
     smooth = {}
     for surf, bounds, reverse, loops, sides in faces:
         p, t, n = (
-            _grid_mesh(surf, bounds, reverse, sides, counts, samples)
+            _grid_mesh(surf, bounds, reverse, sides, samples)
             if sides
             else _plane_mesh(surf, reverse, loops, samples)
         )
-        run = ["grid" if sides else "plane", len(t)]
+        # A pole row emits triangles, not cell pairs, so it cannot be re-read as
+        # grid cells; keep its own run kind and let topology merge those faces.
+        pole = any(sides[k]["pole"] for k in (2, 3)) if sides else False
+        run = ["pole" if pole else "grid" if sides else "plane", len(t)]
         if not sides and len(loops) > 1:
             plane = surf.Position()
             run.append(

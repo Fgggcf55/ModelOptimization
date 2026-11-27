@@ -224,6 +224,8 @@ class Suite:
             path = RESULTS / "findings.json"
             if path.is_file():
                 existing = json.loads(path.read_text("utf-8"))
+            # One group per suite: a re-run replaces that suite, it does not stack.
+            existing = [group for group in existing if group.get("suite") != self.id]
             existing.append({"suite": self.id, "findings": self.findings})
             path.write_text(json.dumps(existing, ensure_ascii=False, indent=2), encoding="utf-8")
         print(
