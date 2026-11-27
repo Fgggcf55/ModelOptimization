@@ -563,7 +563,7 @@ def _plane_groups(plane, pos, tri, bounds):
 
     # MoI splits a ring at the opening's own mid-height, so the two halves meet on
     # the mid-line of the web between neighbouring openings.
-    levels = np.array([h[:, 1].min() + 0.5 * float(np.ptp(h[:, 1])) for h in holes])
+    levels = np.array([h[:, 1].min() + 0.4 * float(np.ptp(h[:, 1])) for h in holes])
     middle = uv[tri].mean(axis=1)
 
     # Distance to the opening outline itself, not to its centroid: on a honeycomb
