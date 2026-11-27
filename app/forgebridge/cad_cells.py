@@ -389,101 +389,25 @@ def _axis_count(surf, bounds, axis, policy, budget):
     return count
 
 
-def _raise_opening_edges(faces, counts, edges):
-    """Split an opening edge wherever a supercell line crosses it.
+def _raise_paving_edges(faces, counts, edges, extras):
+    """Cut the CAD edges of a trimmed plane exactly where a paving line meets it.
 
-    The cell outline and the opening wall have to share their samples: the cell
-    ring enters the opening exactly at the crossing point, so that point must
-    exist on the CAD edge too — otherwise the wall keeps its own single segment
-    and the export reports a T-junction.  MoI's own opening rings show the same
-    thing: the parity the Z lines cut carries two extra midpoints, the other
-    parity keeps its six vertices.
-    """
-    for surf, bounds, reverse, loops, sides in faces:
-        if sides or len(loops) < 2:
-            continue
-        rings, spans = [], []
-        for loop in loops:
-            ring, ends = [], []
-            for key, _ in loop:
-                curve = BRepAdaptor_Curve(TopoDS.Edge_s(edges.FindKey(key)))
-                pair = _plane_uv(
-                    surf,
-                    [
-                        curve.Value(curve.FirstParameter()).Coord(),
-                        curve.Value(curve.LastParameter()).Coord(),
-                    ],
-                )
-                ring.append(pair[0])
-                ends.append((key, pair))
-            rings.append(np.vstack(ring))
-            spans.append(ends)
-        areas = [
-            abs(float(np.cross(r - r.mean(0), np.roll(r - r.mean(0), -1, axis=0)).sum()))
-            for r in rings
-        ]
-        outer = int(np.argmax(areas))
-        lattice = _opening_lattice([r for i, r in enumerate(rings) if i != outer])
-        if lattice is None:
-            continue
-        width, height, x0, z0 = lattice
-        for index, ends in enumerate(spans):
-            if index == outer:
-                continue
-            for key, pair in ends:
-                for axis, step, phase in ((0, width, x0), (1, height, z0)):
-                    low, high = sorted((pair[0][axis], pair[1][axis]))
-                    if high - low <= 1e-6 * step:
-                        continue
-                    # Only lines that fall strictly inside the edge add a vertex;
-                    # a line through an endpoint is already a CAD vertex.
-                    first = math.ceil((low - phase) / step + 1e-9)
-                    last = math.floor((high - phase) / step - 1e-9)
-                    pieces = last - first + 2
-                    # A single crossing sits at the parametric midpoint, which is
-                    # the only split that lands exactly on the line.
-                    if pieces == 2 and counts.get(key, 0) < 2:
-                        counts[key] = 2
+    The cell outline and the walls around it have to share their samples, so a
+    paving line that runs into an edge needs a vertex on that edge: the cell ring
+    enters there, and a wall face that keeps its own single segment would leave a
+    T-junction.  The crossing is written as an explicit curve parameter, not as a
+    uniform split — a uniform split only lands on the line when the edge itself
+    starts and ends on lines, and a near miss shows up as an open edge in export.
 
-
-def _paving_axes(surf):
-    """In-plane frame the paving is expressed in.
-
-    MoI paves each face in that face's own parameter frame, and the two sides of
-    a plate carry opposite normals, so their supercell phases really are
-    different — the export shows it (cells at 65.57..75.18 on one side and at
-    70.18..80.18 on the other).  The frame therefore has to come from the
-    surface itself, not from a world-canonical choice.
-    """
-    frame = surf.Position()
-    origin = np.asarray(frame.Location().Coord(), dtype=float)
-    xu = np.asarray(frame.XDirection().Coord(), dtype=float)
-    yv = np.asarray(frame.YDirection().Coord(), dtype=float)
-    return xu, yv, origin
-
-
-def _plane_uv(surf, points):
-    """Project points onto the canonical paving frame of the plane."""
-    u, v, origin = _paving_axes(surf)
-    rel = np.asarray(points, dtype=float) - origin
-    return np.column_stack([rel @ u, rel @ v])
-
-
-def _raise_outline_edges(faces, counts, edges, extras):
-    """Cut a trimmed plane's outline exactly where the supercell meets it.
-
-    MoI paves the plane with the opening field's supercell, so the outline is
-    cut wherever a supercell line runs into it, and those cut points are the
-    ends of the cell boundaries.  They have to be *exact* CAD parameters: a
-    uniform split only lands on a line when the outline segment itself starts
-    and ends on lines, and a cut point that misses by a hair leaves the wall
-    face without it — an open edge in the export.
+    Both families are handled the same way.  On a regular opening field the lines
+    are the supercell, and the crossings come out at the midpoints of the opening
+    slots — the 8-point rings MoI exports for one row parity, and the untouched 6
+    points for the other.  On an irregular field they run through opening centres,
+    where the crossings fall wherever the geometry puts them.
     """
     for surf, bounds, _, loops, sides in faces:
         if sides or len(loops) < 2:
             continue
-        # ``bounds`` here is the parametric domain, so the rings have to be read
-        # back from the loop edges.
         rings, ends = [], []
         for loop in loops:
             ring, spans = [], []
@@ -505,46 +429,68 @@ def _raise_outline_edges(faces, counts, edges, extras):
             for r in rings
         ]
         outer = int(np.argmax(areas))
-        lattice = _opening_lattice([r for i, r in enumerate(rings) if i != outer])
-        if lattice is None:
+        holes = [r for i, r in enumerate(rings) if i != outer]
+        lattice = _opening_lattice(holes)
+        if lattice is not None:
+            spread = np.ptp(np.vstack(rings), axis=0)
+            lines = _lattice_lines(lattice, rings[outer].min(axis=0), rings[outer].max(axis=0))
+        else:
             continue
-        width, height, x0, z0 = lattice
-        for key, pair in ends[outer]:
-            span = pair[1] - pair[0]
-            wanted = []
-            for axis, step, phase in ((0, width, x0), (1, height, z0)):
-                if abs(span[axis]) < 1e-9:
+        if lines is None:
+            continue
+        for spans in ends:
+            for key, pair in spans:
+                curve = BRepAdaptor_Curve(TopoDS.Edge_s(edges.FindKey(key)))
+                if curve.GetType() != GeomAbs_Line:
+                    # A curved edge's parameter is not affine in the plane frame,
+                    # so a crossing cannot be placed exactly on it here.
                     continue
-                low, high = sorted((pair[0][axis], pair[1][axis]))
-                margin = 1e-6 * step
-                if high - low <= margin:
+                first_t = curve.FirstParameter()
+                last_t = curve.LastParameter()
+                wanted = []
+                for axis in (0, 1):
+                    span = pair[1][axis] - pair[0][axis]
+                    if abs(span) < 1e-9:
+                        continue
+                    low, high = sorted((pair[0][axis], pair[1][axis]))
+                    margin = 1e-6 * max(float(spread[axis]), 1e-9)
+                    for value in lines[axis]:
+                        if not low + margin < value < high - margin:
+                            continue
+                        frac = (value - pair[0][axis]) / span
+                        if 0.0 < frac < 1.0:
+                            wanted.append(first_t + frac * (last_t - first_t))
+                if not wanted:
                     continue
-                first = math.ceil((low - phase) / step - 1e-9)
-                last = math.floor((high - phase) / step + 1e-9)
-                for k in range(first, last + 1):
-                    value = phase + k * step
-                    # A line running through an existing vertex adds nothing; the
-                    # comparison has to be geometric, because ``phase + k*step``
-                    # and the vertex coordinate differ in the last bits.
-                    if not low + margin < value < high - margin:
-                        continue
-                    frac = (value - pair[0][axis]) / span[axis]
-                    if not 0.0 < frac < 1.0:
-                        continue
-                    curve = BRepAdaptor_Curve(TopoDS.Edge_s(edges.FindKey(key)))
-                    if curve.GetType() != GeomAbs_Line:
-                        # A curved outline's parameter is not affine in the plane
-                        # frame, so the crossing cannot be placed exactly here.
-                        continue
-                    first_t = curve.FirstParameter()
-                    last_t = curve.LastParameter()
-                    wanted.append(first_t + frac * (last_t - first_t))
-            if not wanted:
-                continue
-            unique = sorted({round(t, 12) for t in wanted})
-            if counts.get(key, 0) < len(unique) + 1:
-                extras[key] = unique
-                counts[key] = len(unique) + 1
+                unique = sorted({round(t, 12) for t in wanted})
+                if counts.get(key, 0) < len(unique) + 1:
+                    extras[key] = unique
+                    counts[key] = len(unique) + 1
+
+
+
+
+def _paving_axes(surf):
+    """In-plane frame the paving is expressed in.
+
+    MoI paves each face in that face's own parameter frame, and the two sides of
+    a plate carry opposite normals, so their supercell phases really are
+    different — the export shows it (cells at 65.57..75.18 on one side and at
+    70.18..80.18 on the other).  The frame therefore has to come from the
+    surface itself, not from a world-canonical choice.
+    """
+    frame = surf.Position()
+    origin = np.asarray(frame.Location().Coord(), dtype=float)
+    xu = np.asarray(frame.XDirection().Coord(), dtype=float)
+    yv = np.asarray(frame.YDirection().Coord(), dtype=float)
+    return xu, yv, origin
+
+
+def _plane_uv(surf, points):
+    """Project points onto the paving frame of the plane."""
+    u, v, origin = _paving_axes(surf)
+    rel = np.asarray(points, dtype=float) - origin
+    return np.column_stack([rel @ u, rel @ v])
 
 
 def _edge_samples(edge, n, params=None):
@@ -818,6 +764,17 @@ def _lattice_labels(middle, lattice):
     return np.unique(key, return_inverse=True)[1].astype(np.int64)
 
 
+def _lattice_lines(lattice, low, high):
+    """Absolute paving lines of a supercell inside the domain extent."""
+    width, height, x0, z0 = lattice
+    out = []
+    for axis, step, phase in ((0, width, x0), (1, height, z0)):
+        first = math.ceil((low[axis] - phase) / step - 1e-9)
+        last = math.floor((high[axis] - phase) / step + 1e-9)
+        out.append([phase + k * step for k in range(first, last + 1)])
+    return out
+
+
 def _cut_line(points, index, tris, axis, value, tol, blocked=None):
     """Split every triangle crossing ``axis = value``, sharing the cut points.
 
@@ -892,9 +849,12 @@ def _cut_line(points, index, tris, axis, value, tol, blocked=None):
     return points, out, refused
 
 
-def _cut_lattice(plane, pos, tri, lattice, bounds=()):
-    """Pave a planar triangulation with the opening field's supercell lines."""
-    width, height, x0, z0 = lattice
+def _cut_lattice(plane, pos, tri, lines, bounds=()):
+    """Cut a planar triangulation along the paving lines.
+
+    ``lines`` is ``(xs, zs)``: the absolute positions of the perpendicular paving
+    lines, or ``(None, None)`` plus a ``lattice`` tuple through ``_lattice_lines``.
+    """
     uv = _plane_uv(plane, pos)
     low, high = uv.min(axis=0), uv.max(axis=0)
     spread = float(np.ptp(high - low))
@@ -922,11 +882,8 @@ def _cut_lattice(plane, pos, tri, lattice, bounds=()):
             offset = point - (seg_a + t[:, None] * span)
             return bool(np.linalg.norm(offset, axis=1).min() < reach)
 
-    for axis, step, phase in ((0, width, x0), (1, height, z0)):
-        first = math.ceil((low[axis] - phase) / step - 1e-9)
-        last = math.floor((high[axis] - phase) / step + 1e-9)
-        for k in range(first, last + 1):
-            value = phase + k * step
+    for axis, values in enumerate(lines):
+        for value in values:
             if value <= low[axis] + tol or value >= high[axis] - tol:
                 continue
             keep = len(points)
@@ -1164,11 +1121,14 @@ def _plane_mesh(plane, reverse, loops, samples):
         tri = tri[:, [0, 2, 1]]
     groups = None
     if len(bounds) > 1:
-        lattice = None if os.environ.get("FB_NO_LATTICE") else _opening_lattice(
-            _plane_loops(plane, bounds)[1]
-        )
+        holes = _plane_loops(plane, bounds)[1]
+        plane_uv = _plane_uv(plane, pos)
+        lattice = None if os.environ.get("FB_NO_LATTICE") else _opening_lattice(holes)
+        lines = None
         if lattice is not None:
-            pos, tri = _cut_lattice(plane, pos, tri, lattice, bounds)
+            lines = _lattice_lines(lattice, plane_uv.min(axis=0), plane_uv.max(axis=0))
+        if lines is not None:
+            pos, tri = _cut_lattice(plane, pos, tri, lines, bounds)
         split = _plane_groups(plane, pos, tri, bounds, lattice)
         if split is not None:
             tri, groups = split
@@ -1415,8 +1375,9 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
         if settled:
             break
     if not os.environ.get("FB_NO_LATTICE"):
-        _raise_opening_edges(faces, counts, edges)
-        _raise_outline_edges(faces, counts, edges, extras if extras is not None else {})
+        _raise_paving_edges(
+            faces, counts, edges, extras if extras is not None else {}
+        )
     for _, _, _, _, sides in faces:
         if not sides:
             continue
