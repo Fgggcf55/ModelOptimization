@@ -190,7 +190,7 @@
     {
       "check": "crossdrive.external_dir",
       "ok": true,
-      "detail": "E:\\_fbtest_cad_home\\projects\\98085362-64a8-4c8c-8583-85654cc4105b"
+      "detail": "E:\\_fbtest_cad_home\\projects\\2018bf75-6cf7-448d-80c4-33fd06602657"
     },
     {
       "check": "crossdrive.reopen_triangles",
@@ -251,7 +251,7 @@
       0
     ],
     "race.messages": [
-      "[Errno 13] Permission denied: 'D:\\\\三库\\\\开发库\\\\Moi工具\\\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\\\STP转换器\\\\tests\\\\runs\\\\t07-race\\\\work.glb.cad\\\\d64190d3d35e6b1faccfbfb55dd98e9b39c1f8aba4686cacbc21f1365b8c7a80.ngons.checked'",
+      "工作记录已由其他窗口更新。请重新打开工作记录，再应用本次设置。",
       null
     ]
   },
@@ -264,5 +264,5 @@
   ],
   "passed": 48,
   "failed": 0,
-  "seconds": 67.29
+  "seconds": 68.3
 }

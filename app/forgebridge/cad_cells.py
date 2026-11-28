@@ -1631,9 +1631,18 @@ def _plane_mesh(plane, reverse, loops, samples):
             # exist is decided afterwards, by welding the cells across it.
             lines = _lattice_lines(lattice, plane_uv.min(axis=0), plane_uv.max(axis=0))
             cutter = _cut_lattice_cells
-            if os.environ.get("FB_SPAN_MERGE"):
-                spans = _line_spans(lattice, holes, plane_uv.min(axis=0), plane_uv.max(axis=0))
-                spans = list(spans[0]) + list(spans[1])
+            if not os.environ.get("FB_NO_SPAN"):
+                # A horizontal paving line stops where the opening field does.  The
+                # right-hand strip of the honeycomb plate is one tall cell for this
+                # reason: its columns of openings end at 105.21, so the lines at
+                # 75.18 and 85.18 have nothing to divide at x > 108.21.  A vertical
+                # line is not gated — it runs to the top edge even after the last
+                # row ends, because that band is still cut into 6-wide cells.
+                modes = _line_spans(lattice, holes, plane_uv.min(axis=0), plane_uv.max(axis=0))
+                spans = [(0, float(v), -1e18, 1e18) for v in lines[0]]
+                if os.environ.get("FB_SPAN_MERGE") == "v":
+                    spans += list(modes[0])
+                spans += [sp for sp in modes[1]]
         elif os.environ.get("FB_CENTRE_LINES"):
             lines = _centre_lines(holes)
             cutter = _cut_lattice_edges
