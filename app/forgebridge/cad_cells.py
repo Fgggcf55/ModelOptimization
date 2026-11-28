@@ -1455,7 +1455,9 @@ def _cut_components(neighbours, tri, uv, spans, tol, holes=()):
         span = boxes[:, 0:2] if axis == 0 else boxes[:, 2:4]
         reach = boxes[:, 2:4] if axis == 0 else boxes[:, 0:2]
         straddle = (span[:, 0] < value - tol) & (span[:, 1] > value + tol)
-        touch = (reach[:, 1] >= lo - tol) & (reach[:, 0] <= hi + tol)
+        # Strictly overlapping the open edge, not merely touching its ends: an
+        # opening that only reaches a vertex stays open to the neighbouring cut.
+        touch = (reach[:, 1] > lo + tol) & (reach[:, 0] < hi - tol)
         return bool((straddle & touch).any())
 
     def separated(a, b):
@@ -1676,9 +1678,10 @@ def _plane_mesh(plane, reverse, loops, samples):
                 # line is not gated — it runs to the top edge even after the last
                 # row ends, because that band is still cut into 6-wide cells.
                 modes = _line_spans(lattice, holes, plane_uv.min(axis=0), plane_uv.max(axis=0))
+                # Vertical lines are never gated: gating them was measured and it
+                # collapses the top band (67 rings, 63% / 35%) because above the
+                # last row of openings nothing is left to stop the merge.
                 spans = [(0, float(v), -1e18, 1e18) for v in lines[0]]
-                if os.environ.get("FB_SPAN_MERGE") == "v":
-                    spans += list(modes[0])
                 spans += [sp for sp in modes[1]]
         elif os.environ.get("FB_CENTRE_LINES"):
             lines = _centre_lines(holes)
