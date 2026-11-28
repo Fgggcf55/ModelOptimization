@@ -829,10 +829,31 @@ def _line_spans(lattice, holes, low, high):
             out.append((float(value), float(lo), float(hi)))
         return out
 
-    return (
-        [(0, v, lo, hi) for v, lo, hi in reach(xs, zs, holes, 0, 1)],
-        [(1, v, lo, hi) for v, lo, hi in reach(zs, xs, holes, 1, 0)],
-    )
+    spans = list(reach(xs, zs, holes, 0, 1))      # vertical lines
+    spans = [(0, v, lo, hi) for v, lo, hi in spans]
+    spans += [(1, v, lo, hi) for v, lo, hi in reach(zs, xs, holes, 1, 0)]
+
+    # A line ends on a crossing line, so that line has to reach the same point;
+    # otherwise the region leaks around the corner and two cells become one.  One
+    # pass of "extend the partner to cover me" is enough for a lattice, and it is
+    # repeated a couple of times in case an extension makes a new end.
+    for _ in range(4):
+        index = {(axis, round(value, 6)): k for k, (axis, value, _, _) in enumerate(spans)}
+        changed = False
+        for axis, value, lo, hi in list(spans):
+            for end in (lo, hi):
+                partner = index.get((1 - axis, round(float(end), 6)))
+                if partner is None:
+                    continue
+                pa, pv, plo, phi = spans[partner]
+                if value < plo - 1e-9:
+                    plo, changed = value, True
+                elif value > phi + 1e-9:
+                    phi, changed = value, True
+                spans[partner] = (pa, pv, plo, phi)
+        if not changed:
+            break
+    return [sp for sp in spans if sp[0] == 0], [sp for sp in spans if sp[0] == 1]
 
 
 def _cut_spans(plane, pos, tri, spans, bounds=()):
@@ -849,11 +870,20 @@ def _cut_spans(plane, pos, tri, spans, bounds=()):
     # spans are kept a hair inside it; the ring already carries those points as
     # CAD samples written into the edge.
     guard = None
+    snapper = None
     if bounds:
         rings = [_plane_uv(plane, ring) for ring in bounds]
         seg_a = np.vstack([r for r in rings])
         seg_b = np.vstack([np.roll(r, -1, axis=0) for r in rings])
         reach = 1e-4 * max(spread, 1.0)
+        ring_pts = np.asarray(seg_a, dtype=float)
+
+        def snapper(point):
+            gap = np.linalg.norm(ring_pts - point, axis=1)
+            best = int(gap.argmin())
+            if gap[best] > reach:
+                return None
+            return index.get(_coordinate_key(ring_pts[best]))
 
         def guard(point):
             span_v = seg_b - seg_a
@@ -872,7 +902,9 @@ def _cut_spans(plane, pos, tri, spans, bounds=()):
             (keep if lo - 1e-9 <= centre <= hi + 1e-9 else drop).append(row)
         if not keep:
             continue
-        points, split, refused = _cut_line(points, index, keep, axis, value, tol, guard)
+        points, split, refused = _cut_line(
+            points, index, keep, axis, value, tol, guard, snapper
+        )
         if refused:
             continue
         tris = drop + list(split)
@@ -958,7 +990,7 @@ def _line_labels(middle, lines):
     return np.unique(key, return_inverse=True)[1].astype(np.int64)
 
 
-def _cut_line(points, index, tris, axis, value, tol, blocked=None):
+def _cut_line(points, index, tris, axis, value, tol, blocked=None, snap=None):
     """Split every triangle crossing ``axis = value``, sharing the cut points.
 
     A cell boundary is a straight line, but the source triangulation has no edge
@@ -985,6 +1017,14 @@ def _cut_line(points, index, tris, axis, value, tol, blocked=None):
         if near is not None and abs(points[near][axis] - value) <= tol:
             cuts[key] = near
             return near
+        if snap is not None:
+            # A crossing a hair away from a sample on the face boundary is that
+            # sample: the wall face only has the sample, so inventing a near
+            # duplicate here would open an edge.
+            got = snap(p)
+            if got is not None:
+                cuts[key] = got
+                return got
         if blocked is not None and blocked(p):
             cuts[key] = None
             return None
@@ -1048,11 +1088,20 @@ def _cut_lattice_cells(plane, pos, tri, lines, bounds=()):
         index.setdefault(_coordinate_key(p), i)
     tris = [tuple(int(v) for v in row) for row in tri]
     guard = None
+    snapper = None
     if bounds:
         rings = [_plane_uv(plane, ring) for ring in bounds]
         seg_a = np.vstack([r for r in rings])
         seg_b = np.vstack([np.roll(r, -1, axis=0) for r in rings])
         reach = 1e-4 * max(spread, 1.0)
+        ring_pts = np.asarray(seg_a, dtype=float)
+
+        def snapper(point):
+            gap = np.linalg.norm(ring_pts - point, axis=1)
+            best = int(gap.argmin())
+            if gap[best] > reach:
+                return None
+            return index.get(_coordinate_key(ring_pts[best]))
 
         def guard(point):
             span = seg_b - seg_a
@@ -1100,7 +1149,7 @@ def _boundary_edges(tri):
     return {tuple(int(v) for v in row) for row in keys[uses == 1]}
 
 
-def _cut_lattice_edges(plane, pos, tri, lines, bounds=()):
+def _cut_lattice_edges(plane, pos, tri, lines, bounds=(), spans=None):
     """Insert the paving lines into a planar triangulation, edge by edge.
 
     Splitting one triangle at a time cannot stay consistent when a line passes
@@ -1158,8 +1207,19 @@ def _cut_lattice_edges(plane, pos, tri, lines, bounds=()):
                     if not lo + tol < value < hi - tol:
                         continue
                     t = (value - start[axis]) / span[axis]
-                    if 0.0 < t < 1.0:
-                        found.append(t)
+                    if not 0.0 < t < 1.0:
+                        continue
+                    if spans is not None:
+                        # The line only exists over the stretch where some opening
+                        # reaches it: past that there is nothing to separate, so a
+                        # crossing outside the span must not be inserted at all.
+                        limits = spans.get((axis, round(float(value), 6)))
+                        if limits is None:
+                            continue
+                        other = start[1 - axis] + t * span[1 - axis]
+                        if not limits[0] - tol <= other <= limits[1] + tol:
+                            continue
+                    found.append(t)
 
 
     points = [np.array(p, dtype=float) for p in uv]
@@ -1489,8 +1549,12 @@ def _plane_mesh(plane, reverse, loops, samples):
         cutter = None
         if lattice is not None and os.environ.get("FB_SPAN_PAVE"):
             spans = _line_spans(lattice, holes, plane_uv.min(axis=0), plane_uv.max(axis=0))
-            pos, tri = _cut_spans(plane, pos, tri, list(spans[0]) + list(spans[1]), bounds)
             lines = _lattice_lines(lattice, plane_uv.min(axis=0), plane_uv.max(axis=0))
+            limits = {
+                (axis, round(value, 6)): (lo, hi)
+                for axis, value, lo, hi in list(spans[0]) + list(spans[1])
+            }
+            pos, tri = _cut_lattice_edges(plane, pos, tri, lines, bounds, limits)
             cutter = None
         elif lattice is not None:
             lines = _lattice_lines(lattice, plane_uv.min(axis=0), plane_uv.max(axis=0))
