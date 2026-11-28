@@ -814,24 +814,33 @@ def _line_spans(lattice, holes, low, high):
     last = math.floor((high[1] + height - z0) / height + 1e-9)
     zs = [z0 + k * height for k in range(first, last + 1)]
 
+    def touches(value, holes, axis):
+        return any(h[:, axis].min() - 1e-9 <= value <= h[:, axis].max() + 1e-9 for h in holes)
+
+    # Only the lines that separate something exist at all; a span end has to land
+    # on one of those, never on a line that itself was dropped, or the region leaks
+    # around the corner and two cells become one.
+    live_x = [v for v in xs if touches(v, holes, 0)]
+    live_z = [v for v in zs if touches(v, holes, 1)]
+
     def reach(values, span, holes, axis, other):
         out = []
         for value in values:
-            touch = [h for h in holes if h[:, axis].min() - 1e-9 <= value <= h[:, axis].max() + 1e-9]
-            if not touch:
+            if not touches(value, holes, axis):
                 continue
+            touch = [h for h in holes if h[:, axis].min() - 1e-9 <= value <= h[:, axis].max() + 1e-9]
             lo = min(float(h[:, other].min()) for h in touch)
             hi = max(float(h[:, other].max()) for h in touch)
             below = [v for v in span if v <= lo + 1e-9]
             above = [v for v in span if v >= hi - 1e-9]
-            lo = max(below) if below else low[other]
-            hi = min(above) if above else high[other]
+            lo = max(below) if below else (min(span) if span else low[other])
+            hi = min(above) if above else (max(span) if span else high[other])
             out.append((float(value), float(lo), float(hi)))
         return out
 
-    spans = list(reach(xs, zs, holes, 0, 1))      # vertical lines
+    spans = list(reach(xs, live_z, holes, 0, 1))      # vertical lines
     spans = [(0, v, lo, hi) for v, lo, hi in spans]
-    spans += [(1, v, lo, hi) for v, lo, hi in reach(zs, xs, holes, 1, 0)]
+    spans += [(1, v, lo, hi) for v, lo, hi in reach(zs, live_x, holes, 1, 0)]
 
     # A line ends on a crossing line, so that line has to reach the same point;
     # otherwise the region leaks around the corner and two cells become one.  One
@@ -1550,10 +1559,12 @@ def _plane_mesh(plane, reverse, loops, samples):
         if lattice is not None and os.environ.get("FB_SPAN_PAVE"):
             spans = _line_spans(lattice, holes, plane_uv.min(axis=0), plane_uv.max(axis=0))
             lines = _lattice_lines(lattice, plane_uv.min(axis=0), plane_uv.max(axis=0))
-            limits = {
-                (axis, round(value, 6)): (lo, hi)
-                for axis, value, lo, hi in list(spans[0]) + list(spans[1])
-            }
+            limits = None
+            if not os.environ.get("FB_NO_GATE"):
+                limits = {
+                    (axis, round(value, 6)): (lo, hi)
+                    for axis, value, lo, hi in list(spans[0]) + list(spans[1])
+                }
             pos, tri = _cut_lattice_edges(plane, pos, tri, lines, bounds, limits)
             cutter = None
         elif lattice is not None:
