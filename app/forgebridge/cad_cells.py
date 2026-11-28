@@ -833,8 +833,13 @@ def _line_spans(lattice, holes, low, high):
             hi = max(float(h[:, other].max()) for h in touch)
             below = [v for v in span if v <= lo + 1e-9]
             above = [v for v in span if v >= hi - 1e-9]
-            lo = max(below) if below else (min(span) if span else low[other])
-            hi = min(above) if above else (max(span) if span else high[other])
+            # No line outside the openings means the span runs to the face edge:
+            # the strip between the last opening and the outline is still material
+            # the line has to divide.
+            lo = max(below) if below else low[other]
+            hi = min(above) if above else high[other]
+            if axis == 0 and os.environ.get("FB_FULL_VERTICAL"):
+                lo, hi = low[other], high[other]
             out.append((float(value), float(lo), float(hi)))
         return out
 
@@ -1229,10 +1234,12 @@ def _cut_lattice_edges(plane, pos, tri, lines, bounds=(), spans=None):
                         if not limits[0] - tol <= other <= limits[1] + tol:
                             continue
                     found.append(t)
-
+            cuts[key] = found
 
     points = [np.array(p, dtype=float) for p in uv]
     index = {}
+    for i, point in enumerate(points):
+        index.setdefault(_coordinate_key(point), i)
     for key, found in cuts.items():
         if not found:
             continue
