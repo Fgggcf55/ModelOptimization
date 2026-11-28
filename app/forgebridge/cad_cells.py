@@ -794,6 +794,95 @@ def _opening_lattice(holes):
     return (pitch_x, 2.0 * pitch_z, x0, z0)
 
 
+def _line_spans(lattice, holes, low, high):
+    """Where each paving line actually exists.
+
+    A paving line separates openings, so it only runs over the stretch where some
+    opening reaches it; past the last opening there is nothing to separate and
+    the line stops.  Its end has to land on a crossing line, otherwise the cell on
+    the other side would keep a T-junction, so the span is rounded outward to the
+    neighbouring line.  The honeycomb plate shows why this matters: its right-hand
+    strip has no opening, so the horizontal lines stop at the last vertical line
+    and the strip becomes one tall cell.
+    """
+    width, height, x0, z0 = lattice
+    xs = []
+    first = math.ceil((low[0] - width - x0) / width - 1e-9)
+    last = math.floor((high[0] + width - x0) / width + 1e-9)
+    xs = [x0 + k * width for k in range(first, last + 1)]
+    first = math.ceil((low[1] - height - z0) / height - 1e-9)
+    last = math.floor((high[1] + height - z0) / height + 1e-9)
+    zs = [z0 + k * height for k in range(first, last + 1)]
+
+    def reach(values, span, holes, axis, other):
+        out = []
+        for value in values:
+            touch = [h for h in holes if h[:, axis].min() - 1e-9 <= value <= h[:, axis].max() + 1e-9]
+            if not touch:
+                continue
+            lo = min(float(h[:, other].min()) for h in touch)
+            hi = max(float(h[:, other].max()) for h in touch)
+            below = [v for v in span if v <= lo + 1e-9]
+            above = [v for v in span if v >= hi - 1e-9]
+            lo = max(below) if below else low[other]
+            hi = min(above) if above else high[other]
+            out.append((float(value), float(lo), float(hi)))
+        return out
+
+    return (
+        [(0, v, lo, hi) for v, lo, hi in reach(xs, zs, holes, 0, 1)],
+        [(1, v, lo, hi) for v, lo, hi in reach(zs, xs, holes, 1, 0)],
+    )
+
+
+def _cut_spans(plane, pos, tri, spans, bounds=()):
+    """Cut the triangulation along the segments of the paving lines."""
+    uv = _plane_uv(plane, pos)
+    spread = float(np.ptp(uv.max(axis=0) - uv.min(axis=0)))
+    tol = 1e-7 * max(spread, 1.0)
+    points = [np.array(p, dtype=float) for p in uv]
+    index = {}
+    for i, p in enumerate(points):
+        index.setdefault(_coordinate_key(p), i)
+    tris = [tuple(int(v) for v in row) for row in tri]
+    # A cut point on the face boundary has no counterpart on the wall face, so the
+    # spans are kept a hair inside it; the ring already carries those points as
+    # CAD samples written into the edge.
+    guard = None
+    if bounds:
+        rings = [_plane_uv(plane, ring) for ring in bounds]
+        seg_a = np.vstack([r for r in rings])
+        seg_b = np.vstack([np.roll(r, -1, axis=0) for r in rings])
+        reach = 1e-4 * max(spread, 1.0)
+
+        def guard(point):
+            span_v = seg_b - seg_a
+            t = np.clip(
+                ((point - seg_a) * span_v).sum(1) / np.maximum((span_v * span_v).sum(1), 1e-30),
+                0.0, 1.0,
+            )
+            offset = point - (seg_a + t[:, None] * span_v)
+            return bool(np.linalg.norm(offset, axis=1).min() < reach)
+
+    for axis, value, lo, hi in spans:
+        other = 1 - axis
+        keep, drop = [], []
+        for row in tris:
+            centre = float(np.mean([points[v][other] for v in row]))
+            (keep if lo - 1e-9 <= centre <= hi + 1e-9 else drop).append(row)
+        if not keep:
+            continue
+        points, split, refused = _cut_line(points, index, keep, axis, value, tol, guard)
+        if refused:
+            continue
+        tris = drop + list(split)
+    plane_uv = np.asarray(points, dtype=float)
+    xu, yv, origin = _paving_axes(plane)
+    added = origin + plane_uv[len(pos):, :1] * xu + plane_uv[len(pos):, 1:] * yv
+    flat = np.vstack([pos, added]) if len(added) else np.asarray(pos, dtype=float)
+    return flat, np.asarray(tris, dtype=np.int64)
+
+
 def _lattice_labels(middle, lattice):
     """Cell index of every triangle centre under the opening-field supercell."""
     width, height, x0, z0 = lattice
@@ -1209,6 +1298,32 @@ def _plane_loops(plane, bounds):
     return rings[outer], holes, (xu, yv, origin)
 
 
+def _components(neighbours, count):
+    """Connected regions of triangles, i.e. the cells the segments enclose.
+
+    With the lines cut as segments there is no global formula to label a cell by:
+    two triangles belong together exactly when no cut separates them.
+    """
+    parent = list(range(count))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for row in range(count):
+        for near in neighbours[row].tolist():
+            if near < 0:
+                continue
+            a, b = find(row), find(int(near))
+            if a != b:
+                parent[b] = a
+    return np.unique(
+        np.array([find(i) for i in range(count)], dtype=np.int64), return_inverse=True
+    )[1].astype(np.int64)
+
+
 def _plane_groups(plane, pos, tri, bounds, lattice=None, lines=None):
     """Group planar triangles into one cell per opening, split above/below it.
 
@@ -1237,7 +1352,9 @@ def _plane_groups(plane, pos, tri, bounds, lattice=None, lines=None):
     # lines, and the triangles have already been cut along them.
     labels = None
     if not os.environ.get("FB_NO_LATTICE"):
-        if lattice is not None:
+        if lattice is not None and os.environ.get("FB_SPAN_PAVE"):
+            labels = _components(neighbours, len(tri))
+        elif lattice is not None:
             labels = _lattice_labels(middle, lattice)
         elif lines is not None:
             labels = _line_labels(middle, lines)
@@ -1370,13 +1487,18 @@ def _plane_mesh(plane, reverse, loops, samples):
         lattice = None if os.environ.get("FB_NO_LATTICE") else _opening_lattice(holes)
         lines = None
         cutter = None
-        if lattice is not None:
+        if lattice is not None and os.environ.get("FB_SPAN_PAVE"):
+            spans = _line_spans(lattice, holes, plane_uv.min(axis=0), plane_uv.max(axis=0))
+            pos, tri = _cut_spans(plane, pos, tri, list(spans[0]) + list(spans[1]), bounds)
+            lines = _lattice_lines(lattice, plane_uv.min(axis=0), plane_uv.max(axis=0))
+            cutter = None
+        elif lattice is not None:
             lines = _lattice_lines(lattice, plane_uv.min(axis=0), plane_uv.max(axis=0))
             cutter = _cut_lattice_cells
         elif os.environ.get("FB_CENTRE_LINES"):
             lines = _centre_lines(holes)
             cutter = _cut_lattice_edges
-        if lines is not None:
+        if lines is not None and cutter is not None:
             pos, tri = cutter(plane, pos, tri, lines, bounds)
         split = _plane_groups(plane, pos, tri, bounds, lattice, lines)
         if split is not None:
