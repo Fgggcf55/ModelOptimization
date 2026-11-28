@@ -466,10 +466,17 @@ def _raise_paving_edges(faces, counts, edges, extras):
         for spans in ends:
             for key, _ in spans:
                 curve = BRepAdaptor_Curve(TopoDS.Edge_s(edges.FindKey(key)))
-                if curve.GetType() != GeomAbs_Line:
-                    # MoI puts no paving vertex on an arc, and the plane's ring
-                    # must not either: the two would disagree along the chord.
+                if lattice is not None and curve.GetType() != GeomAbs_Line:
+                    # On a supercell no paving line lands on an arc — the lines run
+                    # through the opening slots, which are straight — and MoI adds
+                    # no vertex there.  Adding one would leave the wall face with a
+                    # sample the plane does not have, which is just as bad as the
+                    # reverse, so on the lattice path arcs stay untouched.
                     continue
+                # On an irregular field a line does cut a rounded opening, and then
+                # both the plane's ring and the hole's wall need that vertex; the
+                # crossing is solved on the curve so it lands on the arc, not on
+                # its chord.
                 wanted = _edge_crossings(curve, lines, surf, margin)
                 if not wanted:
                     continue
@@ -995,6 +1002,15 @@ def _cut_lattice_cells(plane, pos, tri, lines, bounds=()):
     return flat, cut[keep] if not keep.all() else cut
 
 
+def _boundary_edges(tri):
+    """Edges of a triangulation that belong to a single triangle."""
+    rows = np.asarray(tri, dtype=np.int64)
+    edges = np.vstack((rows[:, [0, 1]], rows[:, [1, 2]], rows[:, [2, 0]]))
+    edges = np.sort(edges, axis=1)
+    keys, uses = np.unique(edges, axis=0, return_counts=True)
+    return {tuple(int(v) for v in row) for row in keys[uses == 1]}
+
+
 def _cut_lattice_edges(plane, pos, tri, lines, bounds=()):
     """Insert the paving lines into a planar triangulation, edge by edge.
 
@@ -1020,22 +1036,15 @@ def _cut_lattice_edges(plane, pos, tri, lines, bounds=()):
     if not active[0] and not active[1]:
         return pos, tri
 
-    # An edge on the face boundary must not be subdivided here: its crossings
-    # are already vertices, written into the CAD edge so the wall face has them
-    # too.  Adding a point on the chord of an arc would put the plane somewhere
-    # the wall never goes and open an edge in export.
-    outline = set()
-    if bounds:
-        lookup = {}
-        for index, point in enumerate(np.asarray(pos, dtype=float)):
-            lookup.setdefault(_coordinate_key(point), index)
-        for ring in bounds:
-            end = np.roll(np.asarray(ring, dtype=float), -1, axis=0)
-            for start, stop in zip(np.asarray(ring, dtype=float), end):
-                i = lookup.get(_coordinate_key(start))
-                j = lookup.get(_coordinate_key(stop))
-                if i is not None and j is not None and i != j:
-                    outline.add((i, j) if i < j else (j, i))
+    # An edge on the face boundary must not be subdivided here: its crossings are
+    # already vertices, written into the CAD edge so the wall face has them too.
+    # Adding a point on the chord of an arc would put the plane somewhere the wall
+    # never goes and open an edge in export.  The boundary is found from the
+    # triangulation itself — an edge used by a single triangle — because matching
+    # mesh nodes back to the ring by coordinate is exact only as long as the mesher
+    # leaves them untouched, and a node off by a nanometre would silently let the
+    # cut through.
+    outline = _boundary_edges(tri)
 
     corners = [tuple(int(v) for v in row) for row in tri]
     cuts = {}

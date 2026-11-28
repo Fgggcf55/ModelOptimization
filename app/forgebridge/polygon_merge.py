@@ -61,12 +61,117 @@ def _triangulate(points):
     xy = _plane_coordinates(points)
     if xy is None:
         return None
+    # A boundary that carries paving samples is mostly collinear runs, and ear
+    # clipping over them cannot finish: with the points of one straight edge left
+    # in the ring, every candidate ear has another sample lying on its own edge, so
+    # the ear is refused as containing a vertex, and the only accepted ones are the
+    # triangles of no height that the export then collapses.  So triangulate the
+    # corners only and put the samples back afterwards by splitting the side they
+    # sit on — exact, and every piece keeps the height of its parent.
+    corners, dropped = _corners_of(xy)
+    if corners is None:
+        import os as _o, sys as _s
+        return None
+    base = _ear_clip(xy[corners])
+    if base is None:
+        import os as _o, sys as _s
+        return None
+    if not dropped:
+        return np.asarray([[int(corners[i]) for i in row] for row in base], dtype=np.int64)
+    pieces = []
+    for row in base:
+        _split_triangle(tuple(int(corners[i]) for i in row), dropped, pieces)
+    import os as _o, sys as _s
+    return np.asarray(pieces, dtype=np.int64)
+
+
+def _corners_of(xy):
+    """Ring indices that are real corners, plus the points sitting on straight edges.
+
+    A vertex is dropped only when it lies strictly between its neighbours on one
+    line; a spike (the ring doubling back on itself) turns by pi as well, but its
+    dot product is negative, and removing it would change the shape.
+    """
     count = len(xy)
     step = np.roll(xy, -1, axis=0) - xy
     previous = np.roll(step, 1, axis=0)
+    turn = _cross(previous, step)
+    scale = np.linalg.norm(previous, axis=1) * np.linalg.norm(step, axis=1)
+    along = np.einsum("ij,ij->i", previous, step)
+    flat = (np.abs(turn) <= 1e-9 * np.maximum(scale, 1e-30)) & (along > 0)
+    if flat.all():
+        return None, None
+    corners = [i for i in range(count) if not flat[i]]
+    if len(corners) < 3:
+        return None, None
+    if not flat.any():
+        return corners, {}
+    dropped = {}
+    for position, index in enumerate(corners):
+        following = corners[(position + 1) % len(corners)]
+        run = []
+        at = (index + 1) % count
+        while at != following:
+            run.append(at)
+            at = (at + 1) % count
+        if not run:
+            continue
+        span = xy[following] - xy[index]
+        order = sorted(run, key=lambda q: float((xy[q] - xy[index]) @ span))
+        if index < following:
+            dropped[(index, following)] = order
+        else:
+            dropped[(following, index)] = order[::-1]
+    return corners, dropped
+
+
+def _split_triangle(triangle, dropped, out):
+    """Cut one triangle along the sides that carry samples, keeping the winding.
+
+    The side with the most samples is connected to the opposite corner, which is
+    the only corner off that line, so every piece there has real height; the two
+    remaining sides are then handled by recursion.  Splitting side by side in a
+    loop would invalidate the triangle lookup as soon as one triangle owns two
+    subdivided sides, and a stale lookup silently builds an inverted piece.
+    """
+    sides = []
+    for i in range(3):
+        a, b = triangle[i], triangle[(i + 1) % 3]
+        run = dropped.get((a, b) if a < b else (b, a))
+        if run:
+            sides.append((a, b, run if a < b else run[::-1]))
+    if not sides:
+        out.append(triangle)
+        return
+    a, b, run = max(sides, key=lambda side: len(side[2]))
+    other = next(c for c in triangle if c != a and c != b)
+    ring = [a, *run, b]
+    for p, q in zip(ring, ring[1:]):
+        _split_triangle((other, p, q), dropped, out)
+
+
+def _ear_clip(xy):
+    """Triangulate a simple ring by ear clipping, returning local indices."""
+    count = len(xy)
+    if count < 3:
+        return None
+    step = np.roll(xy, -1, axis=0) - xy
+    previous = np.roll(step, 1, axis=0)
     turns = _cross(previous, step)
-    tol = 8 * np.finfo(float).eps
-    if np.all(turns > tol):
+    edges = np.linalg.norm(step, axis=1)
+    # A cross product carries units of area, so an absolute floor is meaningless
+    # here: at 8 * eps it accepted a triangle 1e-11 mm tall on a 2.5 x 7.4 mm face,
+    # and the float32 export then collapsed that triangle to zero area with an
+    # undecidable winding.  The convexity test is therefore a sine of the turn and
+    # the ear test a triangle height.
+    sine = turns / np.maximum(np.roll(edges, 1) * edges, 1e-30)
+    # Stated relative to the ring, because this function is called both in
+    # millimetres (the CAD stage) and in metres (the export buffers); an absolute
+    # floor would mean two different things at the two call sites.  At 1e-6 of the
+    # extent it sits just under what single precision can resolve, so a piece this
+    # thin is below the export's resolution anyway.
+    thin = 1e-6 * float(np.ptp(xy, axis=0).max())
+    if np.all(sine > 1e-9):
         angles = np.arctan2(turns, np.einsum("ij,ij->i", previous, step))
         if abs(angles.sum() - 2 * math.pi) < 1e-7:
             return np.column_stack(
@@ -81,10 +186,7 @@ def _triangulate(points):
     if count == 4:
         for start in (0, 1):
             fan = (np.array([[0, 1, 2], [0, 2, 3]]) + start) % 4
-            points = xy[fan]
-            if np.all(
-                _cross(points[:, 1] - points[:, 0], points[:, 2] - points[:, 0]) > tol
-            ):
+            if np.all(_signed_heights(xy[fan]) > thin):
                 return fan
         return None
     live = list(range(count))
@@ -93,26 +195,64 @@ def _triangulate(points):
         ids = np.asarray(live)
         for k, current in enumerate(live):
             prev, following = live[k - 1], live[(k + 1) % len(live)]
-            a, b, c = xy[[prev, current, following]]
-            if _cross(b - a, c - a) <= tol:
+            corners = xy[[prev, current, following]]
+            # A reflex vertex, a collinear one and a sliver are all rejected here:
+            # the first would produce an inverted triangle, the other two a piece
+            # with no height.
+            if _signed_heights(corners[None])[0] <= thin:
                 continue
+            a, b, c = corners
             other = xy[ids[(ids != prev) & (ids != current) & (ids != following)]]
+            # A vertex sitting on the ear's own edge counts as inside: clipping it
+            # anyway would lay a triangle edge straight through that vertex and
+            # leave a T-junction no later stage can repair.
             inside = (
-                (_cross(b - a, other - a) >= -tol)
-                & (_cross(c - b, other - b) >= -tol)
-                & (_cross(a - c, other - c) >= -tol)
+                (_cross(b - a, other - a) >= -thin * np.linalg.norm(b - a))
+                & (_cross(c - b, other - b) >= -thin * np.linalg.norm(c - b))
+                & (_cross(a - c, other - c) >= -thin * np.linalg.norm(a - c))
             )
             if not np.any(inside):
                 pieces.append((prev, current, following))
                 del live[k]
                 break
         else:
-            return None
-    a, b, c = xy[live]
-    if _cross(b - a, c - a) <= tol:
+            # No vertex is a clean ear any more.  Cutting the best one anyway keeps
+            # the winding right and still terminates; leaving it would drop the
+            # whole face over a sliver at one corner.
+            heights = np.array(
+                [
+                    _signed_heights(xy[[live[k - 1], live[k], live[(k + 1) % len(live)]]][None])[0]
+                    for k in range(len(live))
+                ]
+            )
+            if not (heights > 0).any():
+                return None
+            k = int(np.argmax(heights))
+            pieces.append((live[k - 1], live[k], live[(k + 1) % len(live)]))
+            del live[k]
+    if _signed_heights(xy[live][None])[0] <= 0:
         return None
     pieces.append(live)
     return np.asarray(pieces, dtype=np.int64)
+
+
+def _signed_heights(corners):
+    """Signed altitude of each triangle over its longest side.
+
+    Ear clipping needs a test on shape, not on area: a 2 mm feature and a 200 mm
+    one can produce triangles of the same area while only one is a sliver.  Height
+    over the longest side is that test, and it is also what the float32 export
+    cares about — a triangle thinner than the coordinate quantum loses its area and
+    can flip its winding.  The sign matters just as much: an ear must turn the same
+    way as the ring, so a reflex vertex has to be rejected outright.
+    """
+    a, b, c = corners[:, 0], corners[:, 1], corners[:, 2]
+    area = _cross(b - a, c - a)
+    longest = np.maximum(
+        np.maximum(np.linalg.norm(b - a, axis=1), np.linalg.norm(c - b, axis=1)),
+        np.linalg.norm(a - c, axis=1),
+    )
+    return area / np.maximum(longest, 1e-30)
 
 
 def _plane_tolerance(points, normal, extent):
