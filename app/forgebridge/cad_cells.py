@@ -412,6 +412,18 @@ def _plane_uv(surf, points):
     return np.column_stack([rel @ u, rel @ v])
 
 
+def _paving_shift(reverse):
+    """Lattice phase offset of one face, relative to its own parameter frame.
+
+    MoI paves each face in that face's frame, and the two sides of a plate are
+    oriented oppositely, so their paving comes out half a cell apart.  The offset
+    is read from the environment while that reading is being verified.
+    """
+    if reverse:
+        return ""
+    return os.environ.get("FB_BACK_SHIFT", "")
+
+
 def _raise_paving_edges(faces, counts, edges, extras):
     """Cut the CAD edges of a trimmed plane exactly where a paving line meets it.
 
@@ -422,7 +434,7 @@ def _raise_paving_edges(faces, counts, edges, extras):
     the curve itself so an opening's rounded corner is handled too — a chord
     intersection would land where the arc never goes.
     """
-    for surf, bounds, _, loops, sides in faces:
+    for surf, bounds, reverse, loops, sides in faces:
         if sides or len(loops) < 2:
             continue
         rings, ends = [], []
@@ -447,7 +459,7 @@ def _raise_paving_edges(faces, counts, edges, extras):
         ]
         outer = int(np.argmax(areas))
         holes = [r for i, r in enumerate(rings) if i != outer]
-        lattice = _opening_lattice(holes)
+        lattice = _opening_lattice(holes, _paving_shift(reverse))
         if lattice is not None:
             lines = _lattice_lines(
                 lattice, rings[outer].min(axis=0), rings[outer].max(axis=0)
@@ -466,17 +478,13 @@ def _raise_paving_edges(faces, counts, edges, extras):
         for spans in ends:
             for key, _ in spans:
                 curve = BRepAdaptor_Curve(TopoDS.Edge_s(edges.FindKey(key)))
-                if lattice is not None and curve.GetType() != GeomAbs_Line:
-                    # On a supercell no paving line lands on an arc — the lines run
-                    # through the opening slots, which are straight — and MoI adds
-                    # no vertex there.  Adding one would leave the wall face with a
-                    # sample the plane does not have, which is just as bad as the
-                    # reverse, so on the lattice path arcs stay untouched.
-                    continue
-                # On an irregular field a line does cut a rounded opening, and then
-                # both the plane's ring and the hole's wall need that vertex; the
-                # crossing is solved on the curve so it lands on the arc, not on
-                # its chord.
+                # A supercell line normally runs through the opening slots, which
+                # are straight, so an arc sees no crossing and nothing is added.
+                # Where a line does clip a rounded corner or a rounded opening the
+                # sample has to be written: without it the cutter refuses the whole
+                # line (a cut point on the trim has no counterpart on the wall) and
+                # the partition loses that line silently.  The crossing is solved on
+                # the curve, so it lands on the arc and not on its chord.
                 wanted = _edge_crossings(curve, lines, surf, margin)
                 if not wanted:
                     continue
@@ -736,7 +744,7 @@ def _nearest_multiple(values, step, origin):
     return np.abs(residual - np.floor(residual) - 0.5) * abs(float(step))
 
 
-def _opening_lattice(holes):
+def _opening_lattice(holes, shift=""):
     """Orthorhombic supercell of a regular opening field.
 
     MoI does not give every opening a face of its own; it paves the trimmed
@@ -788,8 +796,10 @@ def _opening_lattice(holes):
         return None
     if float(_nearest_multiple(centres[:, 1], pitch_z, z0).max()) > 0.15 * pitch_z:
         return None
-    if os.environ.get("FB_PHASE") == "flip":
+    phase = shift + os.environ.get("FB_PHASE", "")
+    if "x" in phase or "f" in phase:
         x0 += 0.5 * pitch_x
+    if "z" in phase or "f" in phase:
         z0 -= pitch_z
     return (pitch_x, 2.0 * pitch_z, x0, z0)
 
@@ -1643,7 +1653,11 @@ def _plane_mesh(plane, reverse, loops, samples):
     if len(bounds) > 1:
         holes = _plane_loops(plane, bounds)[1]
         plane_uv = _plane_uv(plane, pos)
-        lattice = None if os.environ.get("FB_NO_LATTICE") else _opening_lattice(holes)
+        lattice = (
+            None
+            if os.environ.get("FB_NO_LATTICE")
+            else _opening_lattice(holes, _paving_shift(reverse))
+        )
         lines = None
         cutter = None
         spans = None

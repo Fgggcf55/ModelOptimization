@@ -630,12 +630,12 @@
     {
       "check": "window.restore_reuses_presentation",
       "ok": true,
-      "detail": "(<OCP.OCP.XCAFPrs.XCAFPrs_AISObject object at 0x00000240CEC15170>, <OCP.OCP.XCAFPrs.XCAFPrs_AISObject object at 0x00000240CEC15170>)"
+      "detail": "(<OCP.OCP.XCAFPrs.XCAFPrs_AISObject object at 0x000001752DE07370>, <OCP.OCP.XCAFPrs.XCAFPrs_AISObject object at 0x000001752DE07370>)"
     },
     {
       "check": "window.restore_displays_presentation",
       "ok": true,
-      "detail": "<OCP.OCP.XCAFPrs.XCAFPrs_AISObject object at 0x00000240CEC15170>"
+      "detail": "<OCP.OCP.XCAFPrs.XCAFPrs_AISObject object at 0x000001752DE07370>"
     },
     {
       "check": "window.restore_keeps_scene",
@@ -716,5 +716,5 @@
   "findings": [],
   "passed": 138,
   "failed": 0,
-  "seconds": 8.9
+  "seconds": 9.05
 }
