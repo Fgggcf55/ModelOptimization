@@ -1406,7 +1406,7 @@ def _span_tol(uv):
     return 1e-6 * max(spread, 1.0)
 
 
-def _cut_components(neighbours, tri, uv, spans, tol):
+def _cut_components(neighbours, tri, uv, spans, tol, holes=()):
     """Cells when the paving lines are segments instead of full lines.
 
     Cutting the full lattice leaves a cut edge everywhere a line was drawn, and
@@ -1415,10 +1415,20 @@ def _cut_components(neighbours, tri, uv, spans, tol):
     it.  Walking triangle adjacency keeps two cells apart exactly when the edge
     they share is one of those cuts, so a stretch of line that the export never
     draws simply welds the two cells back together.
+
+    A line can also be gated in the other direction — a segment may be present
+    only over one stretch — and then the weld has a second condition: welding
+    across an edge that an opening straddles would put that opening inside the
+    merged cell, and a single ring cannot enclose a hole.  So an edge that sits
+    on a line and touches an opening stays a cut even outside the span.
     """
     rows = []
     for axis, value, lo, hi in spans:
         rows.append((int(axis), float(value), float(lo), float(hi)))
+    boxes = np.array(
+        [[h[:, 0].min(), h[:, 0].max(), h[:, 1].min(), h[:, 1].max()] for h in holes],
+        dtype=float,
+    ).reshape(-1, 4)
     count = len(tri)
     parent = list(range(count))
 
@@ -1428,13 +1438,26 @@ def _cut_components(neighbours, tri, uv, spans, tol):
             x = parent[x]
         return x
 
+    def encloses(axis, value, lo, hi):
+        """Would welding across this segment put an opening inside the cell?"""
+        if not len(boxes):
+            return False
+        span = boxes[:, 0:2] if axis == 0 else boxes[:, 2:4]
+        reach = boxes[:, 2:4] if axis == 0 else boxes[:, 0:2]
+        straddle = (span[:, 0] < value - tol) & (span[:, 1] > value + tol)
+        touch = (reach[:, 1] >= lo - tol) & (reach[:, 0] <= hi + tol)
+        return bool((straddle & touch).any())
+
     def separated(a, b):
         for axis, value, lo, hi in rows:
             other = 1 - axis
             if abs(uv[a, axis] - value) > tol or abs(uv[b, axis] - value) > tol:
                 continue
-            middle = 0.5 * float(uv[a, other] + uv[b, other])
+            low, high = sorted((float(uv[a, other]), float(uv[b, other])))
+            middle = 0.5 * (low + high)
             if lo - tol <= middle <= hi + tol:
+                return True
+            if encloses(axis, value, low, high):
                 return True
         return False
 
@@ -1484,7 +1507,7 @@ def _plane_groups(plane, pos, tri, bounds, lattice=None, lines=None, spans=None)
     labels = None
     if not os.environ.get("FB_NO_LATTICE"):
         if spans is not None:
-            labels = _cut_components(neighbours, tri, uv, spans, _span_tol(uv))
+            labels = _cut_components(neighbours, tri, uv, spans, _span_tol(uv), holes)
         elif lattice is not None and os.environ.get("FB_SPAN_MERGE"):
             labels = _components(neighbours, len(tri))
         elif lattice is not None:
