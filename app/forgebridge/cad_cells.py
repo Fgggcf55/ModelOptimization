@@ -1400,7 +1400,62 @@ def _components(neighbours, count):
     )[1].astype(np.int64)
 
 
-def _plane_groups(plane, pos, tri, bounds, lattice=None, lines=None):
+def _span_tol(uv):
+    """Coordinate slack for deciding whether an edge sits on a paving line."""
+    spread = float(np.ptp(np.asarray(uv, dtype=float).max(axis=0) - np.min(uv, axis=0)))
+    return 1e-6 * max(spread, 1.0)
+
+
+def _cut_components(neighbours, tri, uv, spans, tol):
+    """Cells when the paving lines are segments instead of full lines.
+
+    Cutting the full lattice leaves a cut edge everywhere a line was drawn, and
+    on a plate that is wider than its opening field some of those segments do not
+    exist in the export: a line only divides material where an opening reaches
+    it.  Walking triangle adjacency keeps two cells apart exactly when the edge
+    they share is one of those cuts, so a stretch of line that the export never
+    draws simply welds the two cells back together.
+    """
+    rows = []
+    for axis, value, lo, hi in spans:
+        rows.append((int(axis), float(value), float(lo), float(hi)))
+    count = len(tri)
+    parent = list(range(count))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def separated(a, b):
+        for axis, value, lo, hi in rows:
+            other = 1 - axis
+            if abs(uv[a, axis] - value) > tol or abs(uv[b, axis] - value) > tol:
+                continue
+            middle = 0.5 * float(uv[a, other] + uv[b, other])
+            if lo - tol <= middle <= hi + tol:
+                return True
+        return False
+
+    for row in range(count):
+        for side in range(3):
+            near = int(neighbours[row, side])
+            if near <= row:
+                continue
+            a = int(tri[row, side])
+            b = int(tri[row, (side + 1) % 3])
+            if separated(a, b):
+                continue
+            ra, rb = find(row), find(near)
+            if ra != rb:
+                parent[rb] = ra
+    return np.unique(
+        np.array([find(i) for i in range(count)], dtype=np.int64), return_inverse=True
+    )[1].astype(np.int64)
+
+
+def _plane_groups(plane, pos, tri, bounds, lattice=None, lines=None, spans=None):
     """Group planar triangles into one cell per opening, split above/below it.
 
     MoI never lets an editable face carry an opening and never cuts a ring in
@@ -1428,7 +1483,9 @@ def _plane_groups(plane, pos, tri, bounds, lattice=None, lines=None):
     # lines, and the triangles have already been cut along them.
     labels = None
     if not os.environ.get("FB_NO_LATTICE"):
-        if lattice is not None and os.environ.get("FB_SPAN_PAVE"):
+        if spans is not None:
+            labels = _cut_components(neighbours, tri, uv, spans, _span_tol(uv))
+        elif lattice is not None and os.environ.get("FB_SPAN_MERGE"):
             labels = _components(neighbours, len(tri))
         elif lattice is not None:
             labels = _lattice_labels(middle, lattice)
@@ -1436,7 +1493,10 @@ def _plane_groups(plane, pos, tri, bounds, lattice=None, lines=None):
             labels = _line_labels(middle, lines)
         if labels is not None:
             labels = _repair_islands(labels, neighbours)
-            labels = _merge_open_cells(labels, neighbours, tri, _opening_marks(uv, holes))
+            # With the segments known, the weld rule is already exact; the coarse
+            # "no opening on one side" test only stands in for it.
+            if spans is None:
+                labels = _merge_open_cells(labels, neighbours, tri, _opening_marks(uv, holes))
 
     if labels is None:
         # Distance to the opening outline itself, not to its centroid: on a honeycomb
@@ -1563,26 +1623,23 @@ def _plane_mesh(plane, reverse, loops, samples):
         lattice = None if os.environ.get("FB_NO_LATTICE") else _opening_lattice(holes)
         lines = None
         cutter = None
-        if lattice is not None and os.environ.get("FB_SPAN_PAVE"):
-            spans = _line_spans(lattice, holes, plane_uv.min(axis=0), plane_uv.max(axis=0))
-            lines = _lattice_lines(lattice, plane_uv.min(axis=0), plane_uv.max(axis=0))
-            limits = None
-            if not os.environ.get("FB_NO_GATE"):
-                limits = {
-                    (axis, round(value, 6)): (lo, hi)
-                    for axis, value, lo, hi in list(spans[0]) + list(spans[1])
-                }
-            pos, tri = _cut_lattice_edges(plane, pos, tri, lines, bounds, limits)
-            cutter = None
-        elif lattice is not None:
+        spans = None
+        if lattice is not None:
+            # The cut is always the full lattice: a cut that stops mid-triangle
+            # would put a vertex on an opening outline where no CAD sample exists,
+            # and the wall face cannot follow that vertex.  Where a line does not
+            # exist is decided afterwards, by welding the cells across it.
             lines = _lattice_lines(lattice, plane_uv.min(axis=0), plane_uv.max(axis=0))
             cutter = _cut_lattice_cells
+            if os.environ.get("FB_SPAN_MERGE"):
+                spans = _line_spans(lattice, holes, plane_uv.min(axis=0), plane_uv.max(axis=0))
+                spans = list(spans[0]) + list(spans[1])
         elif os.environ.get("FB_CENTRE_LINES"):
             lines = _centre_lines(holes)
             cutter = _cut_lattice_edges
         if lines is not None and cutter is not None:
             pos, tri = cutter(plane, pos, tri, lines, bounds)
-        split = _plane_groups(plane, pos, tri, bounds, lattice, lines)
+        split = _plane_groups(plane, pos, tri, bounds, lattice, lines, spans)
         if split is not None:
             tri, groups = split
     # A trim whose wire carries collinear points now and then makes the planner

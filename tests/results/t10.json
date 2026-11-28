@@ -15,37 +15,37 @@
     {
       "check": "box.peak_under_2gb",
       "ok": true,
-      "detail": "245.7"
+      "detail": "245.9"
     },
     {
       "check": "plate_holes.load_under_30s",
       "ok": true,
-      "detail": "2.99"
+      "detail": "3.02"
     },
     {
       "check": "plate_holes.export_under_60s",
       "ok": true,
-      "detail": "3.15"
+      "detail": "3.14"
     },
     {
       "check": "plate_holes.peak_under_2gb",
       "ok": true,
-      "detail": "245.1"
+      "detail": "246.3"
     },
     {
       "check": "assembly.load_under_30s",
       "ok": true,
-      "detail": "3.03"
+      "detail": "3.01"
     },
     {
       "check": "assembly.export_under_60s",
       "ok": true,
-      "detail": "3.13"
+      "detail": "3.14"
     },
     {
       "check": "assembly.peak_under_2gb",
       "ok": true,
-      "detail": "245.5"
+      "detail": "246.6"
     },
     {
       "check": "many.first_group_reads_one_definition",
@@ -86,14 +86,14 @@
   "data": {
     "many.timings": {
       "load": {
-        "seconds": 3.01,
-        "peak_mb": 239.4
+        "seconds": 3.03,
+        "peak_mb": 239.5
       },
       "nodes": 122,
       "leaves": 120,
       "apply_group1": {
-        "seconds": 3.23,
-        "peak_mb": 250.1,
+        "seconds": 3.25,
+        "peak_mb": 252.2,
         "scope": {
           "selected": [
             2,
@@ -110,8 +110,8 @@
         "triangles": 48
       },
       "apply_group2": {
-        "seconds": 2.98,
-        "peak_mb": 232.7,
+        "seconds": 3.02,
+        "peak_mb": 232.4,
         "scope": {
           "selected": [
             6,
@@ -126,8 +126,8 @@
         "triangles": 96
       },
       "export_glb": {
-        "seconds": 3.17,
-        "peak_mb": 246.3,
+        "seconds": 3.19,
+        "peak_mb": 246.7,
         "counts": {
           "vertices": 2880,
           "engine_triangles": 1440,
@@ -142,8 +142,8 @@
         "bytes": 16756
       },
       "export_fbx": {
-        "seconds": 3.16,
-        "peak_mb": 245.7,
+        "seconds": 3.21,
+        "peak_mb": 246.2,
         "counts": {
           "vertices": 2880,
           "engine_triangles": 1440,
@@ -163,7 +163,7 @@
         "task": "apply",
         "cad": true,
         "project": "D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\runs\\t10-assembly_many\\work.glb.forgebridge.json",
-        "project_id": "6acd5596-c7b0-4728-b570-c966b35253be",
+        "project_id": "94999672-7fa0-45cc-82f7-6c8be472542c",
         "revision": 2,
         "import_only": false,
         "fallbacks": [],
@@ -4128,19 +4128,19 @@
           "computed": 0,
           "reused": 4
         },
-        "elapsed_seconds": 0.5470000000204891
+        "elapsed_seconds": 0.5630000000237487
       }
     },
     "many_all.timings": {
       "load": {
         "seconds": 3.01,
-        "peak_mb": 239.1
+        "peak_mb": 239.2
       },
       "nodes": 122,
       "leaves": 120,
       "apply_group1": {
-        "seconds": 3.23,
-        "peak_mb": 249.9,
+        "seconds": 3.27,
+        "peak_mb": 251.3,
         "scope": {
           "selected": [
             2,
@@ -4273,8 +4273,8 @@
         "triangles": 1440
       },
       "export_glb": {
-        "seconds": 3.14,
-        "peak_mb": 244.5,
+        "seconds": 3.15,
+        "peak_mb": 244.3,
         "counts": {
           "vertices": 2880,
           "engine_triangles": 1440,
@@ -4289,8 +4289,8 @@
         "bytes": 15352
       },
       "export_fbx": {
-        "seconds": 3.17,
-        "peak_mb": 246.1,
+        "seconds": 3.16,
+        "peak_mb": 246.3,
         "counts": {
           "vertices": 2880,
           "engine_triangles": 1440,
@@ -4308,19 +4308,19 @@
     },
     "warm": {
       "seconds": 3.0,
-      "peak_mb": 232.9
+      "peak_mb": 233.5
     },
     "results": {
       "box": {
         "load": {
           "seconds": 2.99,
-          "peak_mb": 237.7
+          "peak_mb": 237.9
         },
         "nodes": 1,
         "leaves": 1,
         "apply_group1": {
-          "seconds": 3.22,
-          "peak_mb": 251.4,
+          "seconds": 3.26,
+          "peak_mb": 252.1,
           "scope": {
             "selected": [
               0
@@ -4334,7 +4334,7 @@
           "triangles": 12
         },
         "export_glb": {
-          "seconds": 3.1,
+          "seconds": 3.13,
           "peak_mb": 244.1,
           "counts": {
             "vertices": 24,
@@ -4351,7 +4351,7 @@
         },
         "export_fbx": {
           "seconds": 3.13,
-          "peak_mb": 245.7,
+          "peak_mb": 245.9,
           "counts": {
             "vertices": 24,
             "engine_triangles": 12,
@@ -4369,14 +4369,14 @@
       },
       "plate_holes": {
         "load": {
-          "seconds": 2.99,
+          "seconds": 3.02,
           "peak_mb": 238.5
         },
         "nodes": 1,
         "leaves": 1,
         "apply_group1": {
-          "seconds": 3.29,
-          "peak_mb": 251.2,
+          "seconds": 3.35,
+          "peak_mb": 251.9,
           "scope": {
             "selected": [
               0
@@ -4390,8 +4390,8 @@
           "triangles": 128
         },
         "export_glb": {
-          "seconds": 3.11,
-          "peak_mb": 244.3,
+          "seconds": 3.13,
+          "peak_mb": 244.1,
           "counts": {
             "vertices": 124,
             "engine_triangles": 128,
@@ -4406,8 +4406,8 @@
           "bytes": 5732
         },
         "export_fbx": {
-          "seconds": 3.15,
-          "peak_mb": 245.1,
+          "seconds": 3.14,
+          "peak_mb": 246.3,
           "counts": {
             "vertices": 58,
             "engine_triangles": 128,
@@ -4430,14 +4430,14 @@
       },
       "assembly": {
         "load": {
-          "seconds": 3.03,
+          "seconds": 3.01,
           "peak_mb": 238.3
         },
         "nodes": 5,
         "leaves": 3,
         "apply_group1": {
-          "seconds": 3.32,
-          "peak_mb": 255.1,
+          "seconds": 3.36,
+          "peak_mb": 254.1,
           "scope": {
             "selected": [
               2,
@@ -4454,8 +4454,8 @@
           "triangles": 60
         },
         "export_glb": {
-          "seconds": 3.11,
-          "peak_mb": 244.3,
+          "seconds": 3.12,
+          "peak_mb": 243.8,
           "counts": {
             "vertices": 80,
             "engine_triangles": 60,
@@ -4470,8 +4470,8 @@
           "bytes": 4028
         },
         "export_fbx": {
-          "seconds": 3.13,
-          "peak_mb": 245.5,
+          "seconds": 3.14,
+          "peak_mb": 246.6,
           "counts": {
             "vertices": 52,
             "engine_triangles": 60,
@@ -4491,13 +4491,13 @@
       "assembly_many": {
         "load": {
           "seconds": 3.01,
-          "peak_mb": 239.1
+          "peak_mb": 239.2
         },
         "nodes": 122,
         "leaves": 120,
         "apply_group1": {
-          "seconds": 3.23,
-          "peak_mb": 249.9,
+          "seconds": 3.27,
+          "peak_mb": 251.3,
           "scope": {
             "selected": [
               2,
@@ -4630,8 +4630,8 @@
           "triangles": 1440
         },
         "export_glb": {
-          "seconds": 3.14,
-          "peak_mb": 244.5,
+          "seconds": 3.15,
+          "peak_mb": 244.3,
           "counts": {
             "vertices": 2880,
             "engine_triangles": 1440,
@@ -4646,8 +4646,8 @@
           "bytes": 15352
         },
         "export_fbx": {
-          "seconds": 3.17,
-          "peak_mb": 246.1,
+          "seconds": 3.16,
+          "peak_mb": 246.3,
           "counts": {
             "vertices": 2880,
             "engine_triangles": 1440,
@@ -4668,5 +4668,5 @@
   "findings": [],
   "passed": 16,
   "failed": 0,
-  "seconds": 69.58
+  "seconds": 70.05
 }
