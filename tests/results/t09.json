@@ -55,7 +55,7 @@
     {
       "check": "load.finished",
       "ok": true,
-      "detail": "seconds=1.7"
+      "detail": "seconds=1.6"
     },
     {
       "check": "load.no_error",
@@ -395,12 +395,12 @@
         "engine_triangles": 128
       },
       "bytes": 6012,
-      "seconds": 0.7030000000086147
+      "seconds": 0.7040000000270084
     },
-    "log_tail": "打开模型 · 5af34a3ff2f94428adbba3bf36f4800f\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n模型已打开。中键拖动旋转 · Shift+中键平移 · 滚轮缩放 · 按住右键自由视角（W/S 推进）· 单击选择。\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n转换所选部件 · plate_holes.glb\n仅处理所选部件 1/1 · Open CASCADE STEP translator 7.8 6\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n选中 1 个 · 读取 CAD 定义 1 个 · 复用网格 0 个\n已应用所选部件设置。可以勾选下一组部件。\n导出装配 · plate_holes_优化.fbx\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n整套装配已导出：D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\runs\\t09-gui\\out\\plate_holes_优化.fbx"
+    "log_tail": "打开模型 · 0c6c91fa9d2b4055bb11dcc175e64c1f\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n模型已打开。中键拖动旋转 · Shift+中键平移 · 滚轮缩放 · 按住右键自由视角（W/S 推进）· 单击选择。\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n转换所选部件 · plate_holes.glb\n仅处理所选部件 1/1 · Open CASCADE STEP translator 7.8 6\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n选中 1 个 · 读取 CAD 定义 1 个 · 复用网格 0 个\n已应用所选部件设置。可以勾选下一组部件。\n导出装配 · plate_holes_优化.fbx\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n整套装配已导出：D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\runs\\t09-gui\\out\\plate_holes_优化.fbx"
   },
   "findings": [],
   "passed": 70,
   "failed": 0,
-  "seconds": 8.64
+  "seconds": 8.32
 }

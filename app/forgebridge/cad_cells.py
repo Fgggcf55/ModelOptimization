@@ -389,21 +389,38 @@ def _axis_count(surf, bounds, axis, policy, budget):
     return count
 
 
+def _paving_axes(surf):
+    """In-plane frame the paving is expressed in.
+
+    MoI paves each face in that face's own parameter frame, and the two sides of
+    a plate carry opposite normals, so their supercell phases really are
+    different — the export shows it (cells at 65.57..75.18 on one side and at
+    70.18..80.18 on the other).  The frame therefore has to come from the surface
+    itself, not from a world-canonical choice.
+    """
+    frame = surf.Position()
+    origin = np.asarray(frame.Location().Coord(), dtype=float)
+    xu = np.asarray(frame.XDirection().Coord(), dtype=float)
+    yv = np.asarray(frame.YDirection().Coord(), dtype=float)
+    return xu, yv, origin
+
+
+def _plane_uv(surf, points):
+    """Project points onto the paving frame of the plane."""
+    u, v, origin = _paving_axes(surf)
+    rel = np.asarray(points, dtype=float) - origin
+    return np.column_stack([rel @ u, rel @ v])
+
+
 def _raise_paving_edges(faces, counts, edges, extras):
     """Cut the CAD edges of a trimmed plane exactly where a paving line meets it.
 
-    The cell outline and the walls around it have to share their samples, so a
-    paving line that runs into an edge needs a vertex on that edge: the cell ring
-    enters there, and a wall face that keeps its own single segment would leave a
-    T-junction.  The crossing is written as an explicit curve parameter, not as a
-    uniform split — a uniform split only lands on the line when the edge itself
-    starts and ends on lines, and a near miss shows up as an open edge in export.
-
-    Both families are handled the same way.  On a regular opening field the lines
-    are the supercell, and the crossings come out at the midpoints of the opening
-    slots — the 8-point rings MoI exports for one row parity, and the untouched 6
-    points for the other.  On an irregular field they run through opening centres,
-    where the crossings fall wherever the geometry puts them.
+    The cell outline and the walls around it share their samples, so a paving
+    line that runs into an edge needs a vertex on that edge: the cell ring enters
+    there, and a wall face that keeps its own single segment would leave a
+    T-junction.  The crossing is written as an explicit curve parameter, solved on
+    the curve itself so an opening's rounded corner is handled too — a chord
+    intersection would land where the arc never goes.
     """
     for surf, bounds, _, loops, sides in faces:
         if sides or len(loops) < 2:
@@ -432,65 +449,80 @@ def _raise_paving_edges(faces, counts, edges, extras):
         holes = [r for i, r in enumerate(rings) if i != outer]
         lattice = _opening_lattice(holes)
         if lattice is not None:
-            spread = np.ptp(np.vstack(rings), axis=0)
-            lines = _lattice_lines(lattice, rings[outer].min(axis=0), rings[outer].max(axis=0))
+            lines = _lattice_lines(
+                lattice, rings[outer].min(axis=0), rings[outer].max(axis=0)
+            )
+        elif os.environ.get("FB_CENTRE_LINES"):
+            lines = _centre_lines(holes)
         else:
             continue
         if lines is None:
             continue
+        flat = np.vstack(rings)
+        spread = float(np.ptp(np.ptp(flat, axis=0)))
+        # Same margin the cutter uses: a line closer than this to an outline
+        # vertex counts as passing through it and must not add a sample either.
+        margin = 1e-4 * max(spread, 1.0)
         for spans in ends:
-            for key, pair in spans:
+            for key, _ in spans:
                 curve = BRepAdaptor_Curve(TopoDS.Edge_s(edges.FindKey(key)))
                 if curve.GetType() != GeomAbs_Line:
-                    # A curved edge's parameter is not affine in the plane frame,
-                    # so a crossing cannot be placed exactly on it here.
+                    # MoI puts no paving vertex on an arc, and the plane's ring
+                    # must not either: the two would disagree along the chord.
                     continue
-                first_t = curve.FirstParameter()
-                last_t = curve.LastParameter()
-                wanted = []
-                for axis in (0, 1):
-                    span = pair[1][axis] - pair[0][axis]
-                    if abs(span) < 1e-9:
-                        continue
-                    low, high = sorted((pair[0][axis], pair[1][axis]))
-                    margin = 1e-6 * max(float(spread[axis]), 1e-9)
-                    for value in lines[axis]:
-                        if not low + margin < value < high - margin:
-                            continue
-                        frac = (value - pair[0][axis]) / span
-                        if 0.0 < frac < 1.0:
-                            wanted.append(first_t + frac * (last_t - first_t))
+                wanted = _edge_crossings(curve, lines, surf, margin)
                 if not wanted:
                     continue
-                unique = sorted({round(t, 12) for t in wanted})
-                if counts.get(key, 0) < len(unique) + 1:
+                unique = []
+                for t in sorted({round(v, 12) for v in wanted}):
+                    point = curve.Value(t).Coord()
+                    if all(
+                        np.linalg.norm(np.subtract(point, curve.Value(u).Coord()))
+                        > 0.02
+                        for u in unique
+                    ):
+                        unique.append(t)
+                if unique and counts.get(key, 0) < len(unique) + 1:
                     extras[key] = unique
                     counts[key] = len(unique) + 1
 
 
+def _edge_crossings(curve, lines, surf, margin=0.0, samples=33, rounds=40):
+    """Curve parameters where the edge passes through a paving line.
 
-
-def _paving_axes(surf):
-    """In-plane frame the paving is expressed in.
-
-    MoI paves each face in that face's own parameter frame, and the two sides of
-    a plate carry opposite normals, so their supercell phases really are
-    different — the export shows it (cells at 65.57..75.18 on one side and at
-    70.18..80.18 on the other).  The frame therefore has to come from the
-    surface itself, not from a world-canonical choice.
+    The parameter is solved on the curve itself, not on its chord: an opening's
+    corner is an arc, and the chord meets the line where the arc never goes.  A
+    coarse sweep brackets each crossing and bisection refines it, so the point is
+    a genuine CAD parameter both the plane and the wall face can share.
     """
-    frame = surf.Position()
-    origin = np.asarray(frame.Location().Coord(), dtype=float)
-    xu = np.asarray(frame.XDirection().Coord(), dtype=float)
-    yv = np.asarray(frame.YDirection().Coord(), dtype=float)
-    return xu, yv, origin
-
-
-def _plane_uv(surf, points):
-    """Project points onto the paving frame of the plane."""
-    u, v, origin = _paving_axes(surf)
-    rel = np.asarray(points, dtype=float) - origin
-    return np.column_stack([rel @ u, rel @ v])
+    first, last = curve.FirstParameter(), curve.LastParameter()
+    ts = np.linspace(first, last, samples)
+    uv = _plane_uv(surf, [curve.Value(float(t)).Coord() for t in ts])
+    out = []
+    for axis in (0, 1):
+        low, high = float(uv[:, axis].min()), float(uv[:, axis].max())
+        if high - low <= 0:
+            continue
+        for value in lines[axis]:
+            if not low + margin < value < high - margin:
+                continue
+            side = uv[:, axis] - value
+            for k in range(samples - 1):
+                if side[k] == 0.0:
+                    continue
+                if (side[k] < 0.0) == (side[k + 1] < 0.0):
+                    continue
+                lo, hi = float(ts[k]), float(ts[k + 1])
+                low_side = side[k] < 0.0
+                for _ in range(rounds):
+                    mid = 0.5 * (lo + hi)
+                    probe = _plane_uv(surf, [curve.Value(mid).Coord()])[0, axis]
+                    if (probe < value) == low_side:
+                        lo = mid
+                    else:
+                        hi = mid
+                out.append(0.5 * (lo + hi))
+    return out
 
 
 def _edge_samples(edge, n, params=None):
@@ -765,14 +797,69 @@ def _lattice_labels(middle, lattice):
 
 
 def _lattice_lines(lattice, low, high):
-    """Absolute paving lines of a supercell inside the domain extent."""
+    """Absolute paving lines of a supercell around the domain extent.
+
+    The range is widened by one pitch on each side so that two callers reading
+    the extent from slightly different point sets still produce the same list.
+    Lines outside the domain are dropped later, so the surplus costs nothing —
+    while a list that differs by one line leaves a cut point without a matching
+    sample on the wall and opens an edge in export.
+    """
     width, height, x0, z0 = lattice
     out = []
     for axis, step, phase in ((0, width, x0), (1, height, z0)):
-        first = math.ceil((low[axis] - phase) / step - 1e-9)
-        last = math.floor((high[axis] - phase) / step + 1e-9)
+        first = math.ceil((low[axis] - step - phase) / step - 1e-9)
+        last = math.floor((high[axis] + step - phase) / step + 1e-9)
         out.append([phase + k * step for k in range(first, last + 1)])
     return out
+
+
+def _centre_lines(holes):
+    """Paving lines through the centres of the openings, as MoI's fill uses.
+
+    On an irregular field MoI does not use a lattice, yet its planar cells are
+    still bounded by lines that run through opening centres: on the front panel
+    every vertical boundary sits on an opening's centre and five of six
+    horizontal ones do too.  An opening much larger than its neighbours — a
+    window in a perforated panel — does not contribute a line, the fill crosses
+    it instead of splitting it.
+    """
+    if len(holes) < 4:
+        return None
+    boxes = np.array(
+        [[h[:, 0].min(), h[:, 0].max(), h[:, 1].min(), h[:, 1].max()] for h in holes]
+    )
+    width = boxes[:, 1] - boxes[:, 0]
+    height = boxes[:, 3] - boxes[:, 2]
+    lines = []
+    for axis, size in ((0, width), (1, height)):
+        typical = float(np.median(size))
+        if typical <= 0:
+            return None
+        centres = 0.5 * (boxes[:, axis] + boxes[:, axis + 2])
+        # Every opening contributes its centre line: an opening the fill crosses
+        # would sit whole inside one cell and leave that cell with a hole, which
+        # a single-ring face cannot express.
+        keep = np.sort(centres)
+        if len(keep) < 2:
+            return None
+        gap = 0.25 * typical
+        merged = [float(keep[0])]
+        for value in keep[1:]:
+            if value - merged[-1] > gap:
+                merged.append(float(value))
+            else:
+                merged[-1] = 0.5 * (merged[-1] + float(value))
+        lines.append(merged)
+    return lines
+
+
+def _line_labels(middle, lines):
+    """Cell index of every triangle centre under a set of paving lines."""
+    ix = np.searchsorted(np.asarray(lines[0], dtype=float), middle[:, 0], side="right")
+    iz = np.searchsorted(np.asarray(lines[1], dtype=float), middle[:, 1], side="right")
+    key = ix * (int(iz.max()) + 1) + iz
+    return np.unique(key, return_inverse=True)[1].astype(np.int64)
 
 
 def _cut_line(points, index, tris, axis, value, tol, blocked=None):
@@ -849,7 +936,7 @@ def _cut_line(points, index, tris, axis, value, tol, blocked=None):
     return points, out, refused
 
 
-def _cut_lattice(plane, pos, tri, lines, bounds=()):
+def _cut_lattice_cells(plane, pos, tri, lines, bounds=()):
     """Cut a planar triangulation along the paving lines.
 
     ``lines`` is ``(xs, zs)``: the absolute positions of the perpendicular paving
@@ -906,6 +993,134 @@ def _cut_lattice(plane, pos, tri, lines, bounds=()):
     cut = np.asarray(tris, dtype=np.int64)
     keep = _uv_area(plane_uv, cut) > tol * spread
     return flat, cut[keep] if not keep.all() else cut
+
+
+def _cut_lattice_edges(plane, pos, tri, lines, bounds=()):
+    """Insert the paving lines into a planar triangulation, edge by edge.
+
+    Splitting one triangle at a time cannot stay consistent when a line passes
+    near a vertex: one side gets a cut point a hair away from the vertex and the
+    piece collapses in single precision, flipping its winding.  Working from the
+    edges instead removes that case by construction — every edge decides once
+    which points sit on it, both triangles sharing the edge read the same list,
+    and the ring built from a triangle's three subdivided sides is convex, so the
+    fan can only produce real triangles.
+    """
+    uv = _plane_uv(plane, pos)
+    low, high = uv.min(axis=0), uv.max(axis=0)
+    spread = float(np.ptp(high - low))
+    # A line passing closer than this to a vertex counts as passing through it:
+    # the sliver it would leave is thinner than the export can resolve, and a cut
+    # point that close to a sample is a sliver the wall cannot follow.
+    tol = 1e-4 * max(spread, 1.0)
+    active = [
+        [float(v) for v in lines[axis] if low[axis] + tol < v < high[axis] - tol]
+        for axis in (0, 1)
+    ]
+    if not active[0] and not active[1]:
+        return pos, tri
+
+    # An edge on the face boundary must not be subdivided here: its crossings
+    # are already vertices, written into the CAD edge so the wall face has them
+    # too.  Adding a point on the chord of an arc would put the plane somewhere
+    # the wall never goes and open an edge in export.
+    outline = set()
+    if bounds:
+        lookup = {}
+        for index, point in enumerate(np.asarray(pos, dtype=float)):
+            lookup.setdefault(_coordinate_key(point), index)
+        for ring in bounds:
+            end = np.roll(np.asarray(ring, dtype=float), -1, axis=0)
+            for start, stop in zip(np.asarray(ring, dtype=float), end):
+                i = lookup.get(_coordinate_key(start))
+                j = lookup.get(_coordinate_key(stop))
+                if i is not None and j is not None and i != j:
+                    outline.add((i, j) if i < j else (j, i))
+
+    corners = [tuple(int(v) for v in row) for row in tri]
+    cuts = {}
+    for a, b, c in corners:
+        for i, j in ((a, b), (b, c), (c, a)):
+            key = (i, j) if i < j else (j, i)
+            if key in cuts:
+                continue
+            if key in outline:
+                cuts[key] = []
+                continue
+            start, end = uv[key[0]], uv[key[1]]
+            span = end - start
+            found = []
+            for axis in (0, 1):
+                if abs(span[axis]) < 1e-12:
+                    continue
+                lo, hi = sorted((start[axis], end[axis]))
+                if hi - lo <= tol:
+                    continue
+                for value in active[axis]:
+                    if not lo + tol < value < hi - tol:
+                        continue
+                    t = (value - start[axis]) / span[axis]
+                    if 0.0 < t < 1.0:
+                        found.append(t)
+
+
+    points = [np.array(p, dtype=float) for p in uv]
+    index = {}
+    for key, found in cuts.items():
+        if not found:
+            continue
+        start, end = uv[key[0]], uv[key[1]]
+        span = end - start
+        made = []
+        for t in found:
+            point = start + t * span
+            known = index.get(_coordinate_key(point))
+            if known is None:
+                points.append(point)
+                known = len(points) - 1
+                index[_coordinate_key(point)] = known
+            if not made or made[-1] != known:
+                made.append(known)
+        cuts[key] = made
+
+    out = []
+    for a, b, c in corners:
+        _fan_triangle(a, b, c, cuts, out)
+    if not out:
+        return pos, tri
+    plane_uv = np.asarray(points, dtype=float)
+    xu, yv, origin = _paving_axes(plane)
+    added = origin + plane_uv[len(pos):, :1] * xu + plane_uv[len(pos):, 1:] * yv
+    flat = np.vstack([pos, added]) if len(added) else pos
+    cut = np.asarray(out, dtype=np.int64)
+    # A degenerate triangle carries no surface and cannot be oriented; the source
+    # triangulation occasionally emits one where the trim has a hair-thin sliver.
+    keep = _uv_area(plane_uv, cut) > 1e-7 * spread * spread
+    return flat, cut[keep] if not keep.all() else cut
+
+
+def _fan_triangle(a, b, c, cuts, out):
+    """Triangulate one triangle whose sides carry extra points.
+
+    A plain fan from one corner fails here: that corner lies on a subdivided
+    side, so its first two neighbours are collinear with it and the piece has no
+    area.  Connecting the opposite corner to every point of the longest
+    subdivided side instead always spans the triangle, and recursing on the
+    pieces handles the remaining sides.
+    """
+    sides = []
+    for u, v in ((a, b), (b, c), (c, a)):
+        chain = cuts.get((u, v) if u < v else (v, u))
+        if chain:
+            sides.append((u, v, chain if u < v else chain[::-1]))
+    if not sides:
+        out.append((a, b, c))
+        return
+    u, v, chain = max(sides, key=lambda item: len(item[2]))
+    w = a if (a != u and a != v) else (b if (b != u and b != v) else c)
+    ring = [u, *chain, v]
+    for p, q in zip(ring, ring[1:]):
+        _fan_triangle(w, p, q, cuts, out)
 
 
 def _uv_area(uv, tri):
@@ -985,7 +1200,7 @@ def _plane_loops(plane, bounds):
     return rings[outer], holes, (xu, yv, origin)
 
 
-def _plane_groups(plane, pos, tri, bounds, lattice=None):
+def _plane_groups(plane, pos, tri, bounds, lattice=None, lines=None):
     """Group planar triangles into one cell per opening, split above/below it.
 
     MoI never lets an editable face carry an opening and never cuts a ring in
@@ -1008,15 +1223,16 @@ def _plane_groups(plane, pos, tri, bounds, lattice=None):
     middle = uv[tri].mean(axis=1)
     neighbours = _triangle_neighbours(tri)
 
-    # A regular opening field is paved with its own supercell, which is what MoI
-    # exports.  Anything less regular falls back to growing cells from the
-    # opening outlines.
+    # A regular opening field is paved with its own supercell; an irregular one
+    # with lines through the opening centres.  Both are just a set of paving
+    # lines, and the triangles have already been cut along them.
     labels = None
     if not os.environ.get("FB_NO_LATTICE"):
-        if lattice is None:
-            lattice = _opening_lattice(holes)
         if lattice is not None:
             labels = _lattice_labels(middle, lattice)
+        elif lines is not None:
+            labels = _line_labels(middle, lines)
+        if labels is not None:
             labels = _repair_islands(labels, neighbours)
             labels = _merge_open_cells(labels, neighbours, tri, _opening_marks(uv, holes))
 
@@ -1116,6 +1332,25 @@ def _plane_mesh(plane, reverse, loops, samples):
             np.array([mesh.Triangle(i).Get() for i in range(1, mesh.NbTriangles() + 1)])
             - 1
         )
+    # A trim whose wire revisits a point makes BRepMesh emit two nodes at the same
+    # place, and the triangle between them has no area and no orientation.  Weld
+    # the duplicates away before anything downstream reads the mesh.
+    # 1e-6 mm is far below any real feature and still above the noise BRepMesh
+    # leaves between a node and the wire point it came from.
+    rounded = np.round(np.asarray(pos, dtype=float) * 1e6).astype(np.int64)
+    _, first, inverse = np.unique(
+        rounded, axis=0, return_index=True, return_inverse=True
+    )
+    if len(first) != len(pos):
+        pos = np.asarray(pos, dtype=float)[first]
+        tri = inverse[tri]
+        keep = (
+            (tri[:, 0] != tri[:, 1])
+            & (tri[:, 1] != tri[:, 2])
+            & (tri[:, 0] != tri[:, 2])
+        )
+        if not keep.all():
+            tri = tri[keep]
     cross = np.cross(pos[tri[:, 1]] - pos[tri[:, 0]], pos[tri[:, 2]] - pos[tri[:, 0]])
     if np.dot(cross.sum(0), normal) < 0:
         tri = tri[:, [0, 2, 1]]
@@ -1125,13 +1360,24 @@ def _plane_mesh(plane, reverse, loops, samples):
         plane_uv = _plane_uv(plane, pos)
         lattice = None if os.environ.get("FB_NO_LATTICE") else _opening_lattice(holes)
         lines = None
+        cutter = None
         if lattice is not None:
             lines = _lattice_lines(lattice, plane_uv.min(axis=0), plane_uv.max(axis=0))
+            cutter = _cut_lattice_cells
+        elif os.environ.get("FB_CENTRE_LINES"):
+            lines = _centre_lines(holes)
+            cutter = _cut_lattice_edges
         if lines is not None:
-            pos, tri = _cut_lattice(plane, pos, tri, lines, bounds)
-        split = _plane_groups(plane, pos, tri, bounds, lattice)
+            pos, tri = cutter(plane, pos, tri, lines, bounds)
+        split = _plane_groups(plane, pos, tri, bounds, lattice, lines)
         if split is not None:
             tri, groups = split
+    # A trim whose wire carries collinear points now and then makes the planner
+    # emit a degenerate triangle.  It carries no surface, cannot be oriented and
+    # the walls never see it, so drop it for every branch above.
+    area = _uv_area(_plane_uv(plane, pos), tri)
+    if (area <= 0).any():
+        tri = tri[area > 0]
     return pos, tri, np.tile(normal, (len(pos), 1)), groups
 
 
