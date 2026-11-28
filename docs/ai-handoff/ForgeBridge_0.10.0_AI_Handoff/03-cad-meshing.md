@@ -173,6 +173,11 @@ QT_QPA_PLATFORM=offscreen ./runtime/python.exe -u tests/_scratch/wire_diff.py \
 
 **结论**：缺的不是铺格规则，而是「无孔平面在带共线插点的 wire 上不产生退化三角形」。可行方向是给这类平面换一个三角化器（约束 Delaunay + 共线点塌缩），或在插点阶段就把「一条直边上的多个点」合并到相邻面允许的最小集合。代码已留在树里（`_centre_lines` / `_line_labels` / `_cut_lattice_edges` / `_fan_triangle`），默认关闭，不启用不影响现有结果。
 
+后续又验证了两件事，都记在这里免得重跑：
+
+* **弧边必须插点**。`_raise_paving_edges` 一度统一跳过非直线边（为了让点阵那条路不多出 MoI 没有的顶点），但孔心线会穿过圆孔，圆上没有交点顶点时平面只能在弦上补点，孔壁跟不上——实测在 `x≈-248 mm` 那个 2.2 mm 小孔周围留下 81 条 1～2.5 mm 的开口边。正确做法是按路径区分：点阵只切直线边，不规则场切所有边。
+* **无孔平面的三角化要换**。`len(bounds) == 1` 走 `polygon_merge._triangulate`（ear clipping），它的 wire 上现在带着邻面的格线插点，一条直边上一串共线点会让它切出零面积三角形；改成「结果里有退化就退回 `BRepMesh`」后能量到退化，但网格化器会用自己的节点表、边界坐标差几纳米，壁面又跟不上，需要把节点吸回精确 trim 点。两处都还没打通，正式结论留待下次。
+
 
 
 ## NMTLib 的逆向路径（REA + Ghidra 12.2）
