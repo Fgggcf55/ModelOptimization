@@ -64,15 +64,39 @@ def rings_at(verts, faces, axis, level, tol=0.05):
     return out
 
 
+def load_ours(path, scale):
+    """Our export in reference coordinates: metres to millimetres, Z-up to Y-up."""
+    verts, faces = read(path)
+    verts = np.asarray(verts, dtype=float) * scale
+    return weld(verts[:, [0, 2, 1]] * np.array([1.0, 1.0, -1.0]), faces)
+
+
+def write_obj(path, verts, faces):
+    with open(path, "w", encoding="utf-8") as handle:
+        for point in np.asarray(verts, dtype=float):
+            handle.write("v %.6f %.6f %.6f\n" % (point[0], point[1], point[2]))
+        for face in faces:
+            handle.write("f " + " ".join(str(int(i) + 1) for i in face) + "\n")
+
+
 def main():
     ours, ref = sys.argv[1], sys.argv[2]
     scale = float(sys.argv[3]) if len(sys.argv) > 3 else 1000.0
     ref_verts, ref_faces = weld(*read(ref))
-    _, ours_faces = weld(*read(ours))
+    verts, faces = load_ours(ours, scale)
+    shift = ref_verts.min(axis=0) - verts.min(axis=0)
+    verts = verts + shift
+    print("shift %s mm   size ours %s  ref %s"
+          % (np.round(shift, 2).tolist(), np.round(np.ptp(verts, axis=0), 2).tolist(),
+             np.round(np.ptp(ref_verts, axis=0), 2).tolist()))
+    aligned = Path(ours).with_name("_aligned.obj")
+    write_obj(aligned, verts, faces)
+    ours = str(aligned)
+    ours_faces = faces
     print("ours %d faces, ref %d faces" % (len(ours_faces), len(ref_faces)))
     total_ref = total_hit = 0
     for axis, level, area in planar_layers(ref_verts, ref_faces, 3):
-        mine = {canonical(simplify(r)) for r in plane_rings(ours, scale, level, axis)}
+        mine = {canonical(simplify(r)) for r in plane_rings(ours, 1.0, level, axis)}
         theirs = {canonical(simplify(r)) for r in plane_rings(ref, 1.0, level, axis)}
         shared = len(mine & theirs)
         total_ref += len(theirs)
