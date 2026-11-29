@@ -1,0 +1,89 @@
+"""Ring comparison for any part, without hand-entered axes or levels.
+
+``ring_match.py`` requires the axis and the layer height as arguments, and both
+were written for one particular plate (Y-up, level 626.344).  Every other part
+needed a script edit, which makes "all parts at 100%" impossible to check.  This
+version finds the layers itself: it buckets planar faces by the dominant normal
+axis and the height along it, ranks the buckets by area, and compares the rings
+of the three largest.
+
+    ring_match_auto.py <ours.fbx> <ref.obj> [scale]
+
+The export pipeline writes metres with Z up while the MoI reference is
+millimetres with Y up, so the same axis swap and scale as ``ring_match.py`` is
+applied to our side before anything is measured.
+"""
+
+import sys
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent))
+
+from ring_match import canonical, plane_rings, simplify  # noqa: E402
+from wire_diff import read, weld  # noqa: E402
+
+
+def planar_layers(verts, faces, limit=3):
+    """Largest planar layers as ``(axis, level, area)``, biggest first."""
+    buckets = {}
+    for face in faces:
+        pts = verts[list(face)]
+        nxt = np.roll(pts, -1, axis=0)
+        normal = np.cross(pts - pts.mean(0), nxt - pts.mean(0)).sum(axis=0)
+        norm = np.linalg.norm(normal)
+        if norm <= 1e-12:
+            continue
+        unit = normal / norm
+        axis = int(np.abs(unit).argmax())
+        if abs(unit[axis]) < 0.98:
+            continue
+        level = float(np.round(pts[:, axis].mean(), 2))
+        key = (axis, level)
+        buckets[key] = buckets.get(key, 0.0) + 0.5 * norm
+    ranked = sorted(buckets.items(), key=lambda kv: -kv[1])
+    return [(key[0], key[1], area) for key, area in ranked[:limit]]
+
+
+def rings_at(verts, faces, axis, level, tol=0.05):
+    out = []
+    for face in faces:
+        pts = verts[list(face)]
+        if abs(float(pts[:, axis].mean()) - level) > tol:
+            continue
+        nxt = np.roll(pts, -1, axis=0)
+        normal = np.cross(pts - pts.mean(0), nxt - pts.mean(0)).sum(axis=0)
+        norm = np.linalg.norm(normal)
+        if norm <= 1e-12 or abs(normal[axis] / norm) < 0.98:
+            continue
+        keep = [a for a in range(3) if a != axis]
+        out.append(pts[:, keep])
+    return out
+
+
+def main():
+    ours, ref = sys.argv[1], sys.argv[2]
+    scale = float(sys.argv[3]) if len(sys.argv) > 3 else 1000.0
+    ref_verts, ref_faces = weld(*read(ref))
+    _, ours_faces = weld(*read(ours))
+    print("ours %d faces, ref %d faces" % (len(ours_faces), len(ref_faces)))
+    total_ref = total_hit = 0
+    for axis, level, area in planar_layers(ref_verts, ref_faces, 3):
+        mine = {canonical(simplify(r)) for r in plane_rings(ours, scale, level, axis)}
+        theirs = {canonical(simplify(r)) for r in plane_rings(ref, 1.0, level, axis)}
+        shared = len(mine & theirs)
+        total_ref += len(theirs)
+        total_hit += shared
+        print(
+            "axis %d level %10.3f  area %9.0f  ours %3d  ref %3d  identical %3d (%.0f%%)"
+            % (axis, level, area, len(mine), len(theirs), shared,
+               100.0 * shared / max(len(theirs), 1))
+        )
+    if total_ref:
+        print("total %d/%d (%.0f%%)" % (total_hit, total_ref, 100.0 * total_hit / total_ref))
+
+
+main()
