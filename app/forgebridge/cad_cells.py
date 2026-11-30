@@ -2033,27 +2033,94 @@ def _split_long(surf, uv, tri, tol, cap=None, rounds=6):
     return np.asarray(verts, dtype=float), tri
 
 
-def _trim_mesh(surf, bounds, reverse, loops, samples):
-    """Triangulate a curved face in its own parameter space.
+def _ring_levels(ring, at, tol_u, tol_v):
+    """Where the vertical line ``at`` meets a closed ring, as sorted v values."""
+    follow = np.roll(ring, -1, axis=0)
+    values = ring[np.abs(ring[:, 0] - at) <= tol_u, 1].tolist()
+    low = np.minimum(ring[:, 0], follow[:, 0])
+    high = np.maximum(ring[:, 0], follow[:, 0])
+    crossing = (low < at - tol_u) & (high > at + tol_u)
+    if crossing.any():
+        weight = (at - ring[crossing, 0]) / (follow[crossing, 0] - ring[crossing, 0])
+        values.extend(
+            (ring[crossing, 1] + weight * (follow[crossing, 1] - ring[crossing, 1])).tolist()
+        )
+    values.sort()
+    merged = [values[0]]
+    for value in values[1:]:
+        if value - merged[-1] > tol_v:
+            merged.append(value)
+    return merged
 
-    A cone or cylinder whose trim crosses its UV rectangle has no iso grid, and
-    building the face from the sample wires and letting BRepMesh mesh it does not
-    work either: the wire runs across the parametric seam, the face comes out
-    invalid and no deflection yields a single triangle.  The trim is therefore
-    mapped to (u, v), closed into a planar domain there, triangulated, and mapped
-    back onto the surface.  Every node lands on the surface by construction, and
-    the boundary keeps the very samples the neighbouring faces use, so the part
-    stays watertight instead of leaving a T-junction along the seam.
+
+def _cut_columns(rings, tol_u, tol_v, limit=96):
+    """Columns where the trim can be cut without inventing a boundary vertex.
+
+    Cutting the parameter domain limits how far a triangle can reach, which is
+    what keeps a chord from crossing the axis of a through hole.  A cut is only
+    allowed where the slab edge meets the outer trim at its own vertices — an
+    interpolated point there would be a boundary vertex the neighbouring faces
+    never see — and never across an interior hole, which has to stay whole.
     """
+    outer = rings[0]
+    holes = rings[1:]
+    columns = []
+    narrow = float(np.ptp(outer[:, 0])) * 1e-3
+    for at in np.unique(outer[:, 0])[1:-1]:
+        if columns and at - columns[-1] <= narrow:
+            # Two trim vertices a rounding step apart would make a degenerate strip.
+            continue
+        if any(
+            hole[:, 0].min() - tol_u <= at <= hole[:, 0].max() + tol_u for hole in holes
+        ):
+            continue
+        vertices = outer[np.abs(outer[:, 0] - at) <= tol_u, 1]
+        levels = _ring_levels(outer, at, tol_u, tol_v)
+        if len(levels) != len(vertices) or np.any(
+            np.abs(np.sort(vertices) - levels) > tol_v
+        ):
+            continue
+        columns.append(float(at))
+    if len(columns) > limit:
+        keep = np.linspace(0, len(columns) - 1, limit)
+        columns = [columns[int(round(i))] for i in keep]
+    return columns
+
+
+def _slab(rings, low, high, tol):
+    """Clip the trim to the vertical slab ``low <= u <= high``."""
+    cut = []
+    for ring in rings:
+        follow = np.roll(ring, -1, axis=0)
+        inside = (ring[:, 0] >= low - tol) & (ring[:, 0] <= high + tol)
+        moved = (follow[:, 0] >= low - tol) & (follow[:, 0] <= high + tol)
+        kept = []
+        for i in range(len(ring)):
+            if inside[i]:
+                kept.append(ring[i])
+            if inside[i] != moved[i]:
+                edge = follow[i, 0] - ring[i, 0]
+                if abs(edge) <= 1e-15:
+                    continue
+                rising = edge > 0
+                at = (high if rising else low) if inside[i] else (low if rising else high)
+                weight = (at - ring[i, 0]) / edge
+                kept.append(
+                    np.asarray(
+                        [at, ring[i, 1] + weight * (follow[i, 1] - ring[i, 1])], dtype=float
+                    )
+                )
+        if len(kept) >= 3:
+            cut.append(np.asarray(kept, dtype=float))
+    return cut
+
+
+def _trim_domain(rings):
+    """Triangulate one closed domain in its own parameter plane."""
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon
     from OCP.BRepMesh import BRepMesh_IncrementalMesh
     from OCP.gp import gp_Dir, gp_Pln
 
-    chains = []
-    for loop in loops:
-        pieces = [samples[k][::-1] if rev else samples[k] for k, rev in loop]
-        chains.append(np.vstack([p if not i else p[1:] for i, p in enumerate(pieces)]))
-    rings = _surface_uv(surf, bounds, chains)
     plane = gp_Pln(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0))
     maker = None
     for ring in rings:
@@ -2083,16 +2150,89 @@ def _trim_mesh(surf, bounds, reverse, loops, samples):
     tri = np.array(
         [mesh.Triangle(i).Get() for i in range(1, mesh.NbTriangles() + 1)]
     ) - 1
+    return uv, tri
+
+
+def _trim_mesh(surf, bounds, reverse, loops, samples):
+    """Triangulate a curved face in its own parameter space.
+
+    A cone or cylinder whose trim crosses its UV rectangle has no iso grid, and
+    building the face from the sample wires and letting BRepMesh mesh it does not
+    work either: the wire runs across the parametric seam, the face comes out
+    invalid and no deflection yields a single triangle.  The trim is therefore
+    mapped to (u, v), closed into a planar domain there, triangulated, and mapped
+    back onto the surface.  Every node lands on the surface by construction, and
+    the boundary keeps the very samples the neighbouring faces use, so the part
+    stays watertight instead of leaving a T-junction along the seam.
+
+    The domain is cut into strips at the trim's own vertices before it is
+    triangulated.  A through hole unrolls into a rectangle whose left and right
+    sides are the same 3D line; Delaunay is free to put a triangle across the
+    whole width, and such a chord crosses the axis, so the chord-sag test keeps
+    subdividing — 816 triangles for one r = 1.25 hole.  Cutting at the rim's
+    samples bounds every chord without introducing a boundary vertex.
+    """
+    chains = []
+    for loop in loops:
+        pieces = [samples[k][::-1] if rev else samples[k] for k, rev in loop]
+        chains.append(np.vstack([p if not i else p[1:] for i, p in enumerate(pieces)]))
+    rings = [np.asarray(ring, dtype=float) for ring in _surface_uv(surf, bounds, chains)]
     flat = np.vstack(rings)
-    extent = float(np.ptp(flat, axis=0).max())
+    span_u, span_v = float(np.ptp(flat[:, 0])), float(np.ptp(flat[:, 1]))
+    extent = max(span_u, span_v)
+    if extent <= 1e-9:
+        raise UnsupportedSurface("trim domain is degenerate")
+    tol_u, tol_v = span_u * 1e-9, max(span_v * 1e-9, 1e-12)
+    columns = _cut_columns(rings, tol_u, tol_v)
+    narrow = span_u * 1e-3
+    walls = [float(flat[:, 0].min())]
+    for value in columns + [float(flat[:, 0].max())]:
+        if value - walls[-1] > narrow:
+            walls.append(value)
+        else:
+            walls[-1] = value
+    pieces, starts = [], []
+    low, index = walls[0], 1
+    while index < len(walls):
+        part = _slab(rings, low, walls[index], tol_u)
+        piece = None
+        if part:
+            try:
+                piece = _trim_domain(part)
+            except UnsupportedSurface:
+                piece = None
+        if piece is None:
+            # A strip too thin to triangulate widens into the next; at the end of
+            # the domain it folds back into the strip before it.
+            if index + 1 < len(walls):
+                index += 1
+                continue
+            if not pieces:
+                raise UnsupportedSurface("trim domain did not triangulate")
+            low = starts.pop()
+            pieces.pop()
+            continue
+        pieces.append(piece)
+        starts.append(low)
+        low = walls[index]
+        index += 1
+    uv, tri, offset = [], [], 0
+    for piece in pieces:
+        uv.append(piece[0])
+        tri.append(piece[1] + offset)
+        offset += len(piece[0])
+    if not uv:
+        raise UnsupportedSurface("trim domain is empty")
+    uv = np.vstack(uv)
+    tri = np.vstack(tri)
     tolerance = max(3.0 * _boundary_sag(surf, rings), 1e-3 * extent, 1e-4)
     before = len(tri)
     uv, tri = _split_long(surf, uv, tri, tolerance, cap=4 * len(flat))
     if os.environ.get("FB_WIRE_DEBUG"):
         print(
-            "[trim] %d rings, %d boundary points, %d -> %d triangles, tol %.4f, uv span %s"
-            % (len(rings), len(flat), before, len(tri), tolerance,
-               np.round(np.ptp(flat, axis=0), 2).tolist())
+            "[trim] %d rings, %d boundary points, %d columns, %d -> %d triangles, tol %.4f, uv span %s"
+            % (len(rings), len(flat), len(columns), before, len(tri), tolerance,
+               np.round([span_u, span_v], 2).tolist())
         )
     pos, normal = _surface_points(surf, uv[:, 0], uv[:, 1], reverse)
     # A boundary node has to be the sample point itself, not its re-evaluation, or
@@ -2279,22 +2419,20 @@ def _append_face(p, t, n, loops, keys, smooth, ps, ns, seams, share=False):
 
 def _report_open_edges(p, t, owner=None):
     """Where a rebuilt mesh stops being watertight, in millimetres."""
-    _, ids = np.unique(
+    keys, ids = np.unique(
         np.round(p.astype(float) * 1e7).astype(np.int64), axis=0, return_inverse=True
     )
     faces = ids[t]
     edges = np.vstack((faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]))
-    keys, counts = np.unique(np.sort(edges, axis=1), axis=0, return_counts=True)
+    pairs, counts = np.unique(np.sort(edges, axis=1), axis=0, return_counts=True)
     for value in (1, 3):
-        rows = keys[counts == value]
+        rows = pairs[counts == value]
         if not len(rows):
             continue
-        at = np.asarray(
-            [1000.0 * np.round(p[np.unique(r)], 3).mean(axis=0) for r in rows[:12]]
-        )
+        ends = np.round(1e-4 * keys[rows[:4]].reshape(-1, 2, 3), 3)
         print(
             "[open] %d edges used %dx; first at %s"
-            % (len(rows), value, np.round(at, 2).tolist())
+            % (len(rows), value, [row.tolist() for row in ends])
         )
         if value == 1 and owner is not None:
             owner = np.asarray(owner)
@@ -2620,6 +2758,10 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
         raise UnsupportedSurface("winding or single-precision collapse")
     if _boundary_signature(source, triangles) != _boundary_signature(p, t):
         if os.environ.get("FB_WIRE_DEBUG"):
+            print(
+                "[signature] source %s ours %s"
+                % (_boundary_signature(source, triangles), _boundary_signature(p, t))
+            )
             _report_open_edges(p, t, np.concatenate(owners))
         raise UnsupportedSurface("CAD trim connectivity differs from the baseline")
     return (
