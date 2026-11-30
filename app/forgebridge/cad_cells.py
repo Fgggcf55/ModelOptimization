@@ -171,51 +171,94 @@ def _plane(surf, bounds):
     return plane
 
 
-def _faces(shape):
+def _face_loops(face, edges):
+    """Trim loops of one face, outer wire first, as ``(edge key, reversed)``."""
+    wires = list(_children(face, TopAbs_WIRE, TopoDS.Wire_s))
+    if not wires:
+        raise UnsupportedSurface("no trim wires")
+    outline = BRepTools.OuterWire_s(face)
+    wires.sort(key=lambda w: not w.IsSame(outline))
+    loops = []
+    for wire in wires:
+        loop = [
+            (edges.Add(edge), edge.Orientation() == TopAbs_REVERSED)
+            for edge in _wire_edges(wire, face)
+        ]
+        if not loop or len(loop) != sum(
+            1 for _ in _children(wire, TopAbs_EDGE, TopoDS.Edge_s)
+        ):
+            raise UnsupportedSurface("incomplete trim wire")
+        loops.append(loop)
+    return loops
+
+
+def _domain_sides(surf, face, bounds, loops, edges):
+    """The four iso sides of a rectangular UV domain, or raise.
+
+    ``sides`` maps a side index (``2 * fixed axis + which end``) to the trim
+    pieces running along it, so a curved face can be meshed as an iso grid.
+    """
+    sides = {}
+    for loop in loops:
+        for key, reversed_ in loop:
+            # The map keeps one orientation per edge TShape, and a periodic
+            # surface carries both sides of its seam as the same edge: without
+            # restoring the orientation the two pcurves collapse to one, the
+            # u = 0 side ends up empty and a perfectly rectangular domain is
+            # refused.
+            edge = TopoDS.Edge_s(
+                edges.FindKey(key).Oriented(
+                    TopAbs_REVERSED if reversed_ else TopAbs_FORWARD
+                )
+            )
+            side, span, inverted = _domain_side(edge, face, bounds)
+            entry = sides.setdefault(
+                side, {"segs": [], "spans": [], "pole": False, "span": span, "cells": 0}
+            )
+            if BRep_Tool.Degenerated_s(edge):
+                # A cone apex or sphere pole: the whole side collapses to a point.
+                entry["pole"] = True
+                entry["span"] = span
+            else:
+                entry["segs"].append((key, inverted, span))
+    if len(sides) != 4:
+        raise UnsupportedSurface("incomplete rectangular domain")
+    _order_sides(sides, bounds)
+    return sides
+
+
+def _faces(shape, tolerant=False):
+    """Split every face into its trim loops and, where possible, its iso sides.
+
+    A face that is neither a plane nor a rectangle in its own parameter space
+    cannot be paved, and used to take the whole part off the CAD path.  With
+    ``tolerant`` such a face keeps its loops and gets ``sides = None``: the
+    caller then triangulates it in parameter space instead, which still uses the
+    very boundary samples its neighbours do.  Planes carry ``sides = {}``, so the
+    two cases never collide.
+    """
     edges = TopTools_IndexedMapOfShape()
     faces = []
     for f in _children(shape, TopAbs_FACE, TopoDS.Face_s):
         surf = BRepAdaptor_Surface(f)
         reverse = f.Orientation() == TopAbs_REVERSED
         face = TopoDS.Face_s(f.Oriented(TopAbs_FORWARD))
-        wires = list(_children(face, TopAbs_WIRE, TopoDS.Wire_s))
-        if not wires:
-            raise UnsupportedSurface("no trim wires")
-        outline = BRepTools.OuterWire_s(face)
-        wires.sort(key=lambda w: not w.IsSame(outline))
         bounds = BRepTools.UVBounds_s(face)
-        plane = _plane(surf, bounds)
-        planar = plane is not None
-        if not planar and len(wires) != 1:
-            raise UnsupportedSurface("interior trim on curved face")
-        loops, sides = [], {}
-        for wire in wires:
-            loop = []
-            for edge in _wire_edges(wire, face):
-                key = edges.Add(edge)
-                loop.append((key, edge.Orientation() == TopAbs_REVERSED))
-                if planar:
-                    continue
-                side, span, inverted = _domain_side(edge, face, bounds)
-                entry = sides.setdefault(
-                    side, {"segs": [], "spans": [], "pole": False, "span": span, "cells": 0}
-                )
-                if BRep_Tool.Degenerated_s(edge):
-                    # A cone apex or sphere pole: the whole side collapses to a point.
-                    entry["pole"] = True
-                    entry["span"] = span
-                else:
-                    entry["segs"].append((key, inverted, span))
-            if not loop or len(loop) != sum(
-                1 for _ in _children(wire, TopAbs_EDGE, TopoDS.Edge_s)
-            ):
-                raise UnsupportedSurface("incomplete trim wire")
-            loops.append(loop)
-        if not planar:
-            if len(sides) != 4:
-                raise UnsupportedSurface("incomplete rectangular domain")
-            _order_sides(sides, bounds)
-        faces.append((plane if planar else surf, bounds, reverse, loops, sides))
+        loops = _face_loops(face, edges)
+        plane, sides = None, None
+        try:
+            plane = _plane(surf, bounds)
+            if plane is not None:
+                sides = {}
+            else:
+                if len(loops) != 1:
+                    raise UnsupportedSurface("interior trim on curved face")
+                sides = _domain_sides(surf, face, bounds, loops, edges)
+        except UnsupportedSurface:
+            if not tolerant:
+                raise
+            plane, sides = None, None
+        faces.append((plane if plane is not None else surf, bounds, reverse, loops, sides))
     return faces, edges
 
 
@@ -231,7 +274,7 @@ def capture(shape, faces, candidates):
     try:
         if not any(BRepAdaptor_Surface(f).GetType() != GeomAbs_Plane for f in faces):
             return
-        _faces(shape)
+        _faces(shape, tolerant=True)
         points, count = [], 0
         for face in faces:
             loc = TopLoc_Location()
@@ -435,6 +478,10 @@ def _raise_paving_edges(faces, counts, edges, extras):
     intersection would land where the arc never goes.
     """
     for surf, bounds, reverse, loops, sides in faces:
+        if sides is None:
+            # A face meshed in its own parameter space has no paving lines and no
+            # plane frame to express them in.
+            continue
         if sides or len(loops) < 2:
             continue
         rings, ends = [], []
@@ -1854,6 +1901,220 @@ def _plane_mesh(plane, reverse, loops, samples):
     return pos, tri, np.tile(normal, (len(pos), 1)), groups
 
 
+def _surface_uv(surf, bounds, rings):
+    """Parameter coordinates of the trim chains, periodic axis unwrapped.
+
+    A point on a cylinder can be reported at either end of the revolution, so
+    projecting the chain point by point leaves the polygon zigzagging across the
+    whole period and its area collapses to nothing.  Each point is therefore
+    pulled to the branch of its predecessor, and a hole is then shifted onto the
+    branch the outer wire ended up on.
+    """
+    from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
+
+    srf = surf.Surface().Surface()
+    u0, u1, v0, v1 = (float(b) for b in bounds)
+    periods = (
+        float(surf.UPeriod()) if surf.IsUPeriodic() else 0.0,
+        float(surf.VPeriod()) if surf.IsVPeriodic() else 0.0,
+    )
+    out = []
+    for ring in rings:
+        uv = []
+        for point in ring:
+            probe = GeomAPI_ProjectPointOnSurf(
+                gp_Pnt(*map(float, point)), srf, u0, u1, v0, v1
+            )
+            if not probe.NbPoints():
+                raise UnsupportedSurface("trim point is off the CAD surface")
+            u, v = probe.LowerDistanceParameters()
+            if uv:
+                if periods[0]:
+                    u += round((uv[-1][0] - u) / periods[0]) * periods[0]
+                if periods[1]:
+                    v += round((uv[-1][1] - v) / periods[1]) * periods[1]
+            uv.append((u, v))
+        if out and periods[0]:
+            shift = round(
+                (np.mean([p[0] for p in out[0]]) - np.mean([p[0] for p in uv]))
+                / periods[0]
+            ) * periods[0]
+            uv = [(u + shift, v) for u, v in uv]
+        out.append(uv)
+    return out
+
+
+def _boundary_sag(surf, rings):
+    """Worst distance between a trim chord and the surface it chords."""
+    worst = 0.0
+    for ring in rings:
+        ring = np.asarray(ring, dtype=float)
+        other = np.roll(ring, -1, axis=0)
+        middle, _ = _surface_points(surf, *((ring + other) * 0.5).T, False)
+        ends, _ = _surface_points(
+            surf, np.r_[ring[:, 0], other[:, 0]], np.r_[ring[:, 1], other[:, 1]], False
+        )
+        chord = 0.5 * (ends[: len(ring)] + ends[len(ring) :])
+        worst = max(worst, float(np.linalg.norm(middle - chord, axis=1).max()))
+    return worst
+
+
+def _split_long(surf, uv, tri, tol, cap=None, rounds=6):
+    """Bisect the parameter triangles whose chords leave the surface by ``tol``.
+
+    The trim domain is flat by definition, so BRepMesh puts no node inside it and
+    one triangle can span the whole face — a chord through the middle of a
+    cylinder misses it by the radius.  Splitting in parameter space keeps every
+    new node on the surface, and shares each midpoint with the triangle on the
+    other side of the edge.  A domain boundary edge is never split: its samples
+    are what the surrounding walls weld to, and a midpoint there would be a
+    T-junction the walls know nothing about.
+    """
+    verts = [tuple(p) for p in np.asarray(uv, dtype=float)]
+    cache = {}
+
+    def middle(a, b):
+        key = (a, b) if a < b else (b, a)
+        if key not in cache:
+            cache[key] = len(verts)
+            verts.append(
+                (
+                    0.5 * (verts[a][0] + verts[b][0]),
+                    0.5 * (verts[a][1] + verts[b][1]),
+                )
+            )
+        return cache[key]
+
+    tri = np.asarray(tri, dtype=np.int64)
+    for _ in range(rounds):
+        points = np.asarray(verts, dtype=float)
+        pos, _ = _surface_points(surf, points[:, 0], points[:, 1], False)
+        rows = tri[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)
+        chord = 0.5 * (points[rows[:, 0]] + points[rows[:, 1]])
+        apex, _ = _surface_points(surf, chord[:, 0], chord[:, 1], False)
+        sag = np.linalg.norm(apex - 0.5 * (pos[rows[:, 0]] + pos[rows[:, 1]]), axis=1)
+        pairs = np.sort(rows, axis=1)
+        _, inverse, uses = np.unique(
+            pairs, axis=0, return_inverse=True, return_counts=True
+        )
+        marked = (sag > tol) & (uses[inverse.reshape(-1)] > 1)
+        if os.environ.get("FB_WIRE_DEBUG"):
+            print(
+                "[split] %d tris, %d of %d edges marked, worst sag %.4f"
+                % (len(tri), int(marked.sum()), len(marked), float(sag.max()))
+            )
+        if not marked.any() or (cap and len(tri) >= cap) or len(tri) > 40000:
+            break
+        marked = marked.reshape(-1, 3)
+        rows = np.flatnonzero(marked.any(axis=1))
+        keep = np.delete(np.arange(len(tri)), rows)
+        pieces = [tri[keep]] if len(keep) else []
+        for row in rows:
+            a, b, c = (int(v) for v in tri[row])
+            s0, s1, s2 = (bool(flag) for flag in marked[row])
+            ab, bc, ca = middle(a, b), middle(b, c), middle(c, a)
+            if s0 and s1 and s2:
+                pieces.append(
+                    np.array([[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]])
+                )
+            elif s0 and s1:
+                pieces.append(np.array([[a, ab, bc], [a, bc, c], [ab, b, bc]]))
+            elif s1 and s2:
+                pieces.append(np.array([[b, bc, ca], [b, ca, a], [bc, c, ca]]))
+            elif s0 and s2:
+                pieces.append(np.array([[ab, b, c], [ab, c, ca], [ab, ca, a]]))
+            elif s0:
+                pieces.append(np.array([[a, ab, c], [ab, b, c]]))
+            elif s1:
+                pieces.append(np.array([[b, bc, a], [bc, c, a]]))
+            else:
+                pieces.append(np.array([[c, ca, b], [ca, a, b]]))
+        tri = np.vstack(pieces)
+    return np.asarray(verts, dtype=float), tri
+
+
+def _trim_mesh(surf, bounds, reverse, loops, samples):
+    """Triangulate a curved face in its own parameter space.
+
+    A cone or cylinder whose trim crosses its UV rectangle has no iso grid, and
+    building the face from the sample wires and letting BRepMesh mesh it does not
+    work either: the wire runs across the parametric seam, the face comes out
+    invalid and no deflection yields a single triangle.  The trim is therefore
+    mapped to (u, v), closed into a planar domain there, triangulated, and mapped
+    back onto the surface.  Every node lands on the surface by construction, and
+    the boundary keeps the very samples the neighbouring faces use, so the part
+    stays watertight instead of leaving a T-junction along the seam.
+    """
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon
+    from OCP.BRepMesh import BRepMesh_IncrementalMesh
+    from OCP.gp import gp_Dir, gp_Pln
+
+    chains = []
+    for loop in loops:
+        pieces = [samples[k][::-1] if rev else samples[k] for k, rev in loop]
+        chains.append(np.vstack([p if not i else p[1:] for i, p in enumerate(pieces)]))
+    rings = _surface_uv(surf, bounds, chains)
+    plane = gp_Pln(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0))
+    maker = None
+    for ring in rings:
+        wire = BRepBuilderAPI_MakePolygon()
+        for u, v in ring:
+            wire.Add(gp_Pnt(float(u), float(v), 0.0))
+        wire.Close()
+        if not wire.IsDone():
+            raise UnsupportedSurface("trim wire does not close in parameter space")
+        if maker is None:
+            maker = BRepBuilderAPI_MakeFace(plane, wire.Wire(), True)
+        else:
+            maker.Add(wire.Wire())
+    if maker is None or not maker.IsDone():
+        raise UnsupportedSurface("trim domain did not build")
+    face = maker.Face()
+    loc = TopLoc_Location()
+    mesh = None
+    for deflection in (1e4, 1e3, 100.0, 10.0, 1.0):
+        BRepMesh_IncrementalMesh(face, deflection, False, 1.0, False)
+        mesh = BRep_Tool.Triangulation_s(face, loc)
+        if mesh is not None and mesh.NbTriangles():
+            break
+    if mesh is None or not mesh.NbTriangles():
+        raise UnsupportedSurface("trim domain did not triangulate")
+    uv = np.array([mesh.Node(i).Coord()[:2] for i in range(1, mesh.NbNodes() + 1)])
+    tri = np.array(
+        [mesh.Triangle(i).Get() for i in range(1, mesh.NbTriangles() + 1)]
+    ) - 1
+    flat = np.vstack(rings)
+    extent = float(np.ptp(flat, axis=0).max())
+    tolerance = max(3.0 * _boundary_sag(surf, rings), 1e-3 * extent, 1e-4)
+    before = len(tri)
+    uv, tri = _split_long(surf, uv, tri, tolerance, cap=4 * len(flat))
+    if os.environ.get("FB_WIRE_DEBUG"):
+        print(
+            "[trim] %d rings, %d boundary points, %d -> %d triangles, tol %.4f, uv span %s"
+            % (len(rings), len(flat), before, len(tri), tolerance,
+               np.round(np.ptp(flat, axis=0), 2).tolist())
+        )
+    pos, normal = _surface_points(surf, uv[:, 0], uv[:, 1], reverse)
+    # A boundary node has to be the sample point itself, not its re-evaluation, or
+    # the wall next to it would weld at a coordinate one rounding step away.
+    exact = np.vstack(chains)
+    limit = 1e-7 * max(extent, 1.0)
+    for i, (u, v) in enumerate(uv):
+        distance = np.hypot(flat[:, 0] - u, flat[:, 1] - v)
+        near = int(np.argmin(distance))
+        if distance[near] <= limit:
+            pos[i] = exact[near]
+    cross = np.cross(pos[tri[:, 1]] - pos[tri[:, 0]], pos[tri[:, 2]] - pos[tri[:, 0]])
+    area = np.einsum("ij,ij->i", cross, normal[tri].sum(1))
+    flip = area < 0
+    if flip.any():
+        tri[flip] = tri[flip][:, [0, 2, 1]]
+    degenerate = np.einsum("ij,ij->i", cross, cross) <= 1e-24
+    if degenerate.any():
+        tri = tri[~degenerate]
+    return pos, tri, normal
+
+
 def _side_points(entry, samples):
     """Boundary vertex chain of one domain side, shared bit-for-bit with its neighbour."""
     pieces = []
@@ -2016,6 +2277,37 @@ def _append_face(p, t, n, loops, keys, smooth, ps, ns, seams, share=False):
     return np.asarray(remap, dtype=np.int64)[t]
 
 
+def _report_open_edges(p, t, owner=None):
+    """Where a rebuilt mesh stops being watertight, in millimetres."""
+    _, ids = np.unique(
+        np.round(p.astype(float) * 1e7).astype(np.int64), axis=0, return_inverse=True
+    )
+    faces = ids[t]
+    edges = np.vstack((faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]))
+    keys, counts = np.unique(np.sort(edges, axis=1), axis=0, return_counts=True)
+    for value in (1, 3):
+        rows = keys[counts == value]
+        if not len(rows):
+            continue
+        at = np.asarray(
+            [1000.0 * np.round(p[np.unique(r)], 3).mean(axis=0) for r in rows[:12]]
+        )
+        print(
+            "[open] %d edges used %dx; first at %s"
+            % (len(rows), value, np.round(at, 2).tolist())
+        )
+        if value == 1 and owner is not None:
+            owner = np.asarray(owner)
+            hit = {}
+            for part in (t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]):
+                pair = np.sort(ids[part], axis=1)
+                match = (pair[:, None, :] == rows[None, :, :]).all(axis=2).any(axis=1)
+                for row in np.flatnonzero(match):
+                    face = int(owner[row])
+                    hit[face] = hit.get(face, 0) + 1
+            print("[open] by face %s" % sorted(hit.items(), key=lambda kv: -kv[1])[:8])
+
+
 def _boundary_signature(p, t):
     # Evaluate the surface topology on geometric vertices, retaining shading splits in the file.
     _, ids = np.unique(
@@ -2167,7 +2459,7 @@ def tessellate(encoded, source, triangles, ratio, settings):
     ``FB_NO_REFINE=1`` to get the previous single-attempt behaviour back.
     """
     shape = _read_cached_shape(encoded)
-    faces, edges = _faces(shape)
+    faces, edges = _faces(shape, tolerant=True)
     attempt = settings
     refined = None
     trace = {}
@@ -2180,6 +2472,8 @@ def tessellate(encoded, source, triangles, ratio, settings):
             )
         except UnsupportedSurface as exc:
             last = exc
+            if os.environ.get("FB_WIRE_DEBUG"):
+                print("[retry] %s deg: %s" % (trace.get("angle"), exc))
             used = trace.get("angle")
             if (
                 used is None
@@ -2234,18 +2528,42 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
     # The estimate is an upper bound.  Splitting an opening outline gives the
     # planar faces the vertex MoI puts on their mid-line, which can raise the bound
     # past the source count without raising the mesh itself.
+    if os.environ.get("FB_WIRE_DEBUG"):
+        biggest = sorted(
+            (
+                (
+                    (2 * sides[0]["cells"] * sides[2]["cells"])
+                    if sides
+                    else sum(counts[k] for w in loops for k, _ in w) + 2 * len(loops) - 4,
+                    index,
+                    "trim" if sides is None else ("grid" if sides else "plane"),
+                )
+                for index, (*_, loops, sides) in enumerate(faces)
+            ),
+            reverse=True,
+        )
+        print(
+            "[estimate] %d for %d source; top %s"
+            % (estimate, budget, [(v, i, k) for v, i, k in biggest[:6]])
+        )
     if estimate > 2.0 * budget:
-        raise UnsupportedSurface("CAD cells would not reduce the source mesh")
+        raise UnsupportedSurface(
+            "CAD cells would not reduce the source mesh (estimate %d, source %d)"
+            % (estimate, budget)
+        )
     samples = {
         k: _edge_samples(edges.FindKey(k), n, extras.get(k)) for k, n in counts.items()
     }
     keys = _seam_keys(edges, samples)
     ps, ts, ns, runs, seams = [], [], [], [], []
+    owners = []
     smooth = {}
     for surf, bounds, reverse, loops, sides in faces:
         groups = None
         if sides:
             p, t, n = _grid_mesh(surf, bounds, reverse, sides, samples)
+        elif sides is None:
+            p, t, n = _trim_mesh(surf, bounds, reverse, loops, samples)
         else:
             p, t, n, groups = _plane_mesh(surf, reverse, loops, samples)
         # A pole row emits triangles, not cell pairs, so it cannot be re-read as
@@ -2253,6 +2571,11 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
         pole = any(sides[k]["pole"] for k in (2, 3)) if sides else False
         if sides:
             run = ["pole" if pole else "grid", len(t)]
+        elif sides is None:
+            # A face triangulated in its own parameter space has no cells to
+            # restore; its triangles go through the generic merge like a pole row,
+            # and must not be read back as coplanar cells.
+            run = ["trim", len(t)]
         elif groups:
             plane = surf.Position()
             run = [
@@ -2268,12 +2591,23 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
                 run.append(
                     [list(plane.XDirection().Coord()), list(plane.YDirection().Coord())]
                 )
+        owners.append(np.full(len(t), len(runs), dtype=np.int64))
         runs.append(run)
         ts.append(
             _append_face(
                 p, t, n, loops, keys, smooth, ps, ns, seams,
-                share=bool(len(loops) > 1 and not sides),
+                share=bool(sides is None or (len(loops) > 1 and not sides)),
             )
+        )
+    if os.environ.get("FB_WIRE_DEBUG"):
+        kinds = {}
+        for run in runs:
+            kinds.setdefault(run[0], [0, 0])
+            kinds[run[0]][0] += 1
+            kinds[run[0]][1] += run[1]
+        print(
+            "[runs] %s, %d triangles"
+            % ({k: tuple(v) for k, v in kinds.items()}, sum(len(x) for x in ts))
         )
     p = np.asarray(np.vstack(ps) * 0.001, dtype=np.float32)
     t = np.vstack(ts)
@@ -2285,6 +2619,8 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
     ):
         raise UnsupportedSurface("winding or single-precision collapse")
     if _boundary_signature(source, triangles) != _boundary_signature(p, t):
+        if os.environ.get("FB_WIRE_DEBUG"):
+            _report_open_edges(p, t, np.concatenate(owners))
         raise UnsupportedSurface("CAD trim connectivity differs from the baseline")
     return (
         p,

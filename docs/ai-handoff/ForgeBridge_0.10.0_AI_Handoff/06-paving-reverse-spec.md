@@ -248,3 +248,103 @@ if _boundary_signature(source, triangles) != _boundary_signature(p, t):
 ### 10.4 测量口径（第四条，仍未解决）
 
 221 的外轮廓顶点数：ref 57、我们 91（凸包统计）。弦长分布 ref 0.13–5.78 / 我们 0.96–5.50，两边都不是等弧长。只要外轮廓的采样与 MoI 不同，`ring_match_auto.py` 的 `identical` 对 221 恒为 0，**任何分区改进都测不出来**。所以顺序必须是：先 10.3（04，有确定收益且可测），再解决外轮廓采样（§二 说 MoI 是 `ceil(边长/容差)` 等弧长，而我们是角度），最后才是 greedy。
+
+## 十一、04 进入 CAD 路径了：面级兜底落地（2026-11-30 第五轮）
+
+### 11.1 结果
+
+```
+bench.py
+05  1224 面  147/201 (73%)      ← 逐字节相同
+221  644 面    0/63  (0%)       ← 逐字节相同
+04  5769 面    0/56  (0%)       ← 13243 → 5769，method 变成 cad_iso_cells_with_planar_trim_outlines
+```
+
+04 的环数 5769 vs MoI 参考 4814（quad 3780/3667、ngon 177/379、三角 1812/768），
+顶点 16256 vs 8088。分数仍是 0/56，但**层高终于对上了**：
+
+```
+axis 1 level 289.840  ours 21  ref 18
+axis 1 level 292.340  ours 45  ref 32
+axis 2 level  59.370  ours  6  ref  6
+```
+
+（上一轮 04 是 13243 面，这三条线一条都不存在。）`identical` 仍是 0，和 221 同一个
+口径问题，见 10.4。
+
+05/221 的输出 md5 与改动前**完全一致**：两件都是 0 refused 面，`tolerant` 分支对它们
+一次都没进。
+
+### 11.2 一个必须记住的坑：`TopTools_IndexedMapOfShape` 会丢方向
+
+把 `_faces` 拆成 `_face_loops` + `_domain_sides` 之后，坏面从 4 个涨到 **107 个**，
+全是「incomplete rectangular domain」。原因：新代码用 `edges.FindKey(key)` 把边取回来
+再做 `BRepAdaptor_Curve2d(edge, face)`，而这张 map 按 TShape 建索引、**同一 TShape
+只存一份**；周期面的接缝两侧是同一条边的正反两个方向，取回来时方向已经归一，两条
+pcurve（u=0 和 u=2π）塌成一条 → `u=0` 侧永远空 → 3 个 side。
+
+修法一行：`edge.Oriented(TopAbs_REVERSED if reversed else TopAbs_FORWARD)`，方向从
+loop 里带过来。修完 107 → 4，与改动前完全一致。
+
+### 11.3 `MakeFace(surf, wire) + BRepMesh` 这条路彻底死掉
+
+`tests/_scratch/trim_probe.py`（本轮新增）把 4 个坏面逐个试了一遍：
+
+```
+face   2  cone  rings 1  uv span [3.324, 1.315]  makeface: valid=False no triangles
+face   3  cyl   rings 1  uv span [6.192, 6.000]  makeface: valid=False no triangles
+face  38  cone  rings 1  uv span [2.059, 0.412]  makeface: valid=False no triangles
+face 398  cyl   rings 2  uv span [6.087, 14.80]   makeface: valid=False no triangles
+```
+
+四档挠度（1e4→1）一个三角都不出。原因不是采样点不在面上（它们就在面上），而是
+**wire 跨过了参数接缝**：接缝处同一条 3D 边在 UV 里是两条，OCCT 建面时无法决定归属，
+面 invalid。所以在 UV 平面上建面这条路对周期面同样不通——除非先把 UV 展开。
+
+### 11.4 落地实现：UV 展开 + 平面域三角化 + 只切内部边
+
+`_trim_mesh(surf, bounds, reverse, loops, samples)`：
+
+1. `_surface_uv`：把每个边界样的 3D 点投影到 (u,v)（`GeomAPI_ProjectPointOnSurf`），
+   逐点把 u/v 拉到前一点的同一分支（周期面），再把内环整体平移到外环所在分支。
+   不展开的话，一个 2π 的带子投影出来是「锯齿」，UV 面积 0.028（真实 37）。
+2. 展平后在 `gp_Pln(0,0,0,Z)` 上用 `MakePolygon` + `MakeFace` 建平面域（多环走
+   `maker.Add`，即 `_plane_mesh` 那条已验证的路径），`BRepMesh` 取三角。
+3. `_split_long`：按**弦高**（UV 中点映回曲面 vs 3D 弦中点）逐轮二分。
+   - 只切 `uses > 1` 的边（域内部边），**域边界永远不切**。第一版没这条守卫，
+     边界的加密点邻居不认识，04 直接 1237 条开边、`_boundary_signature` 报
+     「CAD trim connectivity differs from the baseline」。
+   - 按「被标记的边数」做 1/2/3/4 分裂，共享边的中点复用同一个新点，天然协调。
+4. 边界节点用**原始 sample 点**覆盖回去（UV 最近匹配，1e-7 容差），不是 `surf.Value`
+   重算——否则坐标差一个舍入位，`_append_face` 的 `_coordinate_key` 认不出来，墙就
+   焊不上。
+5. 法向 `_surface_points`（`D1` 叉乘，`reverse` 反号），逐三角按 `cross·n` 定向，
+   退化三角丢弃。
+
+`cad_runs` 记 `["trim", n]`；`topology._cad_layout` 把它加进白名单并落到 `else` 分支
+（和 `pole` 一样走 `build_topology` 通用合并，不会被当成共面单元读回）。
+
+### 11.5 剩余的那点开销：整周圆柱的接缝三角
+
+4 个坏面都是**小特征**：face 3 是 r=1.65 的整周圆柱（3.3×3.3×6），face 398 是
+r=1.25 的通孔壁（2.5×2.5×14.8），face 2/38 是 2–3 mm 的锥面。
+
+整周圆柱展开成矩形后，左右两条边是**同一条 3D 线**，但平面域里是两个独立边界，
+三角化会横跨整个矩形。那种三角在 3D 里是一条穿过圆柱的弦，弦高 = 2r，于是弦高判据
+一直要求细分：face 398 一路从 122 涨到 **3446** 个三角（0.26 mm 网格），四个面合计
+3688，占 04 输出的一半。
+
+本轮的止血办法是给每个 trim 面一个预算上限 `4 × 边界点数`（`_split_long(cap=)`），
+face 398 落在 816，四个面合计 1058。剩下 1812 个「三角多边形」对参考的 768。
+
+真正的修法是**整周带子按 u 分条的结构化网格**（沿 u 生成列、沿 trim 的上下包络生成
+行，接缝处首尾列焊成同一圈顶点），这就是 §四 的 paving 本身；它和 221 的 greedy
+是同一套机器，留到那一步一起做。
+
+### 11.6 下一轮入口（更新）
+
+1. **结构化带子网格**（11.5）：能把 04 从 5769 压到接近 4814；同时对 05/221 惰性。
+2. **外轮廓采样对齐**（10.4）：221 与 04 的 `identical` 都卡在这里，先做这个才能测出
+   任何分区改进。
+3. **221 greedy**（§四 / 10.1）：ref 27 环 = 11 竖超胞 + 5 横超胞 + 7 长条。
+
