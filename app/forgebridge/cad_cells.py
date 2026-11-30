@@ -1070,13 +1070,21 @@ def _centre_lines(holes):
         if typical <= 0:
             return None
         centres = 0.5 * (boxes[:, axis] + boxes[:, axis + 2])
+        # Screw holes ride the tangent lines of the openings beside them: they are
+        # an order of magnitude smaller, the fill crosses them, and one line each
+        # would shatter the field into one cell per screw.
+        small = float(os.environ.get("FB_CENTRE_SMALL", "0"))
+        if small > 0:
+            centres = centres[size >= small * typical]
+            if len(centres) < 2:
+                return None
         # Every opening contributes its centre line: an opening the fill crosses
         # would sit whole inside one cell and leave that cell with a hole, which
         # a single-ring face cannot express.
         keep = np.sort(centres)
         if len(keep) < 2:
             return None
-        gap = 0.25 * typical
+        gap = float(os.environ.get("FB_CENTRE_GAP", "0.25")) * typical
         merged = [float(keep[0])]
         for value in keep[1:]:
             if value - merged[-1] > gap:
@@ -1484,6 +1492,49 @@ def _merge_open_cells(labels, neighbours, tri, marks):
     return np.unique(roots[labels], return_inverse=True)[1].astype(np.int64)
 
 
+def _merge_rings(labels, neighbours, tri):
+    """Weld neighbouring cells for as long as their union is still one ring."""
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    count = int(labels.max()) + 1
+    parent = list(range(count))
+    rows = {g: np.flatnonzero(labels == g) for g in range(count)}
+    for _pass in range(8):
+        shared = {}
+        for row, group in enumerate(labels.tolist()):
+            for near in neighbours[row].tolist():
+                if near < 0:
+                    continue
+                other = int(labels[near])
+                if other == group:
+                    continue
+                a, b = find(group), find(other)
+                if a == b:
+                    continue
+                key = (min(a, b), max(a, b))
+                shared[key] = shared.get(key, 0) + 1
+        merged = False
+        for (a, b), _uses in sorted(shared.items(), key=lambda kv: -kv[1]):
+            left, right = find(a), find(b)
+            if left == right:
+                continue
+            union = np.concatenate([rows[left], rows[right]])
+            if not _ring_closes(tri[union]):
+                continue
+            parent[right] = left
+            rows[left] = union
+            del rows[right]
+            merged = True
+        if not merged:
+            break
+    roots = np.array([find(i) for i in range(count)], dtype=np.int64)
+    return np.unique(roots[labels], return_inverse=True)[1].astype(np.int64)
+
+
 def _plane_loops(plane, bounds):
     """Plane-plane rings and the supercell of the openings, in plane UV."""
     xu, yv, origin = _paving_axes(plane)
@@ -1705,6 +1756,11 @@ def _plane_groups(plane, pos, tri, bounds, lattice=None, lines=None, spans=None,
             # "no opening on one side" test only stands in for it.
             if spans is None and weld:
                 labels = _merge_open_cells(labels, neighbours, tri, _opening_marks(uv, holes))
+            # The supercell already is the partition MoI exports; only the
+            # opening-centre decomposition needs the weld pass.
+            if (lattice is None and lines is not None
+                    and os.environ.get("FB_MERGE_RINGS", "1") != "0"):
+                labels = _merge_rings(labels, neighbours, tri)
 
     if labels is None:
         # Distance to the opening outline itself, not to its centroid: on a honeycomb
@@ -1994,7 +2050,7 @@ def _cut_cell(rect, hole, tol):
     return np.asarray(ring, dtype=float)
 
 
-def _rim_cells(holes, low, high, tol=1e-7):
+def _rim_cells(holes, low, high, tol=1e-7, lines=None):
     """Pave an irregular opening field on the openings' own extents.
 
     Every opening contributes its u and v extents as global lines, exactly like
@@ -2014,8 +2070,14 @@ def _rim_cells(holes, low, high, tol=1e-7):
         with open("%s_%d.csv" % (target, len(holes)), "w", encoding="utf-8") as handle:
             for row in boxes:
                 handle.write("%.3f,%.3f,%.3f,%.3f\n" % tuple(row))
-    xs = np.unique(np.r_[boxes[:, 0], boxes[:, 1], low[0], high[0]])
-    zs = np.unique(np.r_[boxes[:, 2], boxes[:, 3], low[1], high[1]])
+    if lines is None:
+        xs = np.unique(np.r_[boxes[:, 0], boxes[:, 1], low[0], high[0]])
+        zs = np.unique(np.r_[boxes[:, 2], boxes[:, 3], low[1], high[1]])
+    else:
+        # Opening centre lines instead of tangents: every opening is crossed by
+        # its own line, so no cell can enclose one and every cell closes.
+        xs = np.unique(np.r_[np.asarray(lines[0], dtype=float), low[0], high[0]])
+        zs = np.unique(np.r_[np.asarray(lines[1], dtype=float), low[1], high[1]])
     rings = []
     for j in range(len(zs) - 1):
         for i in range(len(xs) - 1):
@@ -2362,12 +2424,11 @@ def _plane_mesh(plane, reverse, loops, samples):
             if os.environ.get("FB_NO_LATTICE")
             else _opening_lattice(holes, _paving_shift(reverse))
         )
-        if (
-            lattice is None
-            and os.environ.get("FB_RIM_LINES")
-            and not os.environ.get("FB_NO_RIM_CELLS")
-        ):
-            cells = _rim_cells(holes, plane_uv.min(axis=0), plane_uv.max(axis=0))
+        rim_mode = os.environ.get("FB_RIM_LINES")
+        if lattice is None and rim_mode and not os.environ.get("FB_NO_RIM_CELLS"):
+            grid = _centre_lines(holes) if rim_mode == "centre" else None
+            cells = _rim_cells(holes, plane_uv.min(axis=0), plane_uv.max(axis=0),
+                               lines=grid)
             if cells is not None:
                 built = _rim_face(plane, reverse, cells[0], bounds, cells[1], cells[2])
                 if built is not None:
