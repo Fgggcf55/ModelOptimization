@@ -1,0 +1,145 @@
+param([string]$Json, [string]$Out)
+
+# Plain-ASCII renderer: every string it draws comes from the JSON (UTF-8),
+# so no non-ASCII ever lives in this file.
+Add-Type -AssemblyName System.Drawing
+
+$raw = [System.IO.File]::ReadAllText($Json, [System.Text.Encoding]::UTF8)
+$d = $raw | ConvertFrom-Json
+
+function Col([string]$hex) { [System.Drawing.ColorTranslator]::FromHtml($hex) }
+function MakeFont([double]$size, $bold) {
+    $st = [System.Drawing.FontStyle]::Regular
+    if ($bold -eq $true -or $bold -eq 1) { $st = [System.Drawing.FontStyle]::Bold }
+    return New-Object System.Drawing.Font("Microsoft YaHei", [single]$size, $st, [System.Drawing.GraphicsUnit]::Pixel)
+}
+
+$W = [int]$d.width
+$H = [int]$d.height
+$bmp = New-Object System.Drawing.Bitmap($W, $H)
+$g = [System.Drawing.Graphics]::FromImage($bmp)
+$g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+$g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
+$g.Clear((Col $d.bg))
+
+foreach ($t in $d.texts) {
+    $f = MakeFont $t.size $t.bold
+    $b = New-Object System.Drawing.SolidBrush((Col $t.color))
+    $g.DrawString([string]$t.text, $f, $b, [single]$t.x, [single]$t.y)
+    $f.Dispose(); $b.Dispose()
+}
+
+foreach ($p in $d.panels) {
+    $x = [single]$p.x; $y = [single]$p.y; $w = [single]$p.w; $h = [single]$p.h
+
+    $bg = New-Object System.Drawing.SolidBrush((Col "#F8FAFC"))
+    $bd = New-Object System.Drawing.Pen((Col "#E2E8F0"), 1)
+    $g.FillRectangle($bg, $x, $y, $w, $h)
+    $g.DrawRectangle($bd, [single]$x, [single]$y, [single]$w, [single]$h)
+    $bg.Dispose(); $bd.Dispose()
+
+    $f = MakeFont 18 $true
+    $b = New-Object System.Drawing.SolidBrush((Col "#0F172A"))
+    $g.DrawString([string]$p.title, $f, $b, [single]($x + 20), [single]($y + 14))
+    $f.Dispose(); $b.Dispose()
+
+    $f = MakeFont 13.5 $false
+    $b = New-Object System.Drawing.SolidBrush((Col "#64748B"))
+    $g.DrawString([string]$p.note, $f, $b, [single]($x + 20), [single]($y + 42))
+    $f.Dispose(); $b.Dispose()
+
+    # plot rectangle, then fit the part's bounding box inside it
+    $px0 = $x + 34; $py0 = $y + 78
+    $pw = $w - 68; $ph = $h - 78 - 60
+    $bx0 = [double]$p.bbox[0]; $bz0 = [double]$p.bbox[1]
+    $bx1 = [double]$p.bbox[2]; $bz1 = [double]$p.bbox[3]
+    $sx = $pw / ($bx1 - $bx0); $sy = $ph / ($bz1 - $bz0)
+    if ($sx -lt $sy) { $s = $sx } else { $s = $sy }
+    $ox = $px0 + ($pw - ($bx1 - $bx0) * $s) / 2
+    $oy = $py0 + ($ph - ($bz1 - $bz0) * $s) / 2
+
+    # plate footprint
+    $frame = New-Object System.Drawing.Pen((Col "#E2E8F0"), 1)
+    $g.DrawRectangle($frame, [single]($ox - 8), [single]($oy - 8),
+        [single](($bx1 - $bx0) * $s + 16), [single](($bz1 - $bz0) * $s + 16))
+    $frame.Dispose()
+
+    foreach ($poly in $p.polys) {
+        $n = $poly.pts.Count
+        $pts = New-Object 'System.Drawing.PointF[]' $n
+        for ($i = 0; $i -lt $n; $i++) {
+            $q = $poly.pts[$i]
+            $pts[$i] = New-Object System.Drawing.PointF(
+                [single]($ox + ([double]$q[0] - $bx0) * $s),
+                [single]($oy + ($bz1 - [double]$q[1]) * $s))
+        }
+        $path = New-Object System.Drawing.Drawing2D.GraphicsPath
+        $path.FillMode = [System.Drawing.Drawing2D.FillMode]::Winding
+        $path.AddPolygon($pts)
+        $fb = New-Object System.Drawing.SolidBrush((Col $poly.fill))
+        $pen = New-Object System.Drawing.Pen((Col $poly.stroke), [single]$poly.width)
+        $pen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
+        $g.FillPath($fb, $path)
+        $g.DrawPath($pen, $path)
+        $fb.Dispose(); $pen.Dispose(); $path.Dispose()
+    }
+
+    # dashed cut lines, drawn on top, with a small chip label
+    foreach ($m in $p.marks) {
+        $xp = [single]($ox + ([double]$m.at - $bx0) * $s)
+        $pen = New-Object System.Drawing.Pen((Col $m.color), [single]1.6)
+        $pen.DashPattern = [single[]]@(5, 4)
+        $g.DrawLine($pen, $xp, [single]($oy - 6), $xp, [single]($oy + ($bz1 - $bz0) * $s + 6))
+        $pen.Dispose()
+
+        $f = MakeFont 12.5 $true
+        $b = New-Object System.Drawing.SolidBrush((Col $m.color))
+        $sz = $g.MeasureString([string]$m.label, $f)
+        $tw = [single]$sz.Width; $th = [single]$sz.Height
+        $cx = $xp - $tw / 2
+        $cy = [single]($oy + ($bz1 - $bz0) * $s + 10)
+        $chip = New-Object System.Drawing.SolidBrush((Col "#FFFFFF"))
+        $g.FillRectangle($chip, [single]($cx - 4), [single]($cy - 1), [single]($tw + 8), [single]($th - 2))
+        $g.DrawString([string]$m.label, $f, $b, $cx, $cy)
+        $chip.Dispose(); $f.Dispose(); $b.Dispose()
+    }
+
+    $f = MakeFont 12.5 $false
+    $b = New-Object System.Drawing.SolidBrush((Col "#64748B"))
+    $g.DrawString([string]$p.foot, $f, $b, [single]($x + 20), [single]($y + $h - 28))
+    $f.Dispose(); $b.Dispose()
+}
+
+$c = $d.card
+$cx = [single]$c.x; $cy = [single]$c.y; $cw = [single]$c.w; $ch = [single]$c.h
+$bg = New-Object System.Drawing.SolidBrush((Col "#FFFFFF"))
+$bd = New-Object System.Drawing.Pen((Col "#E2E8F0"), 1)
+$g.FillRectangle($bg, $cx, $cy, $cw, $ch)
+$g.DrawRectangle($bd, [single]$cx, [single]$cy, [single]$cw, [single]$ch)
+$bg.Dispose(); $bd.Dispose()
+
+$f = MakeFont 18 $true
+$b = New-Object System.Drawing.SolidBrush((Col "#0F172A"))
+$g.DrawString([string]$c.title, $f, $b, [single]($cx + 24), [single]($cy + 16))
+$f.Dispose(); $b.Dispose()
+
+$yy = $cy + 50
+foreach ($ln in $c.lines) {
+    $ind = 0
+    if ($null -ne $ln.indent) { $ind = [double]$ln.indent }
+    if ($null -ne $ln.gap) { $yy = $yy + [double]$ln.gap }
+    $f = MakeFont $ln.size $ln.bold
+    $b = New-Object System.Drawing.SolidBrush((Col $ln.color))
+    if ([string]$ln.text -ne "") {
+        $g.DrawString([string]$ln.text, $f, $b, [single]($cx + 24 + $ind), $yy)
+    }
+    $yy = $yy + $f.GetHeight($g) + 2
+    $f.Dispose(); $b.Dispose()
+}
+
+$dir = Split-Path -Parent $Out
+if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+$bmp.Save($Out, [System.Drawing.Imaging.ImageFormat]::Png)
+$g.Dispose()
+$bmp.Dispose()
+Write-Output ("saved " + $Out)
