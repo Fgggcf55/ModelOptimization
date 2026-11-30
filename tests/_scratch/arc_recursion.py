@@ -43,6 +43,10 @@ CLOSED_COST = float(__import__("os").environ.get("CLOSED_COST", "0.0"))
 # direction only flips when the plate's width passes its height.  So the length
 # of the cut line belongs in the score; this weight asks how much.
 CUT_WEIGHT = float(__import__("os").environ.get("CUT_WEIGHT", "0.0"))
+# Which three lengths the score averages: the ring neighbours of the edge
+# ("ring", the reading from section 21), or the two pieces the cut leaves plus
+# the edge itself ("rim", the reading the single-hole probes support).
+COST_MODE = __import__("os").environ.get("COST_MODE", "ring")
 SCALE = 30.0 / TOL
 
 
@@ -293,7 +297,12 @@ def candidates(region, verbose=False):
                 continue
             prev = rs[k - 1]
             nxt = rs[(k + 1) % len(rs)]
-            cost = (prev[2]["len"] + e["len"] + nxt[2]["len"]) / 3.0 * SCALE
+            if COST_MODE == "rim":
+                # the three sides of the cell the cut would create: the edge
+                # itself, and the two pieces the cut leaves either side
+                cost = (e["len"] + span_of(region, e["mid"], e["nrm"])) / 3.0 * SCALE
+            else:
+                cost = (prev[2]["len"] + e["len"] + nxt[2]["len"]) / 3.0 * SCALE
             cost += pen(turn_at(ring["pts"][(i - 1) % n], ring["pts"][i],
                                 ring["pts"][(i + 1) % n]))
             cost += pen(turn_at(ring["pts"][(j - 1) % n], ring["pts"][j],
