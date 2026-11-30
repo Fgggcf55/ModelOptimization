@@ -74,8 +74,34 @@ def load(index):
             uv = polyline(cc._plane_uv(surf, np.asarray(samples, dtype=float)))
             length = float(np.sum(np.hypot(*(uv[1:] - uv[:-1]).T)))
             mid, tangent = along(uv, 0.5)
+            # The *true* parameter midpoint and its tangent.  The polyline's own
+            # half-length point lands on a sample, and the chord there is up to
+            # half a sampling step off the tangent -- 4.3 degrees on a 6.7 radius
+            # arc, which is enough to miss a vertical cut.  MoI reads the curve
+            # (ComputeBinormal), so the cut is the real normal.
+            f, l = curve.FirstParameter(), curve.LastParameter()
+            if l > f:
+                m = 0.5 * (f + l)
+                h = 1e-5 * (l - f)
+                a = curve.Value(m)
+                b = curve.Value(min(m + h, l))
+                if b.Distance(a) < 1e-12:
+                    b = curve.Value(max(m - h, f))
+                two = cc._plane_uv(surf, np.array([[a.X(), a.Y(), a.Z()],
+                                                   [b.X(), b.Y(), b.Z()]]))
+                t = two[1] - two[0]
+                if np.hypot(*t) > 1e-12:
+                    mid = two[0]
+                    tangent = t / np.hypot(*t)
+                    # a finite difference leaves ~1e-5 of the other component;
+                    # snap it, or an axis-aligned cut reads as a diagonal one
+                    if abs(tangent[0]) < 1e-4:
+                        tangent = np.array([0.0, 1.0 if tangent[1] > 0 else -1.0])
+                    elif abs(tangent[1]) < 1e-4:
+                        tangent = np.array([1.0 if tangent[0] > 0 else -1.0, 0.0])
             ring.append({"uv": uv, "len": length, "mid": np.asarray(mid, float),
-                         "nrm": np.array([-tangent[1], tangent[0]]), "line": line})
+                         "nrm": np.array([-tangent[1], tangent[0]]), "line": line,
+                         "curve": curve, "plane": lambda pts: cc._plane_uv(surf, pts)})
         rings.append(ring)
 
     out = []
