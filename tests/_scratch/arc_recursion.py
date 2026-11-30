@@ -72,12 +72,22 @@ def along(uv, fraction):
     return uv[-1], (uv[-1] - uv[-2]) / max(np.hypot(*(uv[-1] - uv[-2])), 1e-12)
 
 
-def load(index):
-    """Rings as [{'uv', 'len', 'mid', 'nrm', 'line'}], outer CCW, openings CW."""
+P04 = "D:/moi_capture/p04.stp"
+
+
+def load(index, path=P04, pick=None):
+    """Rings as [{'uv', 'len', 'mid', 'nrm', 'line'}], outer CCW, openings CW.
+
+    `index` is a face index in the part; `pick="most_loops"` instead takes the
+    face that carries the most holes, which is how the synthetic plates are
+    read (their index depends on how the boolean happened to build them).
+    """
     reader = STEPControl_Reader()
-    reader.ReadFile("D:/moi_capture/p04.stp")
+    reader.ReadFile(path)
     reader.TransferRoots()
     entries, edges = cc._faces(reader.OneShape(), tolerant=True)
+    if pick == "most_loops":
+        index = max(range(len(entries)), key=lambda i: len(entries[i][3]))
     surf, bounds, reverse, loops, sides = entries[index]
 
     rings = []
