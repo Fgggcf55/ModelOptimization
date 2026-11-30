@@ -161,7 +161,7 @@
   "data": {
     "default": {
       "triangles": 1228,
-      "seconds": 3.19,
+      "seconds": 3.96,
       "result_keys": [
         "angle_degrees",
         "bounds_m",
@@ -327,5 +327,5 @@
   "findings": [],
   "passed": 31,
   "failed": 0,
-  "seconds": 38.18
+  "seconds": 44.86
 }
