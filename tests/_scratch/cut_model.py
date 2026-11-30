@@ -46,6 +46,15 @@ def reference_cells():
     for q in cells:
         q[:, 0] += 284.79          # reference frame -> plane UV
         q[:, 1] = 134.37 - q[:, 1]
+    # 284.79 / 134.37 are rounded to 1e-2, which leaves a constant (-0.0019,
+    # +0.0048) offset against the product's UV.  Any vertex-exact comparison has
+    # to remove it, so pin the outer box onto the product's (0..425, 1.5..75).
+    pts = np.vstack(cells)
+    du = 0.0 - float(pts[:, 0].min())
+    dv = 1.5 - float(pts[:, 1].min())
+    for q in cells:
+        q[:, 0] += du
+        q[:, 1] += dv
     return cells
 
 
