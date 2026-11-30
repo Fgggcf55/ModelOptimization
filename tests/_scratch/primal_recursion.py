@@ -72,6 +72,7 @@ def load(index):
     surf, bounds, reverse, loops, sides = entries[index]
 
     rings = []
+    fid = 0
     for loop in loops:
         pts, tags, starts = [], [], []
         for key, rev in loop:
@@ -90,7 +91,8 @@ def load(index):
             else:
                 starts.append(0)
             pts.extend(uv)
-            tags.append((str(key), line, ends[0], ends[1]))
+            tags.append((str(key), line, ends[0], ends[1], fid))
+            fid += 1
         pts = np.asarray(pts, dtype=float)
         org = [None] * len(pts)
         for start, tag in zip(starts, tags):
@@ -288,7 +290,38 @@ def edge_spans(ring):
     return spans, primal
 
 
-def candidates(region):
+def pair_cuts(ring, spans, turns):
+    """Axis-aligned diameters through two *vertices* of one opening.
+
+    A rounded-rectangle opening whose corner radius is half its width has a
+    single vertex at the top and at the bottom -- it has no horizontal edge at
+    all, so its centre line cannot come from an edge midpoint.  MoI's second
+    branch is the vertex pair (section 21.4).  Flat-sided openings fail the test
+    below on purpose: their extreme vertices span a whole edge, not a point.
+    """
+    pts = ring["pts"]
+    n = len(pts)
+    out = []
+    for vertical in (True, False):
+        vary, same = (1, 0) if vertical else (0, 1)
+        lo = int(np.argmin(pts[:, vary]))
+        hi = int(np.argmax(pts[:, vary]))
+        if abs(float(pts[lo][same] - pts[hi][same])) > 0.5:
+            continue
+        length = float(abs(pts[lo][vary] - pts[hi][vary]))
+        if length < 0.2:
+            continue
+        m = 0.5 * (pts[lo] + pts[hi])
+        d = np.array([0.0, 1.0]) if vertical else np.array([1.0, 0.0])
+        cost = 0.0
+        for k in (lo, hi):
+            cost += ((spans[k - 1] + length + spans[(k + 1) % n]) / 3.0 * SCALE
+                     + pen(turns[k]))
+        out.append((0.5 * cost, m, d, length))
+    return out
+
+
+def candidates(region, pairs=False, order="ring"):
     rows = []
     for ri, ring in enumerate(region):
         spans, primal = edge_spans(ring)
@@ -304,35 +337,46 @@ def candidates(region):
                 continue
             cost = (spans[i - 1] + spans[i] + spans[(i + 1) % n]) / 3.0 * SCALE
             cost += pen(turns[i]) + pen(turns[(i + 1) % n])
-            rows.append((cost, ri, i, a, b, spans[i]))
+            fid = ring["org"][i][4] if ring["org"][i] and len(ring["org"][i]) > 4 else 0
+            e = d / spans[i]
+            m = 0.5 * (a + b)
+            rows.append((cost, ri, fid if order == "file" else i,
+                         np.array([-e[1], e[0]]), m, spans[i], "edge"))
+        if pairs and area(ring["pts"]) < 0:
+            for cost, m, d, length in pair_cuts(ring, spans, turns):
+                fid = 0
+                for o in ring["org"]:
+                    if o is not None and len(o) > 4:
+                        fid = o[4]
+                        break
+                rows.append((cost, ri, fid if order == "file" else -1, d, m, length, "pair"))
     return rows
 
 
 class Recursion:
-    def __init__(self, region, trace=False):
+    def __init__(self, region, trace=False, pairs=False, order="ring"):
         self.region = region
         self.cuts = []
         self.trace = trace
+        self.pairs = pairs
+        self.order = order
         self.cells = []
 
     def run(self, limit=200):
         stack = [self.region]
         while stack:
             region = stack.pop()
-            rows = candidates(region) if len(region) > 1 else []
+            rows = candidates(region, self.pairs, self.order) if len(region) > 1 else []
             if not rows:
                 self.cells.append(region)
                 continue
             rows.sort(key=lambda r: (round(r[0], 6), r[1], r[2]))
-            cost, ri, i, a, b, length = rows[0]
-            e = (b - a) / length
-            d = np.array([-e[1], e[0]])      # the cut runs along the edge normal
-            m = 0.5 * (a + b)
+            cost, ri, tie, d, m, length, kind = rows[0]
             left, right = split_region(region, m, d)
-            self.cuts.append((m, d, a, b, length, cost, len(region)))
+            self.cuts.append((m, d, length, cost, kind))
             if self.trace:
-                print("  %2d cut (%7.2f,%6.2f)-(%7.2f,%6.2f) len %5.2f cost %5d  %d rings -> %d+%d"
-                      % (len(self.cuts), a[0], a[1], b[0], b[1], length, cost, len(region),
+                print("  %2d %-4s (%7.2f,%6.2f) len %6.2f cost %6d  %d rings -> %d+%d"
+                      % (len(self.cuts), kind, m[0], m[1], length, cost, len(region),
                          len(left), len(right)))
             if not left or not right:
                 print("  !! degenerate split")
@@ -348,8 +392,8 @@ class Recursion:
 
 def report(cells, cuts):
     print("cells %d   cuts %d   (reference 18 cells / 16 cuts)" % (len(cells), len(cuts)))
-    us = sorted({round(0.5 * (a[0] + b[0]), 2) for _, d, a, b, _, _, _ in cuts if abs(d[0]) < 1e-6})
-    vs = sorted({round(0.5 * (a[1] + b[1]), 2) for _, d, a, b, _, _, _ in cuts if abs(d[1]) < 1e-6})
+    us = sorted({round(float(m[0]), 2) for m, d, _, _, _ in cuts if abs(d[0]) < 1e-6})
+    vs = sorted({round(float(m[1]), 2) for m, d, _, _, _ in cuts if abs(d[1]) < 1e-6})
     want_u = sorted(u for u, _, _ in VERTICALS)
     want_v = sorted({v for v, _, _ in HORIZONTALS})
     print("  u    %s" % us)
@@ -374,7 +418,9 @@ def main():
     region = load(index)
     print("face %d: %d rings, %d edges" % (index, len(region),
                                            sum(len(r["pts"]) for r in region)))
-    rec = Recursion(region, trace=trace)
+    rec = Recursion(region, trace=trace, pairs="--pairs" in sys.argv,
+                    order="file" if "--order" in sys.argv and
+                    sys.argv[sys.argv.index("--order") + 1] == "file" else "ring")
     cells = rec.run()
     report(cells, rec.cuts)
 
