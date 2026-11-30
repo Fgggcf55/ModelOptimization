@@ -744,6 +744,31 @@ def _nearest_multiple(values, step, origin):
     return np.abs(residual - np.floor(residual) - 0.5) * abs(float(step))
 
 
+def _ring_centre(ring):
+    """Area centroid of a closed polygon, independent of how it was sampled.
+
+    The mean of the ring's points is not the centre of an opening: the same
+    hexagon divided into 7 points on one face and 8 on the other moves that mean
+    by 0.23 mm.  The paving lines are then derived from a shifted centre and no
+    longer touch the openings, so ``_line_spans`` drops every one of them and
+    half the cells merge — exactly the 13-versus-26 ring count on the two sides
+    of the back honeycomb plate.  The shoelace centroid is exact for the polygon
+    however its edges are split into points.
+    """
+    points = np.asarray(ring, dtype=float)
+    nxt = np.roll(points, -1, axis=0)
+    cross = points[:, 0] * nxt[:, 1] - nxt[:, 0] * points[:, 1]
+    area = float(cross.sum())
+    if abs(area) < 1e-12:
+        return points.mean(0)
+    return np.array(
+        [
+            float(((points[:, 0] + nxt[:, 0]) * cross).sum()),
+            float(((points[:, 1] + nxt[:, 1]) * cross).sum()),
+        ]
+    ) / (3.0 * area)
+
+
 def _opening_lattice(holes, shift=""):
     """Orthorhombic supercell of a regular opening field.
 
@@ -759,7 +784,7 @@ def _opening_lattice(holes, shift=""):
     Returns ``(width, height, x0, z0)`` in plane UV, or ``None`` when the field
     is too sparse or too irregular for that reading to be safe.
     """
-    centres = np.array([[h[:, 0].mean(), h[:, 1].mean()] for h in holes])
+    centres = np.array([_ring_centre(h) for h in holes])
     if len(centres) < _LATTICE_MIN_OPENINGS:
         return None
     spread = float(np.ptp(centres[:, 1]))
@@ -1151,6 +1176,8 @@ def _cut_lattice_cells(plane, pos, tri, lines, bounds=()):
                 # boundary is a line MoI leaves to the outline, so drop it whole.
                 del points[keep:]
                 index = {_coordinate_key(p): i for i, p in enumerate(points)}
+                if os.environ.get("FB_WIRE_DEBUG"):
+                    print("[cut] refused axis %d at %.3f" % (axis, value))
             else:
                 tris = split
     if not tris:
@@ -1490,6 +1517,61 @@ def _cut_components(neighbours, tri, uv, spans, tol, holes=()):
     )[1].astype(np.int64)
 
 
+def _edge_components(rows, neighbours):
+    """Edge-connected pieces of one cell, as local labels.
+
+    Vertex contact does not join two pieces of a face: a cell that meets itself
+    at one corner is two rings, one per side of the pinch.
+    """
+    position = {int(global_index): local for local, global_index in enumerate(rows)}
+    parent = list(range(len(rows)))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for local, global_index in enumerate(rows.tolist()):
+        for other in neighbours[global_index].tolist():
+            if other < 0:
+                continue
+            near = position.get(int(other))
+            if near is None:
+                continue
+            a, b = find(local), find(near)
+            if a != b:
+                parent[b] = a
+    roots = {}
+    return np.array(
+        [roots.setdefault(find(i), len(roots)) for i in range(len(rows))],
+        dtype=np.int64,
+    )
+
+
+def _halve_cell(cell, tri, middle, uv, holes):
+    """Cut a cell that surrounds an opening at that opening's own mid-height.
+
+    A cell whose boundary is two rings grew around an opening.  MoI never lets a
+    face carry an opening, so it splits the ring at the opening's mid-height and
+    both halves close; the same cut here turns the annulus into two faces.
+    Returns the two triangle sets, or ``None`` when no cut is available.
+    """
+    if not len(holes):
+        return None
+    centre = uv[tri[cell]].reshape(-1, 2).mean(axis=0)
+    nearest = min(
+        range(len(holes)),
+        key=lambda i: float(np.linalg.norm(_ring_centre(holes[i]) - centre)),
+    )
+    hole = holes[nearest]
+    level = float(hole[:, 1].min() + 0.4 * float(np.ptp(hole[:, 1])))
+    above = middle[cell, 1] >= level
+    if above.all() or not above.any():
+        return None
+    return cell[~above], cell[above]
+
+
 def _plane_groups(plane, pos, tri, bounds, lattice=None, lines=None, spans=None):
     """Group planar triangles into one cell per opening, split above/below it.
 
@@ -1555,21 +1637,57 @@ def _plane_groups(plane, pos, tri, bounds, lattice=None, lines=None, spans=None)
         else:
             labels = _merge_sides(labels, neighbours, _PLANE_CELL_TRIANGLES)
     order = np.argsort(labels, kind="stable")
-    _, counts = np.unique(labels[order], return_counts=True)
+    sorted_labels = labels[order]
     # This layout only pays off when the openings form a regular field: an
     # irregular trim leaves cells too thin to close, and the caller is better
     # served by the plain coplanar merge.
-    ordered = tri[order]
-    broken = 0
-    offset = 0
-    for size in counts.tolist():
-        rows = slice(offset, offset + size)
-        if not _ring_closes(ordered[rows]):
-            broken += size
-        offset += size
-    if broken > 0.10 * len(ordered):
+    #
+    # A cell can also touch itself at a single vertex, where four cuts meet: the
+    # triangles are one label but the boundary is two rings, and a ring is one
+    # face.  Splitting such a cell by shared edges (not shared vertices) is the
+    # whole fix — on the back honeycomb plate two of forty-six cells were pinched
+    # and that sank the other forty-four onto the dense reducer.
+    edges = np.flatnonzero(np.r_[True, sorted_labels[1:] != sorted_labels[:-1]])
+    edges = np.r_[edges, len(order)]
+    kept, counts, failed = [], [], []
+    for start, stop in zip(edges[:-1], edges[1:]):
+        rows = order[start:stop]
+        local = _edge_components(rows, neighbours)
+        for piece in np.unique(local):
+            cell = rows[local == piece]
+            if _ring_closes(tri[cell]):
+                kept.append(cell)
+                counts.append(len(cell))
+                continue
+            # The boundary is more than one ring: the cell grew around an
+            # opening instead of stopping at it.  MoI never lets a face carry an
+            # opening, so cut the cell at that opening's mid-height and keep the
+            # two halves — each of them closes.
+            halves = _halve_cell(cell, tri, middle, uv, holes)
+            if halves is not None:
+                left, right = halves
+                a = _ring_closes(tri[left])
+                b = _ring_closes(tri[right])
+                if a and b:
+                    kept.extend((left, right))
+                    counts.extend((len(left), len(right)))
+                    continue
+                for piece_rows, closes in ((left, a), (right, b)):
+                    if closes:
+                        kept.append(piece_rows)
+                        counts.append(len(piece_rows))
+                    else:
+                        failed.append(len(piece_rows))
+                continue
+            failed.append(len(cell))
+            if os.environ.get("FB_WIRE_DEBUG"):
+                print("[closes] cell %d tris did not close" % len(cell))
+    if os.environ.get("FB_WIRE_DEBUG"):
+        print("[closes] %d cells, %d tris, dropped %d cells %s"
+              % (len(counts), sum(counts), len(failed), failed[:6]))
+    if not kept or sum(failed) > 0.10 * len(tri):
         return None
-    return ordered, [int(c) for c in counts]
+    return tri[np.concatenate(kept)], [int(c) for c in counts]
 
 
 def _plane_mesh(plane, reverse, loops, samples):
@@ -1700,6 +1818,12 @@ def _plane_mesh(plane, reverse, loops, samples):
                 # last row of openings nothing is left to stop the merge.
                 spans = [(0, float(v), -1e18, 1e18) for v in lines[0]]
                 spans += [sp for sp in modes[1]]
+                if os.environ.get("FB_WIRE_DEBUG"):
+                    print("[cuts] %d vertical, %d horizontal lines on a %.1f x %.1f domain"
+                          % (sum(1 for sp in spans if sp[0] == 0),
+                             sum(1 for sp in spans if sp[0] == 1),
+                             float(np.ptp(plane_uv[:, 0])),
+                             float(np.ptp(plane_uv[:, 1]))))
         elif os.environ.get("FB_CENTRE_LINES"):
             lines = _centre_lines(holes)
             cutter = _cut_lattice_edges
@@ -1708,6 +1832,19 @@ def _plane_mesh(plane, reverse, loops, samples):
         split = _plane_groups(plane, pos, tri, bounds, lattice, lines, spans)
         if split is not None:
             tri, groups = split
+            if os.environ.get("FB_WIRE_DEBUG"):
+                print("[groups] %d cells, tris %d" % (len(groups), len(tri)))
+                start = 0
+                sizes = []
+                for size in groups:
+                    piece = pos[tri[start:start + size]]
+                    sizes.append((int(size), round(float(np.ptp(piece[:, 0])), 2),
+                                  round(float(np.ptp(piece[:, 1])), 2)))
+                    start += size
+                sizes.sort(key=lambda s: -s[0])
+                print("[groups] biggest %s" % sizes[:6])
+        elif os.environ.get("FB_WIRE_DEBUG"):
+            print("[groups] none: face stays whole, %d tris" % len(tri))
     # A trim whose wire carries collinear points now and then makes the planner
     # emit a degenerate triangle.  It carries no surface, cannot be oriented and
     # the walls never see it, so drop it for every branch above.
