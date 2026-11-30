@@ -32,8 +32,17 @@ def main():
     ov = ov + (rv.min(axis=0) - ov.min(axis=0))
     print("%-9s %5s %5s %6s %6s" % ("level", "ours", "ref", "canon", "edges"))
     hit = total = 0
-    for axis, level, _ in planar_layers(rv, rf, 3):
-        a = [simplify(r) for r in rings_at(ov, of, axis, level)]
+    layers = planar_layers(rv, rf, 3)
+    ours_layers = planar_layers(ov, of, 512)
+    for axis, level, _ in layers:
+        # Pair layers the same way the score does, or a 0.07 mm offset would show
+        # "ours 0" here and read like a metric bug that is already fixed.
+        gap, near = min(
+            ((abs(l - level), l) for a, l, _ in ours_layers if a == axis),
+            default=(float("inf"), level),
+        )
+        at = near if gap <= 0.5 else level
+        a = [simplify(r) for r in rings_at(ov, of, axis, at)]
         b = [simplify(r) for r in rings_at(rv, rf, axis, level)]
         same = len({canonical(r) for r in a} & {canonical(r) for r in b})
         other = len({ring_edges(r) for r in a} & {ring_edges(r) for r in b})
