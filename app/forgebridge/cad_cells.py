@@ -1614,9 +1614,19 @@ def _plane_mesh(plane, reverse, loops, samples):
         # The wires already carry the CAD boundary points, so this must not add an
         # interior grid: a fine deflection would tessellate the face into thousands
         # of triangles and every one of them then merges into a single n-gon.
-        BRepMesh_IncrementalMesh(face, 1e4, False, 1.0, False)
+        # A very coarse deflection is what keeps this triangulation free of
+        # interior vertices, but a plane with dozens of openings can defeat it and
+        # return no mesh at all — which used to drop the whole face onto the plain
+        # coplanar merge, so the partition never ran.  Step down until the mesher
+        # produces something; the extra interior nodes are harmless because the
+        # cell grouping merges them away.
         loc = TopLoc_Location()
-        mesh = BRep_Tool.Triangulation_s(face, loc)
+        mesh = None
+        for deflection in (1e4, 1e3, 1e2, 10.0, 1.0):
+            BRepMesh_IncrementalMesh(face, deflection, False, 1.0, False)
+            mesh = BRep_Tool.Triangulation_s(face, loc)
+            if mesh is not None and mesh.NbTriangles():
+                break
         if mesh is None or not mesh.NbTriangles():
             raise UnsupportedSurface("trimmed plane did not triangulate")
         pos = np.array(
