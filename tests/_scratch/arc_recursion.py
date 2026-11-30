@@ -81,13 +81,13 @@ def load(index):
     out = []
     for i, ring in enumerate(rings):
         pts, org = [], []
-        for k, e in enumerate(ring):
+        for e in ring:
             uv = e["uv"]
-            if k == 0:
-                pts.append(uv[0])
-            for p in uv[1:]:
+            for k in range(len(uv) - 1):
+                if not pts:
+                    pts.append(uv[k])
                 org.append(e)                 # tag the segment that starts here
-                pts.append(p)
+                pts.append(uv[k + 1])
         if len(pts) > 1 and math.hypot(*(pts[-1] - pts[0])) < 1e-9:
             pts, org = pts[:-1], org[: len(pts) - 1]
         ring_area = area(np.asarray(pts, float))
