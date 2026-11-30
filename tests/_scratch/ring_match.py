@@ -72,14 +72,38 @@ def simplify(ring, tol=1e-3):
 
 
 def canonical(ring, digits=3):
+    """Start-independent, orientation-independent form of one closed ring.
+
+    Reversing the loop has to keep the same first vertex: ``q[::-1]`` starts the
+    reversed cycle at the vertex *before* the minimum, so the same ring stored in
+    the opposite direction never reached the same form and a correct match could
+    read as a miss.  Rolling the reversal by one puts it back on ``q[0]``.
+    """
     q = np.round(np.asarray(ring, dtype=float), digits)
     if len(q) > 1 and np.allclose(q[0], q[-1]):
         q = q[:-1]
     start = int(np.lexsort((q[:, 1], q[:, 0]))[0])
     q = np.roll(q, -start, axis=0)
     forward = tuple(map(tuple, q))
-    backward = tuple(map(tuple, q[::-1]))
+    backward = tuple(map(tuple, np.roll(q[::-1], 1, axis=0)))
     return min(forward, backward)
+
+
+def ring_edges(ring, digits=3):
+    """The ring as a sorted multiset of undirected edges.
+
+    An independent answer to "same ring": it assumes nothing about the starting
+    vertex or the direction of travel, so it can be used to check ``canonical``
+    instead of trusting it.
+    """
+    q = np.round(np.asarray(ring, dtype=float), digits)
+    if len(q) > 1 and np.allclose(q[0], q[-1]):
+        q = q[:-1]
+    pairs = []
+    for i in range(len(q)):
+        a, b = tuple(q[i]), tuple(q[(i + 1) % len(q)])
+        pairs.append((a, b) if a <= b else (b, a))
+    return tuple(sorted(pairs))
 
 
 def compare(ours_path, ref_path, ours_scale, levels):

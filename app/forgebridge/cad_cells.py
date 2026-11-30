@@ -2592,9 +2592,10 @@ def tessellate(encoded, source, triangles, ratio, settings):
     The retry changes the chord envelope of every curved boundary, so the result
     no longer lines up vertex for vertex with a reference meshed at the original
     step: on the back plate the end-face layer sits at 97.04 instead of MoI's
-    96.97, which is outside the 0.05 mm layer tolerance ``ring_match_auto.py``
-    buckets by, so the exact-ring score stays at zero either way.  Set
-    ``FB_NO_REFINE=1`` to get the previous single-attempt behaviour back.
+    96.97.  That is a tessellation difference, not a partition one — the metric
+    pairs the two layers and prints the ``offset`` — but the rings there still
+    differ along the inscribed chords, so the exact-ring score stays at zero.
+    Set ``FB_NO_REFINE=1`` to get the previous single-attempt behaviour back.
     """
     shape = _read_cached_shape(encoded)
     faces, edges = _faces(shape, tolerant=True)

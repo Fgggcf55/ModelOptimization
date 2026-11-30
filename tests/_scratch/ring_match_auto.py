@@ -94,17 +94,30 @@ def main():
     ours = str(aligned)
     ours_faces = faces
     print("ours %d faces, ref %d faces" % (len(ours_faces), len(ref_faces)))
+    layers = planar_layers(ref_verts, ref_faces, 3)
+    ours_layers = planar_layers(verts, faces, 512)
     total_ref = total_hit = 0
-    for axis, level, area in planar_layers(ref_verts, ref_faces, 3):
-        mine = {canonical(simplify(r)) for r in plane_rings(ours, 1.0, level, axis)}
+    for axis, level, area in layers:
+        # Our faces sit on the exact CAD surface while the reference is an
+        # inscribed tessellation, so the same plane can be a few hundredths of a
+        # millimetre apart — a hard 0.05 window then drops the whole layer and
+        # reports "ours 0" for a layer that is there.  Pair the two layers by
+        # nearest height, print the offset, and sample each at its own level.
+        gap, near = min(
+            ((abs(l - level), l) for a, l, _ in ours_layers if a == axis),
+            default=(float("inf"), level),
+        )
+        at = near if gap <= 0.5 else level
+        mine = {canonical(simplify(r)) for r in plane_rings(ours, 1.0, at, axis)}
         theirs = {canonical(simplify(r)) for r in plane_rings(ref, 1.0, level, axis)}
         shared = len(mine & theirs)
         total_ref += len(theirs)
         total_hit += shared
         print(
-            "axis %d level %10.3f  area %9.0f  ours %3d  ref %3d  identical %3d (%.0f%%)"
+            "axis %d level %10.3f  area %9.0f  ours %3d  ref %3d  identical %3d (%.0f%%)%s"
             % (axis, level, area, len(mine), len(theirs), shared,
-               100.0 * shared / max(len(theirs), 1))
+               100.0 * shared / max(len(theirs), 1),
+               "" if abs(at - level) < 1e-9 else "  offset %+.3f" % (at - level))
         )
     if total_ref:
         print("total %d/%d (%.0f%%)" % (total_hit, total_ref, 100.0 * total_hit / total_ref))
