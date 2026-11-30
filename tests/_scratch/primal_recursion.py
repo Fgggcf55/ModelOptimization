@@ -74,7 +74,7 @@ def load(index):
     rings = []
     fid = 0
     for loop in loops:
-        pts, tags, starts = [], [], []
+        pts, org = [], []
         for key, rev in loop:
             edge = edges.FindKey(key)
             curve = BRepAdaptor_Curve(TopoDS.Edge_s(edge))
@@ -84,21 +84,17 @@ def load(index):
             if rev:
                 samples = samples[::-1]
             uv = cc._plane_uv(surf, np.asarray(samples, dtype=float))
-            ends = (tuple(uv[0]), tuple(uv[-1])) if line else (None, None)
-            if pts:
-                uv = uv[1:]
-                starts.append(len(pts) - 1)   # the shared vertex already there
-            else:
-                starts.append(0)
-            pts.extend(uv)
-            tags.append((str(key), line, ends[0], ends[1], fid))
+            for k in range(len(uv) - 1):
+                if not pts:
+                    pts.append(uv[0])
+                # one tag per *chord*: an arc is a chain of chords, and each
+                # chord is an edge of its own on the discretised face
+                org.append((str(key), line, tuple(uv[k]), tuple(uv[k + 1]), fid))
+                pts.append(uv[k + 1])
             fid += 1
         pts = np.asarray(pts, dtype=float)
-        org = [None] * len(pts)
-        for start, tag in zip(starts, tags):
-            org[start] = tag
         while len(pts) > 1 and math.hypot(*(pts[-1] - pts[0])) < 1e-9:
-            pts, org = pts[:-1], org[:-1]
+            pts, org = pts[:-1], org[: len(pts) - 1]
         rings.append((pts, org))
 
     out = []
@@ -270,12 +266,15 @@ def turn_at(a, b, c):
     return ang if cross2(u, v) > 0 else 360.0 - ang
 
 
-def edge_spans(ring):
-    """Chord length per edge, and whether the edge *is* an original line edge.
+def edge_spans(ring, arcs=False):
+    """Chord length per edge, and whether the edge *is* an original edge.
 
-    A cut through a line edge splits it; neither half is the original edge any
-    more, so neither may be cut again.  Without that, the two halves are always
-    the shortest thing in their piece and get halved for ever (section 19.4).
+    A cut through an edge splits it; neither half is the original edge any more,
+    so neither may be cut again.  Without that, the two halves are always the
+    shortest thing in their piece and get halved for ever (section 19.4).
+    `arcs` also admits the chords of an arc: on the discretised face they are
+    edges like any other, and the chord straddling a rounded end is the one whose
+    midpoint is the opening's centre line.
     """
     pts = ring["pts"]
     n = len(pts)
@@ -283,7 +282,7 @@ def edge_spans(ring):
     for i in range(n):
         o = ring["org"][i]
         spans.append(float(math.hypot(*(pts[(i + 1) % n] - pts[i]))))
-        whole = (o is not None and o[1]
+        whole = (o is not None and (o[1] or arcs)
                  and math.hypot(*(pts[i] - o[2])) < 1e-7
                  and math.hypot(*(pts[(i + 1) % n] - o[3])) < 1e-7)
         primal.append(bool(whole))
@@ -321,10 +320,10 @@ def pair_cuts(ring, spans, turns):
     return out
 
 
-def candidates(region, pairs=False, order="ring"):
+def candidates(region, pairs=False, order="ring", arcs=False):
     rows = []
     for ri, ring in enumerate(region):
-        spans, primal = edge_spans(ring)
+        spans, primal = edge_spans(ring, arcs)
         n = len(spans)
         turns = [turn_at(ring["pts"][i - 1], ring["pts"][i], ring["pts"][(i + 1) % n])
                  for i in range(n)]
@@ -354,19 +353,21 @@ def candidates(region, pairs=False, order="ring"):
 
 
 class Recursion:
-    def __init__(self, region, trace=False, pairs=False, order="ring"):
+    def __init__(self, region, trace=False, pairs=False, order="ring", arcs=False):
         self.region = region
         self.cuts = []
         self.trace = trace
         self.pairs = pairs
         self.order = order
+        self.arcs = arcs
         self.cells = []
 
     def run(self, limit=200):
         stack = [self.region]
         while stack:
             region = stack.pop()
-            rows = candidates(region, self.pairs, self.order) if len(region) > 1 else []
+            rows = candidates(region, self.pairs, self.order,
+                              self.arcs) if len(region) > 1 else []
             if not rows:
                 self.cells.append(region)
                 continue
@@ -418,7 +419,7 @@ def main():
     region = load(index)
     print("face %d: %d rings, %d edges" % (index, len(region),
                                            sum(len(r["pts"]) for r in region)))
-    rec = Recursion(region, trace=trace, pairs="--pairs" in sys.argv,
+    rec = Recursion(region, trace=trace, pairs="--pairs" in sys.argv, arcs="--arcs" in sys.argv,
                     order="file" if "--order" in sys.argv and
                     sys.argv[sys.argv.index("--order") + 1] == "file" else "ring")
     cells = rec.run()
