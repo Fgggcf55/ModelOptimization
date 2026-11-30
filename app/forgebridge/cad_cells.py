@@ -1069,7 +1069,7 @@ def _centre_lines(holes):
         typical = float(np.median(size))
         if typical <= 0:
             return None
-        centres = 0.5 * (boxes[:, axis] + boxes[:, axis + 2])
+        centres = 0.5 * (boxes[:, 2 * axis] + boxes[:, 2 * axis + 1])
         # Screw holes ride the tangent lines of the openings beside them: they are
         # an order of magnitude smaller, the fill crosses them, and one line each
         # would shatter the field into one cell per screw.
@@ -2050,6 +2050,198 @@ def _cut_cell(rect, hole, tol):
     return np.asarray(ring, dtype=float)
 
 
+_RING_QUANTUM = 1e-7
+
+
+def _ring_key(point):
+    """Integer key of a uv point, so two rings built apart still share vertices."""
+    return (int(round(float(point[0]) / _RING_QUANTUM)),
+            int(round(float(point[1]) / _RING_QUANTUM)))
+
+
+def _ring_area(ring):
+    q = np.asarray(ring, dtype=float)
+    return 0.5 * float(np.dot(q[:, 0], np.roll(q[:, 1], -1))
+                       - np.dot(q[:, 1], np.roll(q[:, 0], -1)))
+
+
+def _split_edges(ring, nodes, tol):
+    """Directed edges of a ring, split wherever another ring's vertex lands on it."""
+    points = [(float(p[0]), float(p[1])) for p in ring]
+    out = []
+    for index, a in enumerate(points):
+        b = points[(index + 1) % len(points)]
+        span = (b[0] - a[0], b[1] - a[1])
+        length2 = span[0] ** 2 + span[1] ** 2
+        cuts = []
+        if length2 > 0.0:
+            low = (min(a[0], b[0]) - tol, min(a[1], b[1]) - tol)
+            high = (max(a[0], b[0]) + tol, max(a[1], b[1]) + tol)
+            for c in nodes:
+                if c[0] < low[0] or c[0] > high[0] or c[1] < low[1] or c[1] > high[1]:
+                    continue
+                t = ((c[0] - a[0]) * span[0] + (c[1] - a[1]) * span[1]) / length2
+                if not 1e-9 < t < 1.0 - 1e-9:
+                    continue
+                off = abs((c[0] - a[0]) * span[1] - (c[1] - a[1]) * span[0]) / math.sqrt(length2)
+                if off <= tol:
+                    cuts.append((t, c))
+        node = a
+        for _, c in sorted(cuts):
+            out.append((node, c, index))
+            node = c
+        out.append((node, b, index))
+    return out
+
+
+def _ring_union(one, two, tol=1e-6):
+    """The two rings' union when it is still a single closed ring, else ``None``.
+
+    Cells are built edge by edge on a shared grid, so their union is exactly
+    "cancel the boundary stretch they have in common, then chain what is left".
+    If the chain needs more than one loop the union has a hole (an opening the
+    pair would swallow), which one face cannot express — and that is precisely
+    where the export keeps a line instead of merging across it.
+    """
+    a = [(float(p[0]), float(p[1])) for p in one]
+    b = [(float(p[0]), float(p[1])) for p in two]
+    if _ring_area(a) < 0.0:
+        a.reverse()
+    if _ring_area(b) < 0.0:
+        b.reverse()
+    nodes = {}
+    for points in (a, b):
+        for point in points:
+            nodes.setdefault(_ring_key(point), point)
+    plain = list(nodes.values())
+    edges = _split_edges(a, plain, tol)
+    # Both rings run counter-clockwise, so the stretch they share already comes
+    # along one in each direction and cancels when the edges are counted.
+    edges += _split_edges(b, plain, tol)
+    where = {}
+    for x, y, owner in edges:
+        where.setdefault(_ring_key(x), nodes.get(_ring_key(x), x))
+        where.setdefault(_ring_key(y), nodes.get(_ring_key(y), y))
+    count = collections.Counter()
+    for x, y, _ in edges:
+        count[(_ring_key(x), _ring_key(y))] += 1
+    keep = []
+    for x, y, _ in edges:
+        key = (_ring_key(x), _ring_key(y))
+        back = (key[1], key[0])
+        if count[back] > 0:
+            count[back] -= 1
+            count[key] -= 1
+            continue
+        if count[key] <= 0:
+            continue
+        count[key] -= 1
+        keep.append(key)
+    if not keep:
+        return None
+    following = collections.defaultdict(list)
+    for key in keep:
+        following[key[0]].append(key[1])
+    if any(len(step) > 1 for step in following.values()):
+        # Two ways out of one vertex: the union would pinch itself, which is the
+        # signature of an opening touching the boundary the pair just removed.
+        return None
+    start = keep[0][0]
+    order = [start]
+    node = start
+    for _ in range(len(keep)):
+        step = following.get(node)
+        if not step:
+            return None
+        node = step[0]
+        if node == start:
+            break
+        order.append(node)
+    if len(order) != len(keep) or node != start:
+        return None
+    return np.array([where[key] for key in order], dtype=float)
+
+
+def _shared_length(one, two, tol=1e-6):
+    """Boundary length the two rings have in common."""
+    plain = [(float(p[0]), float(p[1])) for p in np.vstack([one, two])]
+    mine = _split_edges([(float(p[0]), float(p[1])) for p in one], plain, tol)
+    theirs = {(_ring_key(x), _ring_key(y)) for x, y, _ in
+              _split_edges([(float(p[0]), float(p[1])) for p in two], plain, tol)}
+    total = 0.0
+    for x, y, _ in mine:
+        if (_ring_key(y), _ring_key(x)) in theirs:
+            total += math.hypot(y[0] - x[0], y[1] - x[1])
+    return total
+
+
+def _merge_cell_rings(rings, tol=1e-6, limit=4000):
+    """Weld neighbouring cells while their union is still one ring.
+
+    The export does not keep every paving line: on the panel's main face the
+    openings give 13 x 3 fine cells and the export ships 18, because a line
+    disappears wherever the material on both sides of it is still a single
+    outline.  Longest shared boundary first, so a wide web closes before a
+    narrow one is considered, and one attempt per pair — a union that fails is
+    final, its hole never goes away.
+    """
+    live = [np.asarray(ring, dtype=float) for ring in rings]
+    if len(live) < 2:
+        return live
+    trial = {"ok": 0, "no": 0}
+
+    def edges_of(ring):
+        q = [(float(p[0]), float(p[1])) for p in ring]
+        keys = []
+        for index in range(len(q)):
+            here = _ring_key(q[index])
+            there = _ring_key(q[(index + 1) % len(q)])
+            keys.append((here, there) if here <= there else (there, here))
+        return set(keys)
+
+    while True:
+        owner = collections.defaultdict(list)
+        for index, ring in enumerate(live):
+            for key in edges_of(ring):
+                owner[key].append(index)
+        candidates = []
+        for key, ids in owner.items():
+            if len(ids) == 2:
+                candidates.append((ids[0], ids[1]))
+        if not candidates:
+            break
+        pairs = {}
+        for i, j in candidates:
+            pairs[(min(i, j), max(i, j))] = None
+        scored = []
+        for i, j in pairs:
+            length = _shared_length(live[i], live[j], tol)
+            if length > 0.0:
+                scored.append((length, i, j))
+        scored.sort(key=lambda row: -row[0])
+        merged = 0
+        dead = set()
+        for length, i, j in scored[:limit]:
+            if i in dead or j in dead:
+                continue
+            union = _ring_union(live[i], live[j], tol)
+            if union is None:
+                trial["no"] += 1
+                continue
+            trial["ok"] += 1
+            live[i] = union
+            live[j] = None
+            dead.add(j)
+            merged += 1
+        live = [ring for ring in live if ring is not None]
+        if not merged:
+            break
+    if os.environ.get("FB_WIRE_DEBUG"):
+        print("[weld] %d rings -> %d (union ok %d, refused %d)"
+              % (len(rings), len(live), trial["ok"], trial["no"]))
+    return live
+
+
 def _rim_cells(holes, low, high, tol=1e-7, lines=None):
     """Pave an irregular opening field on the openings' own extents.
 
@@ -2430,7 +2622,10 @@ def _plane_mesh(plane, reverse, loops, samples):
             cells = _rim_cells(holes, plane_uv.min(axis=0), plane_uv.max(axis=0),
                                lines=grid)
             if cells is not None:
-                built = _rim_face(plane, reverse, cells[0], bounds, cells[1], cells[2])
+                rings = cells[0]
+                if os.environ.get("FB_MERGE_CELLS"):
+                    rings = _merge_cell_rings(rings)
+                built = _rim_face(plane, reverse, rings, bounds, cells[1], cells[2])
                 if built is not None:
                     if os.environ.get("FB_WIRE_DEBUG"):
                         print("[rim] %d holes -> %d cells, %d tris"

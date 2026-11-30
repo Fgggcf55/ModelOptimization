@@ -190,7 +190,7 @@
     {
       "check": "crossdrive.external_dir",
       "ok": true,
-      "detail": "E:\\_fbtest_cad_home\\projects\\6e169b46-0478-4179-b0c9-988ec1aa919f"
+      "detail": "E:\\_fbtest_cad_home\\projects\\552b5ff2-3411-48b9-a6bf-210d7dcd2f4d"
     },
     {
       "check": "crossdrive.reopen_triangles",
@@ -264,5 +264,5 @@
   ],
   "passed": 48,
   "failed": 0,
-  "seconds": 89.78
+  "seconds": 89.63
 }
