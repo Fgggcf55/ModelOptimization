@@ -1670,6 +1670,13 @@ def _plane_mesh(plane, reverse, loops, samples):
             if os.environ.get("FB_NO_LATTICE")
             else _opening_lattice(holes, _paving_shift(reverse))
         )
+        if os.environ.get("FB_WIRE_DEBUG") and len(holes) >= 3:
+            print(
+                "[lattice] %d holes -> %s %s"
+                % (len(holes), "none" if lattice is None else "cell",
+                   "" if lattice is None else
+                   "pitch %.3f x %.3f at (%.3f, %.3f)" % lattice)
+            )
         lines = None
         cutter = None
         spans = None
@@ -1990,11 +1997,78 @@ def _read_cached_shape(encoded):
     return shape
 
 
+REFINE_FLOOR = 1.0
+REFINE_ROUNDS = 3
+
+
+def _refinable(message):
+    """A failure that a finer angular step can cure.
+
+    Sampling too coarsely makes the rebuilt polygonal wires cross where the CAD
+    face has a clearance narrower than the chord sag, and BRepMesh then returns
+    nothing.  A budget complaint is the opposite: refining only makes it worse,
+    and an unreadable record has nothing to sample.
+    """
+    return not ("budget" in message or "曲面记录" in message)
+
+
 def tessellate(encoded, source, triangles, ratio, settings):
+    """Tessellate the CAD faces into iso cells, refining the step if a face fails.
+
+    One face that cannot be triangulated used to drop the whole part onto the
+    dense triangle reducer, which loses the partition everywhere: on the back
+    honeycomb plate a single 65-ring face sank the other 506.  A failed face is
+    nearly always a clearance narrower than the chord sag, so halving the angular
+    step resolves it; the retry repeats the whole part, because every face shares
+    its boundary samples with the walls and they must agree.
+
+    The retry changes the chord envelope of every curved boundary, so the result
+    no longer lines up vertex for vertex with a reference meshed at the original
+    step: on the back plate the end-face layer sits at 97.04 instead of MoI's
+    96.97, which is outside the 0.05 mm layer tolerance ``ring_match_auto.py``
+    buckets by, so the exact-ring score stays at zero either way.  Set
+    ``FB_NO_REFINE=1`` to get the previous single-attempt behaviour back.
+    """
     shape = _read_cached_shape(encoded)
     faces, edges = _faces(shape)
+    attempt = settings
+    refined = None
+    trace = {}
+    rounds = 0 if os.environ.get("FB_NO_REFINE") else REFINE_ROUNDS
+    last = None
+    for _ in range(rounds + 1):
+        try:
+            result = _tessellate_once(
+                shape, faces, edges, source, triangles, ratio, attempt, trace
+            )
+        except UnsupportedSurface as exc:
+            last = exc
+            used = trace.get("angle")
+            if (
+                used is None
+                or used <= REFINE_FLOOR
+                or not _refinable(str(exc))
+            ):
+                raise
+            if refined is None:
+                refined = used
+            attempt = (max(REFINE_FLOOR, used * 0.5), attempt[1], attempt[2])
+            trace = {}
+            continue
+        if refined is not None:
+            parameters = result[3]["cad_parameters"]
+            parameters["angle_refined_from_deg"] = refined
+            parameters["angle_refined_by"] = (
+                "a face could not be triangulated at the requested step"
+            )
+        return result
+    raise last
+
+
+def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, trace):
     angle, small, rough = settings
     policy = (angle or (MOI_DEFAULT_ANGLE if ratio >= 1. else slider_angle(ratio)), small, rough)
+    trace["angle"] = policy[0]
     budget = len(triangles)
     extras = {}
     counts, estimate = _grid_counts(faces, edges, policy, budget, extras)
@@ -2016,6 +2090,7 @@ def tessellate(encoded, source, triangles, ratio, settings):
                 else:
                     lo = mid
         policy = (hi, small, rough)
+        trace["angle"] = policy[0]
         # Every probe overwrites the per-side cell counts, and the last probe may be
         # a rejected one; re-read the accepted policy so counts and cells agree.
         counts, estimate = _grid_counts(faces, edges, policy, budget, extras)

@@ -110,4 +110,5 @@ def main():
         print("total %d/%d (%.0f%%)" % (total_hit, total_ref, 100.0 * total_hit / total_ref))
 
 
-main()
+if __name__ == '__main__':
+    main()
