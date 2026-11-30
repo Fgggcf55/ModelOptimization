@@ -118,7 +118,7 @@ def cut_axis(e):
 
 
 def usable(region, dead_rings, dead_edges, lines_only=False, arcs_first=False,
-           need_arcs=False):
+           need_arcs=False, no_h=False):
     skip = outer_index(region)
     for ri in [k for k in range(len(region)) if k != skip]:
         ring = region[ri]
@@ -153,6 +153,8 @@ def usable(region, dead_rings, dead_edges, lines_only=False, arcs_first=False,
             d = e["nrm"] / max(float(np.hypot(*e["nrm"])), 1e-12)
             if abs(d[0]) > 1e-6 and abs(d[1]) > 1e-6:
                 continue
+            if no_h and abs(d[1]) < 1e-6:
+                continue                 # section 39: MoI never cuts a hole's H line
             trial = ar.split_region(region, e["mid"], d)
             if trial and len(trial) == 2 and all(trial):
                 return ri, i, j, e, d
@@ -160,7 +162,7 @@ def usable(region, dead_rings, dead_edges, lines_only=False, arcs_first=False,
 
 
 def run(lines_only=False, limit=LIMIT, trace=False, arcs_first=False,
-        need_arcs=False):
+        need_arcs=False, no_h=False):
     regions = [ar.load(288)]
     cuts = []
     dead_rings, dead_edges = set(), set()
@@ -172,7 +174,7 @@ def run(lines_only=False, limit=LIMIT, trace=False, arcs_first=False,
         k = live[0]
         region = regions[k]
         pick = usable(region, dead_rings, dead_edges, lines_only, arcs_first,
-                      need_arcs)
+                      need_arcs, no_h)
         if pick is None:
             regions.append(regions.pop(k))
             stall += 1
@@ -205,15 +207,17 @@ def main():
     lines_only = "--lines" in sys.argv
     arcs_first = "--arcs-first" in sys.argv
     need_arcs = "--need-arcs" in sys.argv
+    no_h = "--no-h" in sys.argv
     if "--no-dead" in sys.argv:
         DEAD = False
     t0 = time.time()
     regions, cuts = run(lines_only, trace="-v" in sys.argv, arcs_first=arcs_first,
-                        need_arcs=need_arcs)
+                        need_arcs=need_arcs, no_h=no_h)
     st = replay.score(regions, cuts)
     print("%s%s%s -> cells %2d  cuts %2d  u %2d/12  v %d/2  boxes %2d  extra %2d   %.0fs"
           % ("lines only" if lines_only else "lines+arcs",
-             " arcs-first" if arcs_first else (" need-arcs" if need_arcs else ""),
+             " arcs-first" if arcs_first else (" need-arcs" if need_arcs else "")
+             + (" no-h" if no_h else ""),
              "" if DEAD else " no-dead",
              st["cells"], st["cuts"], st["hu"], st["hv"], st["both"], st["extra"],
              time.time() - t0))
