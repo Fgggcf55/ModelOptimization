@@ -36,8 +36,8 @@ OUT_OBJ = "D:/moi_capture/_oracle/p04_x.obj"
 REF_OBJ = "D:/moi_capture/batch_rerun/04_后面板.obj"
 
 
-def boxes_of(path, level):
-    rings = [simplify(r) for r in plane_rings(path, 1.0, level, 1)]
+def boxes_of(path, level, axis=1):
+    rings = [simplify(r) for r in plane_rings(path, 1.0, level, axis)]
     out = [(float(q[:, 0].min()), float(q[:, 0].max()),
             float(q[:, 1].min()), float(q[:, 1].max()), q) for q in rings]
     if not out:
@@ -53,21 +53,25 @@ def boxes_of(path, level):
                    round(b[2] - y0, 2), round(b[3] - y0, 2)) for b in out), area
 
 
-def cells(path, level=None):
-    """Cell boxes on the paved plane.  The export re-origins the part, so the
-    plane's level is found rather than assumed: the paved face is the one
-    carrying the most area."""
+def cells(path, level=None, axis=None):
+    """Cell boxes on the paved plane, best of the three axes.
+
+    The export re-origins the part and, with SwapAxes, may put the plate's plane
+    on any of the three axes, so the plane is found by area rather than assumed.
+    """
     if level is not None:
-        return boxes_of(path, level)[0]
-    ys = []
+        return boxes_of(path, level, 1 if axis is None else axis)[0]
+    pts = []
     for line in open(path, encoding="utf-8", errors="ignore"):
         if line.startswith("v "):
-            ys.append(float(line.split()[2]))
+            pts.append([float(t) for t in line.split()[1:4]])
+    arr = np.array(pts)
     best, out = -1.0, []
-    for lv in {round(min(ys), 3), round(max(ys), 3)}:
-        got, area = boxes_of(path, lv)
-        if area > best:
-            best, out = area, got
+    for ax in ((0, 1, 2) if axis is None else (axis,)):
+        for lv in {round(float(arr[:, ax].min()), 3), round(float(arr[:, ax].max()), 3)}:
+            got, area = boxes_of(path, lv, ax)
+            if area > best:
+                best, out = area, got
     return out
 
 

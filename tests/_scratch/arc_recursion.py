@@ -37,6 +37,12 @@ TOL = 0.0625
 # what the reference does at u=56.  Set CLOSED_COST=1 to score it on its length
 # instead and watch u=56 never get cut at all (section 24.2).
 CLOSED_COST = float(__import__("os").environ.get("CLOSED_COST", "0.0"))
+# How much the cut's own length counts.  The synthetic probes (section 26) show
+# that a lone hole is not cut by its own edge lengths at all: a 20x20, a 24x20,
+# a 20x26 and a 16x26 hole in the same 120x60 plate all cut the same way, and the
+# direction only flips when the plate's width passes its height.  So the length
+# of the cut line belongs in the score; this weight asks how much.
+CUT_WEIGHT = float(__import__("os").environ.get("CUT_WEIGHT", "0.0"))
 SCALE = 30.0 / TOL
 
 
@@ -155,6 +161,59 @@ def runs(ring):
     return out
 
 
+def _inside(region, p):
+    total = 0
+    for ring in region:
+        pts = ring["pts"]
+        n = len(pts)
+        hit = 0
+        for k in range(n):
+            a, b = pts[k], pts[(k + 1) % n]
+            if (a[1] > p[1]) != (b[1] > p[1]):
+                t = (p[1] - a[1]) / (b[1] - a[1])
+                if p[0] < a[0] + t * (b[0] - a[0]):
+                    hit += 1
+        total += hit & 1
+    return total % 2 == 1
+
+
+def span_of(region, m, d):
+    """How much material the cut removes: the length of the line inside it.
+
+    A line through a hole leaves two separate segments, so the pieces between
+    crossings are tested one by one and only the ones inside the material count.
+    """
+    m = np.asarray(m, dtype=float)
+    d = np.asarray(d, dtype=float)
+    ts = []
+    for ring in region:
+        pts = ring["pts"]
+        n = len(pts)
+        for k in range(n):
+            a = pts[k]
+            b = pts[(k + 1) % n]
+            e = b - a
+            den = d[0] * e[1] - d[1] * e[0]
+            if abs(den) < 1e-12:
+                continue
+            w = a - m
+            t = (w[0] * e[1] - w[1] * e[0]) / den
+            s = (w[0] * d[1] - w[1] * d[0]) / den
+            if -1e-9 <= s <= 1.0 + 1e-9:
+                ts.append(t)
+    ts.sort()
+    total = 0.0
+    odd = False
+    for i in range(len(ts) - 1):
+        gap = ts[i + 1] - ts[i]
+        if gap < 1e-9:
+            continue          # a crossing that lands on a vertex toggles twice
+        odd = not odd
+        if odd:
+            total += gap
+    return total
+
+
 def pen(turn):
     if abs(turn - 90.0) < 1e-6:
         return 0.0
@@ -239,6 +298,8 @@ def candidates(region, verbose=False):
                                 ring["pts"][(i + 1) % n]))
             cost += pen(turn_at(ring["pts"][(j - 1) % n], ring["pts"][j],
                                 ring["pts"][(j + 1) % n]))
+            if CUT_WEIGHT:
+                cost += CUT_WEIGHT * span_of(region, e["mid"], e["nrm"])
             rows.append((cost, ri, i, j, e, span))
             # a closed edge is cut from the midpoint of each half, after the
             # split; the halves are as long as the edge's own length would
