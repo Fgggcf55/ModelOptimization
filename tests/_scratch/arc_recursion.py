@@ -32,6 +32,11 @@ from forgebridge import cad_cells as cc  # noqa: E402
 from primal_recursion import area, cross2, split_region  # noqa: E402
 
 TOL = 0.0625
+# A closed edge's own length is the distance between its ends, and those are the
+# same point -- so a whole circle scores 0 and becomes the first cut, which is
+# what the reference does at u=56.  Set CLOSED_COST=1 to score it on its length
+# instead and watch u=56 never get cut at all (section 24.2).
+CLOSED_COST = float(__import__("os").environ.get("CLOSED_COST", "0.0"))
 SCALE = 30.0 / TOL
 
 
@@ -170,6 +175,49 @@ def turn_at(a, b, c):
     return ang if cross2(u, v) > 0 else 360.0 - ang
 
 
+def closed_axes(e):
+    """A closed edge is split at parameter 0.5 first, then each half has a midpoint.
+
+    A full circle has no midpoint of its own -- its parameter midpoint is the
+    point opposite the seam, and the normal there is horizontal, which the
+    reference does not cut.  `MakeVertexSplitPolyEdge` (tessellate2.c:4755) splits
+    such an edge at 0.5, and the halves' midpoints are the top and the bottom of
+    the circle: two vertical cuts on one line, u=56 in the reference.
+    """
+    curve = e.get("curve")
+    if curve is None:
+        return []
+    uv = e["uv"]
+    if math.hypot(*(uv[0] - uv[-1])) > 1e-6:
+        return []
+    f, l = curve.FirstParameter(), curve.LastParameter()
+    if not l > f:
+        return []
+    out = []
+    for frac in (0.25, 0.75):
+        m = f + frac * (l - f)
+        h = 1e-5 * (l - f)
+        a = curve.Value(m)
+        b = curve.Value(m + h)
+        two = e["plane"](np.array([[a.X(), a.Y(), a.Z()], [b.X(), b.Y(), b.Z()]]))
+        t = two[1] - two[0]
+        norm = float(np.hypot(*t))
+        if norm < 1e-12:
+            continue
+        t = t / norm
+        nrm = np.array([-t[1], t[0]])
+        if abs(nrm[0]) > 1e-3 and abs(nrm[1]) > 1e-3:
+            continue
+        # the finite difference leaves ~3e-5 of the other component; snap it, or
+        # the cut reads as a diagonal one
+        if abs(nrm[0]) < 1e-3:
+            nrm = np.array([0.0, 1.0 if nrm[1] > 0 else -1.0])
+        else:
+            nrm = np.array([1.0 if nrm[0] > 0 else -1.0, 0.0])
+        out.append((np.asarray(two[0], dtype=float), nrm, 0.5 * e["len"]))
+    return out
+
+
 def candidates(region, verbose=False):
     rows = []
     for ri, ring in enumerate(region):
@@ -192,6 +240,14 @@ def candidates(region, verbose=False):
             cost += pen(turn_at(ring["pts"][(j - 1) % n], ring["pts"][j],
                                 ring["pts"][(j + 1) % n]))
             rows.append((cost, ri, i, j, e, span))
+            # a closed edge is cut from the midpoint of each half, after the
+            # split; the halves are as long as the edge's own length would
+            # suggest, and the cost is scored on that half
+            for mid, nrm, half in closed_axes(e):
+                # see CLOSED_COST: 0 is the reading the reference supports
+                rows.append((CLOSED_COST * half * SCALE, ri, i, j,
+                             {"mid": mid, "nrm": nrm, "len": half, "line": False},
+                             span))
     return rows
 
 
