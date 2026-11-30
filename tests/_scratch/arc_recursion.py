@@ -331,6 +331,10 @@ def closed_axes(e):
     return out
 
 
+_COST_CACHE = {}
+CACHE_COST = __import__("os").environ.get("CACHE_COST", "") == "1"
+
+
 def candidates(region, verbose=False):
     rows = []
     for ri, ring in enumerate(region):
@@ -363,6 +367,15 @@ def candidates(region, verbose=False):
                                 ring["pts"][(i + 1) % n]))
             cost += pen(turn_at(ring["pts"][(j - 1) % n], ring["pts"][j],
                                 ring["pts"][(j + 1) % n]))
+            if CACHE_COST:
+                # tessellate2.c:1134 recomputes a score only when it is zero, so
+                # an edge keeps the number it was first given, however its
+                # neighbours change afterwards
+                key = id(e)
+                if key in _COST_CACHE:
+                    cost = _COST_CACHE[key]
+                else:
+                    _COST_CACHE[key] = cost
             if CUT_WEIGHT:
                 cost += CUT_WEIGHT * reach
             rows.append((cost, ri, i, j, e, span))
