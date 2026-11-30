@@ -179,3 +179,72 @@ ref 的长条：49x6 6x43 42x6 34x6 6x34 6x32 6x28
 
 - `tests/_scratch/pave_frame.py`：打印每个多孔平面的 frame（origin / X / Y）、UV 跨度、格子参数、换算到世界的线位置。8.4 的证伪就靠它。
 - `_plane_mesh` / `_plane_groups` / `_cut_lattice_cells` 里的 `FB_WIRE_DEBUG` 打印已收敛成单行：`[lattice]`、`[cuts]`、`[closes]`、`[groups]`。
+
+## 十、221 的铺格不是格子；04 根本没进 CAD 路径（2026-11-30 第四轮）
+
+### 10.1 「长条规则」不成立，221 必须走贪心（§四）
+
+上一轮第九节留的第一入口是「把相邻超胞并成长条」，我用 `tests/_scratch/strip_pairs.py`（本轮新增）把 ref 的 27 个环按面积质心与我们 48 个单元配了一遍。结果推翻了那个假设：
+
+ref 这一层的 27 个环按形状分成三类（六边形孔 6.0 × 5.196，面积 23.4；超胞 bbox 84.5）：
+
+| 类 | 数量 | bbox | 顶点 | 面积 | 每个格子含孔 |
+|---|---|---|---|---|---|
+| 竖超胞 | 11 | 6.50 × 13.00 | 22 | 37.7 | 2 |
+| 横超胞 | 5 | 13.00 × 6.50 | 20 | 37.7 | 2 |
+| 长条 | 7 | 34.5×6.5 / 42×6.5 / 49.5×6.5 / 6.5×43 / 6.5×34 / 6.5×32 / 6.5×28 | 44–67 | 79–139 | 5–6 |
+
+三点结论：
+
+1. **37.7 = 84.5 − 2×23.4**，即每个格子正好含两个孔。这条对竖/横两类都成立，长条不成立（34.5×6.5 的条含 5–6 个孔），所以「每格两个孔」不是 MoI 的规则。
+2. ref 的横超胞（13.00 × 6.50，20 顶点）中心就在**我们竖线的延长线上**（x = −239.29、−245.79 正是我们 6.5 列的边界），也就是说同一行带里竖向接缝是**隔列错开的**（running bond）。我们的 lattice 只会产出 6.5 × 13 一种形状，**结构上造不出横超胞**，所以 221 不可能靠调整格子参数对上——这是第九节之后的新结论。
+3. 长条只出现在孔场边缘和行带上，长度不等、含孔数不等，符合「按 §二 的打分函数贪心走边、走到闭合为止」的行为，不像任何可读出的计数规则。**把它当规则拟合就是拟合噪声。**
+
+因此 221 的路线只剩 §四 的 `FB_GREEDY_PAVE`。它实现前仍卡在 §三 那个回调语义上，但有一个可以立刻用的判据：用 ref 的 27 个环当 oracle——贪心跑出来必须是 11 竖 + 5 横 + 7 长条，面积分布对上才算回调猜对。
+
+### 10.2 04 的 13243 面不是分区算法失效，是 4 个面把整件踢出了 CAD 路径
+
+`bench.py` 里 04 一直是 13243 面 / 0-56，报告里却是 `method: "unchanged"`、`primitives: []`、**没有** `cad_fallback_reason`——看上去像「没触发分区」而不是「分区失败」。实测链路：
+
+```
+prepare_scene(p04) -> mesh_document -> capture(shape, faces, candidates)
+                       cad_faces 398, missing 0
+                       len(cad_surfaces) == 0        <-- bind 从未被调用
+```
+
+`capture` 第一行就是 `_faces(shape)`，而 `_faces` 只要遇到一个不满足「曲面面 = UV 矩形域、四条边都是等参线」的面就抛 `UnsupportedSurface`，`capture` 的 `except CAD_CANDIDATE_ERRORS: return` 把它整个吞掉，于是 398 个面一个候选都没留下，`simplify_glb` 侧 `wiring` 为空、直接 `return report`（`simplification.py:344`），最后落到 `bounded_planar_regions_with_trimmed_outlines` 出 13243 个多边形。
+
+4 个坏面（`tests/_scratch/face_scan.py`，本轮新增，一条命令列出来）：
+
+```
+face   2  cone      wires 1  uv [[-0.091, 3.233], [-1.318, 0.0]]   bspline 偏离 1.31
+face   3  cylinder  wires 1  uv [[0.0, 6.283], [-6.0, 0.0]]        bspline 偏离 0.0499
+face  38  cone      wires 1  uv [[3.683, 5.742], [-0.413, 0.0]]    bspline 偏离 0.412
+face 398  cylinder  wires 2  uv [[-1.571, 4.712], [-15.0, -0.2]]   4 段 bspline 偏离 1.3–2.3
+p04.stp: 398 faces, 4 refused (3 x trim cuts the UV rectangle, 1 x interior trim on curved face)
+```
+
+对比：`back_plate.stp` 507 面 0 refused、`plate.stp` 1009 面 0 refused——**所以任何面级兜底对 05/221 都是完全惰性的**，动它不会碰已经对上的两件。这是本轮最划算的一条。
+
+### 10.3 算法：面级兜底只能在 UV 里做，不能拿回原始三角
+
+直觉方案是「坏面就保留源网格的三角」。不行：`_tessellate_once` 结尾有
+
+```python
+if _boundary_signature(source, triangles) != _boundary_signature(p, t):
+    raise UnsupportedSurface("CAD trim connectivity differs from the baseline")
+```
+
+而它只比**外边界**。保留源三角的面会在与铺格面共用的那条边上留下 T 型接缝：邻居按 `counts[key]` 等参采样，源三角用的是 BRepMesh 自己的点，两者不同，外边界检查却查不出来——会安静地产生裂缝。
+
+可行的是「该面单独在 UV 域里三角化」：`_trim_rings` 已经能给出每个环的 UV 点，`samples` 又是全局共享的，所以边界点天然和邻居一致；用 earcut（单环）或 `BRepBuilderAPI_MakeFace(surf, wire)` + `BRepMesh`（多环，`_plane_mesh` 已有这条路径）三角化，再 `surf.Value(u,v)` 映回 3D、`D1` 求法向。改动点三处：
+
+1. `_faces` 增加 `tolerant` 参数：逐面 try/except，坏面记 `sides=None`（平面是 `{}`、网格是 dict，None 天然不冲突）；
+2. `_grid_counts` / `_order_sides` 里所有 `sides.values()` 都有 `if not sides: continue` 守卫，None 已兼容；要补的是 `_raise_paving_edges`（现在只跳过 `len(loops) < 2`，有 2 个环的曲面坏面会走进去调 `_plane_uv` 而炸）；
+3. `_tessellate_once` 里 `sides is None` 走新的 `_trim_mesh`，`cad_runs` 记一种新的 run 类型（不能用 `plane_cells`，否则会被当成共面合并）。
+
+验收：04 的 `polygons` 应从 13243 掉到 1–2 千，`cad_faces`/`missing_faces` 不变，05/221 逐字节不变（它们没有坏面）。
+
+### 10.4 测量口径（第四条，仍未解决）
+
+221 的外轮廓顶点数：ref 57、我们 91（凸包统计）。弦长分布 ref 0.13–5.78 / 我们 0.96–5.50，两边都不是等弧长。只要外轮廓的采样与 MoI 不同，`ring_match_auto.py` 的 `identical` 对 221 恒为 0，**任何分区改进都测不出来**。所以顺序必须是：先 10.3（04，有确定收益且可测），再解决外轮廓采样（§二 说 MoI 是 `ceil(边长/容差)` 等弧长，而我们是角度），最后才是 greedy。
