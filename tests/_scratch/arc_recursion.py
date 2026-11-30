@@ -185,6 +185,42 @@ def _inside(region, p):
     return total % 2 == 1
 
 
+def chord_of(region, m, d):
+    """Length of the cut across the fragment, ignoring the holes in the way.
+
+    The material length (`span_of`) rewards a line for threading holes, because
+    each hole eats a piece of it.  The probes say the opposite: in a tall plate
+    with two stacked holes MoI cuts twice horizontally rather than once
+    vertically through both, and a vertical cut spans the long side either way.
+    So the length that matters is the chord between the outer wall and back.
+    """
+    outer = max(region, key=lambda r: abs(area(r["pts"])))
+    pts = outer["pts"]
+    n = len(pts)
+    m = np.asarray(m, dtype=float)
+    d = np.asarray(d, dtype=float)
+    lo = hi = None
+    for k in range(n):
+        a = pts[k]
+        b = pts[(k + 1) % n]
+        e = b - a
+        den = d[0] * e[1] - d[1] * e[0]
+        if abs(den) < 1e-12:
+            continue
+        w = a - m
+        t = (w[0] * e[1] - w[1] * e[0]) / den
+        s = (w[0] * d[1] - w[1] * d[0]) / den
+        if s < -1e-9 or s > 1.0 + 1e-9:
+            continue
+        if t > 1e-9:
+            hi = t if hi is None else max(hi, t)
+        elif t < -1e-9:
+            lo = t if lo is None else min(lo, t)
+    if lo is None or hi is None:
+        return 0.0
+    return hi - lo
+
+
 def span_of(region, m, d):
     """How much material the cut removes: the length of the line inside it.
 
@@ -305,7 +341,9 @@ def candidates(region, verbose=False):
                 reach = span_of(region, e["mid"], e["nrm"])
                 if MIN_CUT and reach < MIN_CUT:
                     continue
-            if COST_MODE == "rim":
+            if COST_MODE == "ext":
+                cost = (e["len"] + chord_of(region, e["mid"], e["nrm"])) / 3.0 * SCALE
+            elif COST_MODE == "rim":
                 # the three sides of the cell the cut would create: the edge
                 # itself, and the two pieces the cut leaves either side
                 cost = (e["len"] + reach) / 3.0 * SCALE
