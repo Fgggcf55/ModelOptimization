@@ -117,4 +117,5 @@ def main():
     print("PASS" if not (ours ^ want) else "FAIL")
 
 
-main()
+if __name__ == "__main__":
+    main()
