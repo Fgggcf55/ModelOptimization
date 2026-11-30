@@ -99,6 +99,15 @@ def build(outer, holes):
     return maker.Face()
 
 
+def moved(wire, du, dv=0.0):
+    """The same wire translated inside its plane (u = x, v = y on face 288)."""
+    from OCP.gp import gp_Trsf, gp_Vec
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+    trsf = gp_Trsf()
+    trsf.SetTranslation(gp_Vec(du, dv, 0.0))
+    return TopoDS.Wire_s(BRepBuilderAPI_Transform(wire, trsf, True).Shape())
+
+
 def rotate_wire(wire, shift):
     """Same closed wire, rebuilt starting from its shift-th edge."""
     edges = []
@@ -183,6 +192,46 @@ def main():
         if res:
             store[tag] = res
             save_store(store)
+        return
+
+    if args and args[0] == "perm":
+        # section 39.9: on the four-wire face (outer + ring 6 + ring 17) the
+        # whole choice is one binary -- 104.5 (the lower hole) or 110 (the upper).
+        # Permute the three things that could carry it: insertion order, the
+        # lower hole's position, the upper hole's identity.
+        print("-" * 70)
+        print("perm: outer + two holes, u %.1f (ring 17, lower) vs u %.1f (ring 6, upper)"
+              % (cent[16][0], cent[5][0]))
+        shots = [
+            ("perm_base",  [(6, 0.0), (17, 0.0)],  "baseline, upper first"),
+            ("perm_swap",  [(17, 0.0), (6, 0.0)],  "insertion order swapped"),
+            ("perm_l05",   [(6, 0.0), (17, -0.5)], "lower hole -0.5"),
+            ("perm_l15",   [(6, 0.0), (17, -1.5)], "lower hole -1.5"),
+            ("perm_l55",   [(6, 0.0), (17, -5.5)], "lower hole -5.5"),
+            ("perm_r55",   [(6, 0.0), (17, 5.5)],  "lower hole +5.5"),
+            ("perm_up4",   [(4, 0.0), (17, 0.0)],  "upper hole -> ring 4 (%.1f)" % cent[3][0]),
+            ("perm_up5",   [(5, 0.0), (17, 0.0)],  "upper hole -> ring 5 (%.1f)" % cent[4][0]),
+            ("perm_up3",   [(3, 0.0), (17, 0.0)],  "upper hole -> ring 3 (%.1f)" % cent[2][0]),
+        ]
+        for tag, spec, note in shots:
+            if tag in store and store[tag].get("cells"):
+                res = store[tag]
+                print("  (cached) %s" % tag)
+            else:
+                print("  %s -- %s" % (tag, note))
+                wires = [moved(holes[i - 1], du) if du else holes[i - 1]
+                         for i, du in spec]
+                res = sample(tag, build(outer, wires))
+                if res:
+                    store[tag] = res
+                    save_store(store)
+        print("-" * 70)
+        for tag, spec, note in shots:
+            res = store.get(tag)
+            if res:
+                inner = [u for u in res["u"] if 1.0 < u < 424.0]
+                print("  %-10s %d cells  inner u %s   # %s"
+                      % (tag, res["cells"], inner, note))
         return
 
     if args and args[0] == "pick":

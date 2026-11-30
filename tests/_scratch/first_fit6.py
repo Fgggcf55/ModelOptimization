@@ -161,9 +161,52 @@ def usable(region, dead_rings, dead_edges, lines_only=False, arcs_first=False,
     return None
 
 
+def rot90(rings):
+    """Put the plate's long side back on u.
+
+    A face rebuilt by `BRepBuilderAPI_MakeFace(outer)` does not keep face 288's
+    own plane frame: the k-ladder faces come out with the 425 side along v, so
+    "vertical" and "horizontal" swap and `--no-h` filters the wrong axis.  A
+    rigid +90 degree turn (determinant +1, ring orientation preserved) puts it
+    back.  Only used for the k-faces; face 288 itself is already upright.
+    """
+    out = []
+    for ring in rings:
+        new = dict(ring)
+        p = ring["pts"]
+        new["pts"] = np.column_stack([-p[:, 1], p[:, 0]])
+        org = []
+        for e in ring["org"]:
+            if e is None:
+                org.append(None)
+                continue
+            f = dict(e)
+            for key in ("uv", "mid", "nrm"):
+                if f.get(key) is not None:
+                    a = np.asarray(f[key], float)
+                    f[key] = np.column_stack([-a[:, 1], a[:, 0]]) if a.ndim == 2 \
+                        else np.array([-a[1], a[0]])
+            org.append(f)
+        new["org"] = org
+        out.append(new)
+    return out
+
+
+def wideniff(rings):
+    """True when the loaded plate's long side is on v, not u."""
+    p = max(rings, key=lambda r: abs(float(ar.area(r["pts"]))))["pts"]
+    return (p[:, 1].max() - p[:, 1].min()) > (p[:, 0].max() - p[:, 0].min())
+
+
 def run(lines_only=False, limit=LIMIT, trace=False, arcs_first=False,
-        need_arcs=False, no_h=False):
-    regions = [ar.load(288)]
+        need_arcs=False, no_h=False, face=None):
+    if face is None:
+        regions = [ar.load(288)]
+    else:
+        loaded = ar.load(0, path=face, pick="most_loops")
+        if wideniff(loaded):
+            loaded = rot90(loaded)
+        regions = [loaded]
     cuts = []
     dead_rings, dead_edges = set(), set()
     stall = 0
@@ -211,8 +254,11 @@ def main():
     if "--no-dead" in sys.argv:
         DEAD = False
     t0 = time.time()
+    face = None
+    if "--face" in sys.argv:
+        face = sys.argv[sys.argv.index("--face") + 1]
     regions, cuts = run(lines_only, trace="-v" in sys.argv, arcs_first=arcs_first,
-                        need_arcs=need_arcs, no_h=no_h)
+                        need_arcs=need_arcs, no_h=no_h, face=face)
     st = replay.score(regions, cuts)
     print("%s%s%s -> cells %2d  cuts %2d  u %2d/12  v %d/2  boxes %2d  extra %2d   %.0fs"
           % ("lines only" if lines_only else "lines+arcs",

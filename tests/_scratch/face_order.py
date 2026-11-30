@@ -97,6 +97,12 @@ def build(face, order):
         seq = sorted(labelled, key=lambda t: -t[1][:, 0].mean())
     elif order == "umin":
         seq = sorted(labelled, key=lambda t: t[1][:, 0].mean())
+    elif order.startswith("swap"):
+        # file order, two bounds exchanged: does that one column flip and the
+        # other 23 holes keep their cuts?  Section 39.9, one variable only.
+        a, b = (int(x) for x in order[4:].split("x"))
+        seq = list(labelled)
+        seq[a - 1], seq[b - 1] = seq[b - 1], seq[a - 1]
     else:
         raise SystemExit("order: file | reverse | umax | umin")
     f = BRepBuilderAPI_MakeFace(outer, True).Face()
