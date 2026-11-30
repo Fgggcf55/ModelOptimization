@@ -1,0 +1,241 @@
+"""Analytic-edge recursion: the cut starts at an edge's *midpoint*, arc or line.
+
+`primal_recursion.py` (chord edges) got 15 of the reference's 18 cells but put
+the cuts in the wrong places, and the reason is visible in one row of the
+reference: `u = 110` is the centre line of the stadium-shaped opening at
+`u = 110`, and that opening has **no horizontal edge** -- its bottom is a
+semicircle.  The only point of that opening that can produce a vertical cut is
+the midpoint of the semicircle, where the normal is vertical.
+
+So the edges are the analytic ones, as section 18.2 of the spec says: a line is
+one edge, an arc is one edge with its arc length, and the cut leaves the edge
+at its parameter midpoint along the edge's normal.  Nothing about our own
+sampling enters the decision -- sampling only decides where the polyline is cut.
+
+    python tests/_scratch/arc_recursion.py 288
+    python tests/_scratch/arc_recursion.py 288 --trace
+"""
+import math
+import sys
+
+import numpy as np
+
+sys.path.insert(0, "app")
+sys.path.insert(0, "tests/_scratch")
+from OCP.BRepAdaptor import BRepAdaptor_Curve  # noqa: E402
+from OCP.GeomAbs import GeomAbs_Line  # noqa: E402
+from OCP.STEPControl import STEPControl_Reader  # noqa: E402
+from OCP.TopoDS import TopoDS  # noqa: E402
+
+from cut_model import HORIZONTALS, VERTICALS  # noqa: E402
+from forgebridge import cad_cells as cc  # noqa: E402
+from primal_recursion import area, cross2, split_region  # noqa: E402
+
+TOL = 0.0625
+SCALE = 30.0 / TOL
+
+
+def polyline(uv):
+    return np.asarray(uv, dtype=float)
+
+
+def along(uv, fraction):
+    """Point and direction at a fraction of the polyline's length."""
+    seg = np.hypot(*(uv[1:] - uv[:-1]).T)
+    total = float(seg.sum())
+    want = fraction * total
+    run = 0.0
+    for i, s in enumerate(seg):
+        if run + s >= want or i == len(seg) - 1:
+            t = 0.0 if s < 1e-12 else (want - run) / s
+            return uv[i] + t * (uv[i + 1] - uv[i]), (uv[i + 1] - uv[i]) / max(s, 1e-12)
+        run += s
+    return uv[-1], (uv[-1] - uv[-2]) / max(np.hypot(*(uv[-1] - uv[-2])), 1e-12)
+
+
+def load(index):
+    """Rings as [{'uv', 'len', 'mid', 'nrm', 'line'}], outer CCW, openings CW."""
+    reader = STEPControl_Reader()
+    reader.ReadFile("D:/moi_capture/p04.stp")
+    reader.TransferRoots()
+    entries, edges = cc._faces(reader.OneShape(), tolerant=True)
+    surf, bounds, reverse, loops, sides = entries[index]
+
+    rings = []
+    for loop in loops:
+        ring = []
+        for key, rev in loop:
+            edge = edges.FindKey(key)
+            curve = BRepAdaptor_Curve(TopoDS.Edge_s(edge))
+            line = curve.GetType() == GeomAbs_Line
+            samples = cc._edge_samples(edge, 1 if line else 16)
+            if rev:
+                samples = samples[::-1]
+            uv = polyline(cc._plane_uv(surf, np.asarray(samples, dtype=float)))
+            length = float(np.sum(np.hypot(*(uv[1:] - uv[:-1]).T)))
+            mid, tangent = along(uv, 0.5)
+            ring.append({"uv": uv, "len": length, "mid": np.asarray(mid, float),
+                         "nrm": np.array([-tangent[1], tangent[0]]), "line": line})
+        rings.append(ring)
+
+    out = []
+    for i, ring in enumerate(rings):
+        pts, org = [], []
+        for k, e in enumerate(ring):
+            uv = e["uv"]
+            if k == 0:
+                pts.append(uv[0])
+            for p in uv[1:]:
+                org.append(e)                 # tag the segment that starts here
+                pts.append(p)
+        if len(pts) > 1 and math.hypot(*(pts[-1] - pts[0])) < 1e-9:
+            pts, org = pts[:-1], org[: len(pts) - 1]
+        ring_area = area(np.asarray(pts, float))
+        if (i == 0) == (ring_area < 0):
+            # new segment j is the old segment (n-2-j) walked backwards
+            n = len(org)
+            pts = pts[::-1]
+            org = [org[(n - 2 - j) % n] for j in range(n)]
+        out.append({"pts": np.asarray(pts, float), "org": org})
+    return out
+
+
+def runs(ring):
+    """Maximal runs of segments that came from one analytic edge.
+
+    A cut segment has no parent: it is a run of its own, cuttable = False, and
+    it still counts as the neighbour when its two sides are scored.
+    """
+    org = ring["org"]
+    pts = ring["pts"]
+    n = len(org)
+    out = []
+    i = 0
+    while i < n:
+        e = org[i]
+        j = i
+        span = 0.0
+        while j < n and org[j] is e:
+            span += float(np.hypot(*(pts[(j + 1) % n] - pts[j])))
+            j += 1
+        out.append((i, j - 1, e if e is not None else {"len": span, "line": False}, span,
+                    e is not None))
+        i = j
+    return out
+
+
+def pen(turn):
+    if abs(turn - 90.0) < 1e-6:
+        return 0.0
+    if abs(turn - 270.0) < 1e-6:
+        return 10.0
+    return turn
+
+
+def turn_at(a, b, c):
+    u, v = b - a, c - b
+    nu, nv = math.hypot(*u), math.hypot(*v)
+    if nu < 1e-12 or nv < 1e-12:
+        return 0.0
+    cosang = max(-1.0, min(1.0, float(np.dot(u, v)) / (nu * nv)))
+    ang = math.degrees(math.acos(cosang))
+    if ang < 1e-6:
+        return 0.0
+    return ang if cross2(u, v) > 0 else 360.0 - ang
+
+
+def candidates(region, verbose=False):
+    rows = []
+    for ri, ring in enumerate(region):
+        rs = runs(ring)
+        if not rs:
+            continue
+        n = len(ring["pts"])
+        for k, (i, j, e, span, cuttable) in enumerate(rs):
+            if not cuttable:
+                continue
+            if abs(span - e["len"]) > 1e-6 * max(1.0, e["len"]):
+                continue                     # a piece of an edge is not the edge
+            if e["len"] < 0.2:
+                continue
+            prev = rs[k - 1]
+            nxt = rs[(k + 1) % len(rs)]
+            cost = (prev[2]["len"] + e["len"] + nxt[2]["len"]) / 3.0 * SCALE
+            cost += pen(turn_at(ring["pts"][(i - 1) % n], ring["pts"][i],
+                                ring["pts"][(i + 1) % n]))
+            cost += pen(turn_at(ring["pts"][(j - 1) % n], ring["pts"][j],
+                                ring["pts"][(j + 1) % n]))
+            rows.append((cost, ri, i, j, e, span))
+    return rows
+
+
+class Recursion:
+    def __init__(self, region, trace=False):
+        self.region = region
+        self.cuts = []
+        self.cells = []
+        self.trace = trace
+
+    def run(self, limit=200):
+        stack = [self.region]
+        while stack:
+            region = stack.pop()
+            rows = candidates(region) if len(region) > 1 else []
+            if not rows:
+                self.cells.append(region)
+                continue
+            rows.sort(key=lambda r: (round(r[0], 6), r[1], r[2]))
+            cost, ri, i, j, e, span = rows[0]
+            m = e["mid"]
+            d = e["nrm"] / max(np.hypot(*e["nrm"]), 1e-12)
+            left, right = split_region(region, m, d)
+            self.cuts.append((m, d, e["mid"], e["len"], cost, e["line"]))
+            if self.trace:
+                print("  %2d from (%7.2f,%6.2f) %s len %6.2f cost %6d  %d rings -> %d+%d"
+                      % (len(self.cuts), m[0], m[1], "line" if e["line"] else "arc ",
+                         e["len"], cost, len(region), len(left), len(right)))
+            if not left or not right:
+                print("  !! degenerate split")
+                self.cells.append(region)
+                continue
+            stack.append(left)
+            stack.append(right)
+            if len(self.cuts) >= limit:
+                print("  !! limit")
+                break
+        return self.cells
+
+
+def report(cells, cuts):
+    print("cells %d   cuts %d   (reference 18 cells / 16 cuts)" % (len(cells), len(cuts)))
+    us = sorted({round(float(m[0]), 2) for m, d, _, _, _, _ in cuts if abs(d[0]) < 1e-6})
+    vs = sorted({round(float(m[1]), 2) for m, d, _, _, _, _ in cuts if abs(d[1]) < 1e-6})
+    want_u = sorted(u for u, _, _ in VERTICALS)
+    want_v = sorted({v for v, _, _ in HORIZONTALS})
+    print("  u    %s" % us)
+    print("  ref  %s" % want_u)
+    print("  v    %s" % vs)
+    print("  ref  %s" % want_v)
+    hit = sum(1 for u in us if any(abs(u - w) < 0.06 for w in want_u))
+    miss = [round(w, 1) for w in want_u if not any(abs(w - u) < 0.06 for u in us)]
+    hitv = sum(1 for v in vs if any(abs(v - w) < 0.06 for w in want_v))
+    missv = [round(w, 1) for w in want_v if not any(abs(v - w) < 0.06 for v in vs)]
+    print("  u hit %d/%d missed %s ; v hit %d/%d missed %s"
+          % (hit, len(want_u), miss, hitv, len(want_v), missv))
+    for c in cells:
+        r = max(c, key=lambda q: abs(area(q["pts"])))["pts"]
+        print("   cell %7.1f..%7.1f x %6.1f..%6.1f  (%d pts, %d rings)"
+              % (r[:, 0].min(), r[:, 0].max(), r[:, 1].min(), r[:, 1].max(), len(r), len(c)))
+
+
+def main():
+    index = int(sys.argv[1]) if len(sys.argv) > 1 else 288
+    region = load(index)
+    print("face %d: %d rings, %d edges" % (index, len(region),
+                                           sum(len(r["org"]) for r in region)))
+    rec = Recursion(region, trace="--trace" in sys.argv)
+    report(rec.run(), rec.cuts)
+
+
+if __name__ == "__main__":
+    main()
