@@ -66,6 +66,13 @@ def key_for(row, tie):
         return (round(cost, 6), round(float(m[1]), 4), ri, i)
     if tie == "v-rev":
         return (round(cost, 6), -round(float(m[1]), 4), ri, i)
+    if tie == "xmin-ymin":
+        return (round(cost, 6), round(float(m[0]) - float(e["len"]) / 2, 3), ri, i)
+    if tie == "ymin-xmin":
+        return (round(cost, 6), round(float(m[1]) - float(e["len"]) / 2, 3),
+                round(float(m[0]), 3), ri, i)
+    if tie == "xmin-ymin-rev":
+        return (round(cost, 6), -round(float(m[0]), 3), -round(float(m[1]), 3), ri, i)
     if tie == "index":
         return (round(cost, 6), ri * 1000 + i)
     if tie == "index-rev":
@@ -162,6 +169,9 @@ def main():
     p.add_argument("--quick", action="store_true", help="288 only")
     p.add_argument("--cost", default="", help="only these cost modes, e.g. default,ext")
     p.add_argument("--dump", default="", help="write the grid to this json")
+    p.add_argument("--ties", default="ring,ring-rev,pos,u,u-rev,v,v-rev,index,index-rev",
+                   help="comma separated tie keys; xmin-ymin / ymin-xmin / xmin-ymin-rev "
+                        "are the spatial order GetEdges might return")
     p.add_argument("--bands", default="lifo",
                    help="comma separated: lifo,fifo,big-first,small-first,rings-first")
     args = p.parse_args()
@@ -172,7 +182,7 @@ def main():
         modes,
         (False, True),
         (False, True),
-        ("ring", "ring-rev", "pos", "u", "u-rev", "v", "v-rev", "index", "index-rev"),
+        tuple(args.ties.split(",")),
         ("lr", "rl"),
         tuple(args.bands.split(",")),
     ))
