@@ -72,8 +72,16 @@ def row_spans(boxes, verticals, v):
                 need.append((g0, g1))
                 break
     need.sort()
+    # Two openings can fall in the same gap -- one row through it serves both --
+    # and the merge below only joins *adjacent* gaps, so the duplicates have to
+    # go first.  Without this a row that serves two openings in one gap is drawn
+    # twice, and a repeated segment adds no cell when the graph is built.
+    dedup = []
+    for g in need:
+        if not dedup or dedup[-1] != g:
+            dedup.append(g)
     out = []
-    for g0, g1 in need:
+    for g0, g1 in dedup:
         if out and abs(g0 - out[-1][1]) < 1e-6:
             out[-1] = (out[-1][0], g1)
         else:

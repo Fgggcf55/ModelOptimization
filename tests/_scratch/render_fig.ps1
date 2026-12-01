@@ -147,6 +147,46 @@ foreach ($p in $d.panels) {
         $chip.Dispose(); $f.Dispose(); $b.Dispose()
     }
 
+    # Finite cut segments.  A mark runs the whole plate; a real cut does not --
+    # a vertical may stop at a row and a row may stop at a vertical -- so the
+    # cut set has to be drawable as pieces with both ends given.
+    if ($null -ne $p.segs) {
+        foreach ($sg in $p.segs) {
+            $w = 2.0
+            if ($null -ne $sg.width) { $w = [single]$sg.width }
+            $pen = New-Object System.Drawing.Pen((Col $sg.color), $w)
+            $pen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
+            $pen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
+            if ($null -ne $sg.dash -and $sg.dash -eq $true) {
+                $pen.DashPattern = [single[]]@(4, 3)
+            }
+            if ([string]$sg.ax -eq "v") {
+                $xp = [single]($ox + ([double]$sg.at - $bx0) * $s)
+                $y0 = [single]($oy + ($bz1 - [double]$sg.from) * $s)
+                $y1 = [single]($oy + ($bz1 - [double]$sg.to) * $s)
+                $g.DrawLine($pen, $xp, $y0, $xp, $y1)
+            } else {
+                $yp = [single]($oy + ($bz1 - [double]$sg.at) * $s)
+                $x0 = [single]($ox + ([double]$sg.from - $bx0) * $s)
+                $x1 = [single]($ox + ([double]$sg.to - $bx0) * $s)
+                $g.DrawLine($pen, $x0, $yp, $x1, $yp)
+            }
+            $pen.Dispose()
+        }
+    }
+
+    # A short label pinned to a point, for tagging one segment without a chip.
+    if ($null -ne $p.tags) {
+        foreach ($tg in $p.tags) {
+            $f = MakeFont 12 $true
+            $b = New-Object System.Drawing.SolidBrush((Col $tg.color))
+            $tx = [single]($ox + ([double]$tg.at[0] - $bx0) * $s)
+            $ty = [single]($oy + ($bz1 - [double]$tg.at[1]) * $s)
+            $g.DrawString([string]$tg.text, $f, $b, $tx, $ty)
+            $f.Dispose(); $b.Dispose()
+        }
+    }
+
     if ($p.clip -eq $true) { $g.ResetClip() }
 
     $f = MakeFont 12.5 $false
