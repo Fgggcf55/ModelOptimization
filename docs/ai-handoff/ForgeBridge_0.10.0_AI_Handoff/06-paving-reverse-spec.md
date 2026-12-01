@@ -7690,10 +7690,15 @@ ours 100.00-115.75 v 51.60-63.60 158.73   参考 158.35
 
 - `app/`：`paving.py` 新增 `PINCH` / `_outer` / `_doubling` / `_splice` / `_weld`，
   `pieces()` 出口改为 `_weld(...)`。没有坐标常量，`split` / `band` / `plan` 未动。
-- 产品 `decompose` 三面**焊接 0 次**（288 17 格、155 14 格、42 63 格与改前逐位相同）——
+- 产品 `decompose` 三面**焊接 0 次**（288 **18** 格、155 14 格、42 63 格与改前逐位相同）——
   这条规则在旧顺序下是惰性的，只在 §73/§74 的窗口序里才触发。
+  （**勘误**：本轮原写"288 17 格"，那是 `diag42_area.py` 走 `cross_row` 变体数出来的；
+  产品 `decompose(region, VERTICALS, rows, wait=WAIT)` 仍是 **18 格，`t16` 的 21 项全部通过**。）
 - 新增 `dump42cells.py`、`rings42.py`、`pinch42.py`、`weld42.py`、`window42.py`、
   `waitwin42.py`。
+- §74.5 的 30/30 现在有**一条命令**可复现：`weld42.py three`（把 185.75 挪进针批），
+  输出 `cells 31 / 30  box match 30  area 13205.2 / 13526.9  paired 6`、`unmatched ref` 为空、
+  多出的唯一一格是 226-230.5 的 3.93。`weld42.py`（无参数）是 31 格 / 盒内 28 的那一版。
 - 回归：`t16` 21/21、`t17` 13/13、`t18` 13/13；`ref_origin` 14/14；`phase_order` 18/18。
 
 ### 74.8 下一步（唯一）

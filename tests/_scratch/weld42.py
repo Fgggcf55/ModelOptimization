@@ -129,9 +129,18 @@ def apply_uv(regions, position, axis, vband, uband, do_weld):
 
 def main():
     do_weld = "off" not in sys.argv
+    three = "three" in sys.argv
     region, cells, cols, rows_ = CR.reference(42)
     regions = [region]
-    for position, axis, vlo, vhi, ub in O.seq_window(lo105=O.ROW):
+    seq = O.seq_window(lo105=O.ROW)
+    if three:
+        # 185.75's own span starts at 51.60 (section 72.1), like 115.75/205.75,
+        # so it belongs to the pin batch rather than the "above the row" one.
+        seq = [t for t in seq if not (t[1] == "V" and abs(t[0] - 185.75) < 1e-9)]
+        at = max(k for k, t in enumerate(seq)
+                 if t[1] == "V" and abs(t[0] - 115.75) < 1e-9)
+        seq.insert(at + 1, (185.75, "V", O.ROW2, None, None))
+    for position, axis, vlo, vhi, ub in seq:
         n = apply_uv(regions, position, axis,
                      (vlo, vhi) if (vlo is not None or vhi is not None) else None, ub,
                      do_weld)
