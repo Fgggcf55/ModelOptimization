@@ -56,6 +56,7 @@ def main():
     regions = [ar.load(288)]
     print("%-6s %-7s %8s %6s %8s  %s" % ("step", "line", "pos", "rank", "best", "the line that outranked it"))
     worst = 0
+    at_min = over = cheaper_total = 0
     for step, (pos, axis) in enumerate(rp.REF_ORDER, 1):
         # the face this cut lands in: the one the line actually crosses
         target = None
@@ -80,6 +81,10 @@ def main():
             worst = max(worst, 999)
         else:
             nb = rows[0]
+            below = sum(1 for c, _, _, _ in rows if c < rows[rank - 1][0] - 1e-6)
+            cheaper_total += below
+            at_min += below == 0
+            over += below > 0
             note = "" if rank == 1 else "%s %.1f cost %.1f" % (nb[1], nb[2], nb[0])
             print("%-6d %-7s %8.1f %6d %8.1f  %s"
                   % (step, axis, pos, rank, nb[0], note))
@@ -90,6 +95,9 @@ def main():
         rp.apply_line(regions, pos, axis)
     print("\ncells after the reference order: %d" % len(regions))
     print("worst rank along the reference order: %d" % worst)
+    print("%d of %d lines sit at the minimum score of their face, %d do not; "
+          "%d strictly cheaper candidates were passed over"
+          % (at_min, len(rp.REF_ORDER), over, cheaper_total))
 
 
 if __name__ == "__main__":
