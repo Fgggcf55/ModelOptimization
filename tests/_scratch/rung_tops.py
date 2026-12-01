@@ -19,6 +19,7 @@ sys.path.insert(0, "tests/_scratch")
 
 import arc_recursion as ar  # noqa: E402
 import cut_model as cm  # noqa: E402
+import extents as ex  # noqa: E402
 import first_fit6 as ff6  # noqa: E402
 import line_class as lc  # noqa: E402
 import row_walk as rw  # noqa: E402
@@ -46,13 +47,19 @@ def openings(region):
 
 
 def count(boxes, us, rows, tops=None):
+    """Full-height verticals, exact row spans, counted without the area limit.
+
+    ``cut_model.build`` drops faces larger than half the plate, which on a
+    lightly cut plate deletes real cells; extents.count only drops the outer
+    face.  On sparse rungs the difference is the whole ballgame (k=1, k=2).
+    """
     tops = tops or dict.fromkeys(us, TOP)
     vertical = [(u, FLOOR, tops[u]) for u in us]
     horizontal = []
     for v in rows:
         here = [(u, FLOOR, tops[u]) for u in us if tops[u] > v]
         horizontal += [(v, a, b) for a, b in lc.row_spans(boxes, here, v)]
-    _, faces, _ = cm.build(vertical=vertical, horizontal=horizontal)
+    faces = ex.build_all(vertical, horizontal)
     return faces, horizontal
 
 

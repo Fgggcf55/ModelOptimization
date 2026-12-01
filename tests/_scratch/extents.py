@@ -65,6 +65,43 @@ def box(q):
             round(float(q[:, 1].min()), 1), round(float(q[:, 1].max()), 1))
 
 
+def build_all(vertical, horizontal, index=288):
+    """``build`` without the half-plate area limit.
+
+    ``cut_model.build`` keeps only faces smaller than half the plate, which is a
+    blunt way of dropping the outer face: on a lightly cut plate the cells really
+    are big, so that limit silently deletes them.  On the reference cut set every
+    cell is small and the two agree (the assertion in ``check`` covers exactly
+    that), but anywhere the count is used as a measurement the limit has to go,
+    or sparse layouts come out one cell short for no geometric reason.
+    """
+    _, (outer, holes, _frame) = loops(index)
+    g = Graph()
+    g.add_loop(outer)
+    for h in holes:
+        g.add_loop(h)
+    for u, v0, v1 in vertical:
+        g.add_segment((u, v0), (u, v1))
+    for v, u0, u1 in horizontal:
+        g.add_segment((u0, v), (u1, v))
+    boxes = [(h[:, 0].min() - 1e-6, h[:, 0].max() + 1e-6,
+              h[:, 1].min() - 1e-6, h[:, 1].max() + 1e-6) for h in holes]
+    plate = abs(g.area(outer))
+
+    def inside_hole(q):
+        return any(q[:, 0].min() >= b[0] and q[:, 0].max() <= b[1]
+                   and q[:, 1].min() >= b[2] and q[:, 1].max() <= b[3] for b in boxes)
+
+    return [f for f in g.faces()
+            if 1.0 < abs(g.area(f)) < 0.999 * plate and not inside_hole(f)]
+
+
+def count(boxes, us, tops, rows):
+    """How many cells the layout makes, counting every cell but the outer face."""
+    vertical = [(u, FLOOR, tops[u]) for u in us]
+    return len(build_all(vertical, spans(boxes, us, tops, rows)))
+
+
 def spans(boxes, us, tops, rows):
     out = []
     for v in rows:
