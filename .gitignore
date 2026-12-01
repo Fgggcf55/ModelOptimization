@@ -23,3 +23,6 @@ snapshots/
 *.stp
 *.glb.forgebridge.json
 tests/request.json
+
+# 工作区记忆（会话日志、自动化记录），不进版本库
+.workbuddy/
