@@ -29,6 +29,7 @@ SUITES = [
     ("t13_features.py", "场景树与视口控制"),
     ("t15_mesh_edit.py", "手工编辑网格"),
     ("t16_paving.py", "288 铺格一致性"),
+    ("t17_paving_edge.py", "切线压在孔边上"),
 ]
 
 

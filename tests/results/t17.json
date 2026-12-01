@@ -1,0 +1,76 @@
+{
+  "suite": "t17",
+  "title": "切线压在孔的边上：不挂死，两边都成立",
+  "checks": [
+    {
+      "check": "setup.material",
+      "ok": true,
+      "detail": "84.0"
+    },
+    {
+      "check": "on_edge.two_pieces",
+      "ok": true,
+      "detail": "left 1 rings, right 1 rings"
+    },
+    {
+      "check": "on_edge.area_kept",
+      "ok": true,
+      "detail": "54.000 + 30.000 vs 84.000"
+    },
+    {
+      "check": "on_edge.above_area",
+      "ok": true,
+      "detail": "got=54.0 want=54.0"
+    },
+    {
+      "check": "on_edge.below_area",
+      "ok": true,
+      "detail": "got=30.0 want=30.0"
+    },
+    {
+      "check": "on_edge.rings",
+      "ok": true,
+      "detail": "got=[1, 1] want=[1, 1]"
+    },
+    {
+      "check": "through.two_pieces",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "through.area_kept",
+      "ok": true,
+      "detail": "42.000 + 42.000 vs 84.000"
+    },
+    {
+      "check": "through.above_area",
+      "ok": true,
+      "detail": "got=42.0 want=42.0"
+    },
+    {
+      "check": "through.below_area",
+      "ok": true,
+      "detail": "got=42.0 want=42.0"
+    },
+    {
+      "check": "through.rings",
+      "ok": true,
+      "detail": "got=[1, 1] want=[1, 1]"
+    },
+    {
+      "check": "miss.empty_side",
+      "ok": true,
+      "detail": "0 / 2"
+    },
+    {
+      "check": "miss.whole",
+      "ok": true,
+      "detail": "84.0"
+    }
+  ],
+  "data": {},
+  "findings": [],
+  "passed": 13,
+  "failed": 0,
+  "seconds": 0.0
+}

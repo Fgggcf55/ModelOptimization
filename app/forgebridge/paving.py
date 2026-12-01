@@ -211,6 +211,8 @@ def _stitch(chains, side, m, d):
             end = r["s1"]
             best, gap_best = None, None
             for k, c in enumerate(runs):
+                if c["used"] and k != seed:
+                    continue                  # every chain is walked once
                 gap = (c["s0"] - end) * side
                 if k == seed and gap < -1e-6:
                     continue                  # the seed's start is behind us
