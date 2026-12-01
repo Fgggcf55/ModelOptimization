@@ -123,6 +123,72 @@ def _cross(a, b):
     return float(a[0]) * float(b[1]) - float(a[1]) * float(b[0])
 
 
+def _inside(ring, p):
+    """Point in ring, by ray casting; ``p`` must not sit on an edge."""
+    x, y = float(p[0]), float(p[1])
+    hit = False
+    n = len(ring)
+    for i in range(n):
+        a, b = ring[i], ring[(i + 1) % n]
+        if (a[1] > y) != (b[1] > y):
+            if x < a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1]):
+                hit = not hit
+    return hit
+
+
+def _probe(ring):
+    """A point strictly inside the ring, off its boundary.
+
+    The midpoint of the first edge nudged to the inner side.  A vertex or a
+    centroid will not do: a ring that wraps a notch has its centroid outside it,
+    and a vertex sits on the boundary, where containment is ambiguous.
+    """
+    a, b = ring[0], ring[1 % len(ring)]
+    mid = 0.5 * (a + b)
+    t = b - a
+    nrm = np.array([-t[1], t[0]])
+    if _area(ring) < 0.0:
+        nrm = -nrm
+    ln = float(np.hypot(nrm[0], nrm[1])) or 1.0
+    return mid + nrm / ln * 1e-6
+
+
+def pieces(region):
+    """The pieces the rings of ``region`` actually bound.
+
+    A cut can leave one side in several separate pieces, and a side that is
+    three strips is not one plate with two holes: face 42's row at 46.85 runs in
+    thirteen stretches, so below it there are a dozen strips.  ``openings``
+    cannot tell the difference (it takes the largest ring as the outer and the
+    rest as holes), so a side is broken up here before anything reads it.
+
+    Rings nest only one level in these faces, but the walk up the parents is
+    written generally: a piece is an outer ring plus every ring whose chain of
+    containers ends at it.
+    """
+    rings = [r["pts"] for r in region]
+    if len(rings) <= 1:
+        return [region]
+    area = [abs(_area(r)) for r in rings]
+    parent = []
+    for i, ring in enumerate(rings):
+        p = _probe(ring)
+        best = -1
+        for j, other in enumerate(rings):
+            if j == i or area[j] <= area[i]:
+                continue
+            if _inside(other, p) and (best < 0 or area[j] < area[best]):
+                best = j
+        parent.append(best)
+    groups = {}
+    for i in range(len(rings)):
+        k = i
+        while parent[k] >= 0:
+            k = parent[k]
+        groups.setdefault(k, []).append(i)
+    return [[{"pts": rings[i]} for i in g] for g in groups.values()]
+
+
 def _frame(position, axis):
     """Point and direction of a cut line."""
     if axis == "V":
@@ -262,6 +328,10 @@ def _apply(regions, position, axis):
     own exit (`if (edgeCount < 5)` counts the hole rings, so a piece that still
     has one can never get there) and it is what stops the recursion from shaving
     a cell for ever.
+
+    A side of a split is not always one piece (see ``pieces``), so the sides go
+    through it: the strips a broken row leaves behind are separate pieces from
+    that moment on, and the row that breaks them is not one cut in the count.
     """
     cut = 0
     for k in range(len(regions) - 1, -1, -1):
@@ -272,7 +342,8 @@ def _apply(regions, position, axis):
         if not left or not right:
             continue                          # the line misses this piece
         regions.pop(k)
-        regions.extend([left, right])
+        regions.extend(pieces(left))
+        regions.extend(pieces(right))
         cut += 1
     return cut
 

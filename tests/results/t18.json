@@ -1,0 +1,76 @@
+{
+  "suite": "t18",
+  "title": "一侧断开时是多片",
+  "checks": [
+    {
+      "check": "setup.material",
+      "ok": true,
+      "detail": "260.0"
+    },
+    {
+      "check": "setup.one_piece",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "setup.openings",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "split.rings",
+      "ok": true,
+      "detail": "got=[2, 1] want=[2, 1]"
+    },
+    {
+      "check": "blocks.count",
+      "ok": true,
+      "detail": "got=2 want=2"
+    },
+    {
+      "check": "blocks.boxes",
+      "ok": true,
+      "detail": "got=[(0.0, 10.0, 8.0, 10.0), (20.0, 30.0, 8.0, 10.0)] want=[(0.0, 10.0, 8.0, 10.0), (20.0, 30.0, 8.0, 10.0)]"
+    },
+    {
+      "check": "blocks.area",
+      "ok": true,
+      "detail": "40.0"
+    },
+    {
+      "check": "apply.misses",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "apply.finished",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "apply.count_after",
+      "ok": true,
+      "detail": "got=2 want=2"
+    },
+    {
+      "check": "floor.count",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "floor.box",
+      "ok": true,
+      "detail": "got=[(0.0, 30.0, 0.0, 8.0)] want=[(0.0, 30.0, 0.0, 8.0)]"
+    },
+    {
+      "check": "floor.area",
+      "ok": true,
+      "detail": "220.0"
+    }
+  ],
+  "data": {},
+  "findings": [],
+  "passed": 13,
+  "failed": 0,
+  "seconds": 0.0
+}
