@@ -26,6 +26,7 @@ from forgebridge import paving  # noqa: E402
 
 TOL = 1e-6
 PINCH = 150.0
+NEAR = 0.0
 
 
 def turn_at(ring, i):
@@ -55,37 +56,57 @@ def outer(piece):
     return max(piece, key=lambda r: abs(paving._area(r["pts"])))["pts"]
 
 
-def weld(regions):
+def weld(regions, near=0.0):
+    """Merge pieces that double back at the same point (or within ``near``).
+
+    ``near`` exists for the row that passes a hole's apex: there the two rings
+    double back 0.1 mm apart, at the two ends of the chord the row cuts off,
+    because the apex itself is 0.01 mm above the line.  Zero keeps the old rule.
+    """
     log = []
     while True:
-        seen = {}
+        cand = []
         for g, piece in enumerate(regions):
             ring = outer(piece)
             for i, p in enumerate(ring):
-                seen.setdefault((round(float(p[0]), 6), round(float(p[1]), 6)),
-                                []).append((g, i))
+                if turn_at(ring, i) >= PINCH:
+                    cand.append((g, i, float(p[0]), float(p[1])))
+        if not cand:
+            return log
         got = None
-        for hits in seen.values():
-            if len(hits) < 2:
-                continue
-            for aidx in range(len(hits)):
-                for bidx in range(aidx + 1, len(hits)):
-                    ga, ia = hits[aidx]
-                    gb, ib = hits[bidx]
-                    if ga == gb:
-                        continue
-                    ra, rb = outer(regions[ga]), outer(regions[gb])
-                    ta, tb = turn_at(ra, ia), turn_at(rb, ib)
-                    if ta >= PINCH and tb >= PINCH:
-                        got = (ga, ia, gb, ib, ra, rb)
+        if near <= 0.0:
+            bykey = {}
+            for g, i, u, v in cand:
+                bykey.setdefault((round(u, 6), round(v, 6)), []).append((g, i))
+            groups = [h for h in bykey.values() if len(h) > 1]
+            for hits in groups:
+                for aidx in range(len(hits)):
+                    for bidx in range(aidx + 1, len(hits)):
+                        if hits[aidx][0] != hits[bidx][0]:
+                            got = (hits[aidx][0], hits[aidx][1],
+                                   hits[bidx][0], hits[bidx][1])
+                            break
+                    if got:
                         break
                 if got:
                     break
-            if got:
-                break
+        else:
+            best = None
+            for a in range(len(cand)):
+                for b in range(a + 1, len(cand)):
+                    ga, ia, ua, va = cand[a]
+                    gb, ib, ub, vb = cand[b]
+                    if ga == gb:
+                        continue
+                    d = max(abs(ua - ub), abs(va - vb))
+                    if d <= near and (best is None or d < best[0]):
+                        best = (d, ga, ia, gb, ib)
+            if best is not None:
+                got = best[1:]
         if got is None:
             return log
-        ga, ia, gb, ib, ra, rb = got
+        ga, ia, gb, ib = got
+        ra, rb = outer(regions[ga]), outer(regions[gb])
         ring = np.asarray(splice(ra, rb, ia, ib), float)
         log.append((tuple(round(float(v), 2) for v in ra[ia]), abs(paving._area(ring))))
         regions[ga] = [{"pts": ring}]
@@ -120,7 +141,7 @@ def apply_uv(regions, position, axis, vband, uband, do_weld):
         cut += 1
     if do_weld:
         n = len(regions)
-        log = weld(regions)
+        log = weld(regions, NEAR)
         if log:
             print("   weld %d -> %d  at %s" % (n, len(regions),
                                                " ".join("%.2f,%.2f" % p for p, _ in log)))
@@ -128,7 +149,9 @@ def apply_uv(regions, position, axis, vband, uband, do_weld):
 
 
 def main():
+    global NEAR
     do_weld = "off" not in sys.argv
+    NEAR = 0.2 if "near" in sys.argv else 0.0
     three = "three" in sys.argv
     region, cells, cols, rows_ = CR.reference(42)
     regions = [region]

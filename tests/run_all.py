@@ -31,6 +31,7 @@ SUITES = [
     ("t16_paving.py", "288 铺格一致性"),
     ("t17_paving_edge.py", "切线压在孔边上"),
     ("t18_paving_pieces.py", "一侧断开时是多片"),
+    ("t19_paving_weld.py", "相切处两个折返点是一个夹点"),
 ]
 
 

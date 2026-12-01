@@ -1,0 +1,56 @@
+{
+  "suite": "t19",
+  "title": "相切处的两个折返点是一个夹点",
+  "checks": [
+    {
+      "check": "blade.doubles",
+      "ok": true,
+      "detail": "True"
+    },
+    {
+      "check": "mate.doubles",
+      "ok": true,
+      "detail": "True"
+    },
+    {
+      "check": "near.count",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "near.box",
+      "ok": true,
+      "detail": "got=[(0.0, 2.1, 0.0, 1.0)] want=[(0.0, 2.1, 0.0, 1.0)]"
+    },
+    {
+      "check": "near.area",
+      "ok": true,
+      "detail": "2.0925"
+    },
+    {
+      "check": "far.count",
+      "ok": true,
+      "detail": "got=2 want=2"
+    },
+    {
+      "check": "corner.count",
+      "ok": true,
+      "detail": "got=2 want=2"
+    },
+    {
+      "check": "edge.02",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "edge.03",
+      "ok": true,
+      "detail": "got=2 want=2"
+    }
+  ],
+  "data": {},
+  "findings": [],
+  "passed": 9,
+  "failed": 0,
+  "seconds": 0.0
+}

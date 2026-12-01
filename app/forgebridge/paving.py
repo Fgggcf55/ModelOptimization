@@ -154,6 +154,7 @@ def _probe(ring):
 
 
 PINCH = 150.0        # degrees of doubling back at a vertex: a pinch, not a corner
+PINCH_NEAR = 0.25    # mm; two doubling points this close are one pinch
 
 
 def _outer(region):
@@ -205,37 +206,37 @@ def _weld(groups):
     cell there (u 100-126, u 184-226).
 
     The signature is the doubling back (``_doubling``): at a pinch the boundary
-    goes out and comes back, at a cut corner it turns 90.  Two pieces that share
-    a vertex where both turn back are welded in place, holes and all.
+    goes out and comes back, at a cut corner it turns 90.  Two pieces that turn
+    back at the same point are welded in place, holes and all.
+
+    "The same point" is read with ``PINCH_NEAR``, because a line that crosses a
+    circle a hundredth of a millimetre below its apex leaves two doubling points
+    a tenth apart, at the two ends of the chord it cuts.  That is still one
+    pinch: the walk MoI takes goes round the apex and comes back to the line.
     """
     while True:
-        at = {}
+        cand = []
         for g, piece in enumerate(groups):
             ring = _outer(piece)
             for i, p in enumerate(ring):
-                at.setdefault((round(float(p[0]), 6), round(float(p[1]), 6)),
-                              []).append((g, i))
+                if _doubling(ring, i) >= PINCH:
+                    cand.append((g, i, float(p[0]), float(p[1])))
         got = None
-        for hits in at.values():
-            if len(hits) < 2:
-                continue
-            for a in range(len(hits)):
-                for b in range(a + 1, len(hits)):
-                    ga, ia = hits[a]
-                    gb, ib = hits[b]
-                    if ga == gb:
-                        continue
-                    ra, rb = _outer(groups[ga]), _outer(groups[gb])
-                    if (_doubling(ra, ia) >= PINCH and _doubling(rb, ib) >= PINCH):
-                        got = (ga, ia, gb, ib, ra, rb)
-                        break
-                if got:
-                    break
-            if got:
-                break
+        best = None
+        for a in range(len(cand)):
+            for b in range(a + 1, len(cand)):
+                ga, ia, ua, va = cand[a]
+                gb, ib, ub, vb = cand[b]
+                if ga == gb:
+                    continue
+                d = max(abs(ua - ub), abs(va - vb))
+                if d <= PINCH_NEAR and (best is None or d < best):
+                    best = d
+                    got = (ga, ia, gb, ib)
         if got is None:
             return groups
-        ga, ia, gb, ib, ra, rb = got
+        ga, ia, gb, ib = got
+        ra, rb = _outer(groups[ga]), _outer(groups[gb])
         ring = _splice(ra, rb, ia, ib)
         holes = [{"pts": r["pts"]} for r in groups[ga] + groups[gb]
                  if r["pts"] is not ra and r["pts"] is not rb]
