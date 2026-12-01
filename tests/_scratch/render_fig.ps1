@@ -64,6 +64,11 @@ foreach ($p in $d.panels) {
         [single](($bx1 - $bx0) * $s + 16), [single](($bz1 - $bz0) * $s + 16))
     $frame.Dispose()
 
+    if ($p.clip -eq $true) {
+        $clipRect = New-Object System.Drawing.RectangleF([single]$px0, [single]$py0, [single]$pw, [single]$ph)
+        $g.SetClip($clipRect)
+    }
+
     foreach ($poly in $p.polys) {
         $n = $poly.pts.Count
         $pts = New-Object 'System.Drawing.PointF[]' $n
@@ -74,7 +79,11 @@ foreach ($p in $d.panels) {
                 [single]($oy + ($bz1 - [double]$q[1]) * $s))
         }
         $path = New-Object System.Drawing.Drawing2D.GraphicsPath
-        $path.FillMode = [System.Drawing.Drawing2D.FillMode]::Winding
+        if ($null -ne $poly.fillex -and $poly.fillex -eq "alternate") {
+            $path.FillMode = [System.Drawing.Drawing2D.FillMode]::Alternate
+        } else {
+            $path.FillMode = [System.Drawing.Drawing2D.FillMode]::Winding
+        }
         $path.AddPolygon($pts)
         $fb = New-Object System.Drawing.SolidBrush((Col $poly.fill))
         $pen = New-Object System.Drawing.Pen((Col $poly.stroke), [single]$poly.width)
@@ -82,6 +91,18 @@ foreach ($p in $d.panels) {
         $g.FillPath($fb, $path)
         $g.DrawPath($pen, $path)
         $fb.Dispose(); $pen.Dispose(); $path.Dispose()
+    }
+
+    # vertex markers, drawn after the cells so they sit on top of the edges
+    if ($null -ne $p.dots) {
+        $brush = New-Object System.Drawing.SolidBrush((Col $p.dotcolor))
+        $r = [single]$p.dotsize
+        foreach ($dt in $p.dots) {
+            $cx = [single]($ox + ([double]$dt[0] - $bx0) * $s)
+            $cy = [single]($oy + ($bz1 - [double]$dt[1]) * $s)
+            $g.FillEllipse($brush, [single]($cx - $r), [single]($cy - $r), [single](2 * $r), [single](2 * $r))
+        }
+        $brush.Dispose()
     }
 
     # dashed cut lines, drawn on top, with a small chip label
@@ -103,6 +124,8 @@ foreach ($p in $d.panels) {
         $g.DrawString([string]$m.label, $f, $b, $cx, $cy)
         $chip.Dispose(); $f.Dispose(); $b.Dispose()
     }
+
+    if ($p.clip -eq $true) { $g.ResetClip() }
 
     $f = MakeFont 12.5 $false
     $b = New-Object System.Drawing.SolidBrush((Col "#64748B"))
