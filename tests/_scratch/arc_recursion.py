@@ -333,6 +333,10 @@ def closed_axes(e):
 
 _COST_CACHE = {}
 CACHE_COST = __import__("os").environ.get("CACHE_COST", "") == "1"
+# tessellate2.c:1188 sums three `(int)` terms, so lengths that differ by a
+# fraction of a millimetre land on the same score -- and the tie is then broken
+# by the order the edges sit in the face's array, not by the geometry.
+INT_COST = __import__("os").environ.get("INT_COST", "") == "1"
 
 
 def candidates(region, verbose=False):
@@ -363,10 +367,17 @@ def candidates(region, verbose=False):
                 cost = (e["len"] + reach) / 3.0 * SCALE
             else:
                 cost = (prev[2]["len"] + e["len"] + nxt[2]["len"]) / 3.0 * SCALE
-            cost += pen(turn_at(ring["pts"][(i - 1) % n], ring["pts"][i],
-                                ring["pts"][(i + 1) % n]))
-            cost += pen(turn_at(ring["pts"][(j - 1) % n], ring["pts"][j],
-                                ring["pts"][(j + 1) % n]))
+            part = cost
+            pa = pen(turn_at(ring["pts"][(i - 1) % n], ring["pts"][i],
+                             ring["pts"][(i + 1) % n]))
+            pb = pen(turn_at(ring["pts"][(j - 1) % n], ring["pts"][j],
+                             ring["pts"][(j + 1) % n]))
+            cost += pa + pb
+            if INT_COST:
+                # tessellate2.c:1188 truncates all three terms to int before
+                # summing, which turns near-equal lengths into exact ties
+                cost = float(int(part) + int(pa) + int(pb))
+
             if CACHE_COST:
                 # tessellate2.c:1134 recomputes a score only when it is zero, so
                 # an edge keeps the number it was first given, however its
