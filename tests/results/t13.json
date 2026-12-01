@@ -256,6 +256,56 @@
       "check": "core.export_reports_names",
       "ok": true,
       "detail": "以下部件存在未能完整离散的 CAD 曲面，已停止导出：NAME_PIN_（2 个面）"
+    },
+    {
+      "check": "big.cap_recorded",
+      "ok": true,
+      "detail": "got={1} want={1}"
+    },
+    {
+      "check": "big.rule_kept",
+      "ok": true,
+      "detail": "got={'ngons'} want={'ngons'}"
+    },
+    {
+      "check": "big.reason_names_cap",
+      "ok": true,
+      "detail": "{'2': {'key': '982cf5da23808686c0277a1181f532c8372928fada1359d20e5c3469f875c8fe', 'node': 0, 'source_triangles': 236, 'source_vertices': 242, 'triangles': 236, 'vertices': 242, 'surface_parameters': None, 'cad_fallback': '部件 236 三角面超过多边面铺格上限 1，此部件按三角面导出；调粗精度或设置 FORGEBRIDGE_PAVE_MAX_TRIANGLES 可再试铺格', 'pave_skipped': True, 'pave_limit': 1}, '3': {'key': 'd87d1c0b8ea2ab804ed2ad5c2cddece30fc1203248b024295d1021d2c0bbcf3d', 'node': 0, 'source_triangles': 12, 'source_vertices': 24, 'triangles': 12, 'vertices': 24, 'surface_parameters': None, 'cad_fallback': '部件 12 三角面超过多边面铺格上限 1，此部件按三角面导出；调粗精度或设置 FORGEBRIDGE_PAVE_MAX_TRIANGLES 可再试铺格', 'pave_skipped': True, 'pave_limit': 1}, '4': {'key': '982cf5da23808686c0277a1181f532c8372928fada1359d20e5c3469f875c8fe', 'node': 0, 'source_triangles': 236, 'source_vertices': 242, 'triangles': 236, 'vertices': 242, 'surface_parameters': None, 'cad_fallback': '部件 236 三角面超过多边面铺格上限 1，此部件按三角面导出；调粗精度或设置 FORGEBRIDGE_PAVE_MAX_TRIANGLES 可再试铺格', 'pave_skipped': True, 'pave_limit': 1}}"
+    },
+    {
+      "check": "big.degraded_named",
+      "ok": true,
+      "detail": "got=['NAME_PIN_', 'NAME_PLATE_'] want=['NAME_PIN_', 'NAME_PLATE_']"
+    },
+    {
+      "check": "big.export_is_triangles",
+      "ok": true,
+      "detail": "got=484 want=484"
+    },
+    {
+      "check": "big.result_reports_degraded",
+      "ok": true,
+      "detail": "got=['NAME_PIN_', 'NAME_PLATE_'] want=['NAME_PIN_', 'NAME_PLATE_']"
+    },
+    {
+      "check": "refuse.rule_kept",
+      "ok": true,
+      "detail": "got='ngons' want='ngons'"
+    },
+    {
+      "check": "refuse.reason_on_row",
+      "ok": true,
+      "detail": "多边面布局超出上限，按三角面导出：polygon layout exceeds configured face/vertex limit (9000000 faces, 10 source vertices)"
+    },
+    {
+      "check": "refuse.others_keep_ngons",
+      "ok": true,
+      "detail": "got='ngons' want='ngons'"
+    },
+    {
+      "check": "refuse.export_names_part",
+      "ok": true,
+      "detail": "got=['NAME_PIN_'] want=['NAME_PIN_']"
     }
   ],
   "data": {
@@ -275,11 +325,13 @@
     ],
     "runs": [
       "D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\runs\\t13-gui",
-      "D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\runs\\t13-core"
+      "D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\runs\\t13-core",
+      "D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\runs\\t13-big",
+      "D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\runs\\t13-big-refuse"
     ]
   },
   "findings": [],
-  "passed": 51,
+  "passed": 61,
   "failed": 0,
-  "seconds": 14.03
+  "seconds": 17.77
 }

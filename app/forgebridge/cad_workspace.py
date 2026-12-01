@@ -200,6 +200,24 @@ def _edit_variants(doc, store, edits):
     return {'mesh_edit': reports}
 
 
+def pave_limit():
+    """Triangle count above which a closed part keeps its triangles.
+
+    Paving rebuilds every face from its analytic surface, so the cells it makes
+    follow the surface, not the source triangles -- but on a 154 m hull at
+    0.1 mm that still means tens of millions of cells, tens of minutes of work,
+    and a polygon layout the limits refuse afterwards. A part this dense is
+    better served by the triangles the CAD mesh already carries, so the variant
+    stops before the retessellation and says so in ``cad_fallback``.
+    ``FORGEBRIDGE_PAVE_MAX_TRIANGLES=0`` removes the cap.
+    """
+    raw=os.environ.get('FORGEBRIDGE_PAVE_MAX_TRIANGLES')
+    try:
+        return max(0,int(raw)) if raw not in (None,'') else 4_000_000
+    except ValueError:
+        return 4_000_000
+
+
 def part_variant(store,row,rule,scope):
     from .cad_source import baseline
     from .simplification import simplify_glb
@@ -218,6 +236,13 @@ def part_variant(store,row,rule,scope):
     mesh = store/(key+'.glb')
     details = store/(key+'.result.json')
     quiet = lambda *args, **kwargs: None
+    limit = pave_limit()
+    if details.is_file() and mesh.is_file():
+        result = _info(details)
+        if result.get('pave_skipped') and result.get('pave_limit') != limit:
+            # The cap moved since this variant was cached; rebuild it under the new one.
+            details.unlink(missing_ok=True)
+            mesh.unlink(missing_ok=True)
     if details.is_file() and mesh.is_file():
         result = _info(details)
         scope['reused'] += 1
@@ -232,13 +257,19 @@ def part_variant(store,row,rule,scope):
                 _atomic(meta,b)
             else:
                 b = _info(meta)
+            dense = bool(wiring and limit and b['triangles'] > limit)
             result = dict(key=key, node=b.get('node',0), source_triangles=b['triangles'], source_vertices=b['vertices'],
                           triangles=b['triangles'], vertices=b['vertices'], surface_parameters=None, cad_fallback=None)
+            if dense:
+                result['pave_skipped'] = True
+                result['pave_limit'] = limit
             if key != base_key:
                 shutil.copyfile(base,work)
-                simplify_glb(work,rule['ratio'],quiet,cad_surfaces=b['surfaces'],default_policy=surface_settings(rule),
+                simplify_glb(work,rule['ratio'],quiet,
+                             cad_surfaces=None if dense else b['surfaces'],
+                             default_policy=surface_settings(rule),
                              reference_span=row.get('reference_span',0.),
-                             cad_wiring=True if wiring else None)
+                             cad_wiring=None if dense else (True if wiring else None))
                 scene = Scene(work)
                 try:
                     require_valid_structure(audit(scene))
@@ -248,10 +279,14 @@ def part_variant(store,row,rule,scope):
                 finally:
                     scene.close()
                 os.replace(work,mesh)
+            if dense:
+                # After the part fields, so the CAD mesh's own fallback cannot hide it.
+                result['cad_fallback']=(f"部件 {b['triangles']:,} 三角面超过多边面铺格上限 {limit:,}，"
+                                        '此部件按三角面导出；调粗精度或设置 FORGEBRIDGE_PAVE_MAX_TRIANGLES 可再试铺格')
             _atomic(details,result)
             scope['computed'] += 1
     mode = rule['mode']
-    if mode != 'triangles':
+    if mode != 'triangles' and not result.get('pave_skipped'):
         checked = store/f'{key}.{mode}.checked'
         if not checked.exists():
             _check_layouts(mesh,{str(result['node']):rule},{})
@@ -293,7 +328,9 @@ def _export(doc,store,dest,fmt,scope,original=False,publish=_publish_bundle):
     from .cad_export import assemble
     from .cad_source import UndiscretizedPart
     from .fbx import export as write_fbx
+    from .topology import TopologyError, layout_limits
     dest=Path(dest).resolve()
+    max_faces,max_vertices=layout_limits()
     report=Path(str(dest)+'.report.json')
     dest.parent.mkdir(parents=True,exist_ok=True)
     if dest.suffix.lower()!='.'+fmt.lower() or dest.exists() or report.exists():
@@ -303,17 +340,34 @@ def _export(doc,store,dest,fmt,scope,original=False,publish=_publish_bundle):
     original_tri=original_vert=after_tri=after_vert=components=0
     leaf=[r for r in doc['tree'] if r['cad_faces']]
     modes={}
+    degraded={}
     for j,row in enumerate(leaf):
         i=row['id']
         k=str(i)
+        rule=DEFAULT if original else doc['rules'].get(k,DEFAULT)
+        recorded=(doc.get('fallbacks') or {}).get(k)
         record=None if original else doc['variants'].get(k)
         if record and (store/(record['key']+'.glb')).is_file():
             scope['reused']+=1
         else:
             if j%20==0:
                 emit('progress',percent=15+int(60*j/max(len(leaf),1)),message=f'整套导出 · 补齐部件 {j+1}/{len(leaf)}')
+            if recorded:
+                # A part that refused its polygon layout on apply keeps its triangles.
+                rule=dict(rule,mode='triangles')
             try:
-                record=part_variant(store,row,DEFAULT if original else doc['rules'].get(k,DEFAULT),scope)
+                record=part_variant(store,row,rule,scope)
+            except TopologyError as exc:
+                # The layout was refused after the cells were built. Stopping here
+                # would lose every other part, so this node drops to triangles and
+                # the report names it.
+                degraded[row['name']]=str(exc)
+                emit('progress',percent=15+int(60*j/max(len(leaf),1)),message='按三角面导出 · '+row['name'])
+                try:
+                    record=part_variant(store,row,dict(rule,mode='triangles'),scope)
+                except UndiscretizedPart as fallback:
+                    broken.append(fallback)
+                    continue
             except UndiscretizedPart as exc:
                 broken.append(exc)
                 continue
@@ -323,8 +377,21 @@ def _export(doc,store,dest,fmt,scope,original=False,publish=_publish_bundle):
         original_vert+=record['source_vertices']
         after_tri+=record['triangles']
         after_vert+=record['vertices']
-        if not original and doc['rules'].get(k,DEFAULT)['mode']!='triangles':
-            modes[i]=doc['rules'][k]['mode']
+        mode=rule['mode']
+        if recorded:
+            degraded[row['name']]=recorded
+        elif not original and mode!='triangles':
+            # A part whose paving fell back keeps its triangles; if that dense mesh
+            # is already over the layout limits, asking for the layout again only
+            # aborts the whole assembly, so this node stays triangles and the
+            # report says why.
+            faces=record['triangles']*(3 if mode=='quads' else 1)
+            if record.get('pave_skipped'):
+                degraded[row['name']]=record.get('cad_fallback') or '铺格已跳过'
+            elif record.get('cad_fallback') and (faces>max_faces or record['vertices']>max_vertices):
+                degraded[row['name']]=record['cad_fallback']
+            else:
+                modes[i]=mode
     if broken:
         detail='、'.join(f'{item.part}（{item.faces} 个面）' for item in broken[:8])
         more=f' 等 {len(broken)} 个部件' if len(broken)>8 else ''
@@ -355,7 +422,9 @@ def _export(doc,store,dest,fmt,scope,original=False,publish=_publish_bundle):
         finally:
             scene.close()
         totals=dict(base_triangles=original_tri,base_vertices=original_vert,triangles=after_tri,vertices=after_vert)
-        _json(folder/'report.json',dict(source=doc['source_name'],nodes=len(doc['tree']),parts=components,rules={} if original else doc['rules'],file_counts=counts,scope=scope,**totals))
+        report_body=dict(source=doc['source_name'],nodes=len(doc['tree']),parts=components,rules={} if original else doc['rules'],file_counts=counts,scope=scope,**totals)
+        if degraded:report_body['degraded_to_triangles']=degraded
+        _json(folder/'report.json',report_body)
         preview=dest
         if fmt=='FBX':
             preview=store/('export-'+_digest([doc['rules'] if not original else {},doc['up']])+'.glb')
@@ -369,7 +438,9 @@ def _export(doc,store,dest,fmt,scope,original=False,publish=_publish_bundle):
                     shutil.copyfile(glb,cached)
                     os.replace(cached,preview)
         publish([(out,dest),(folder/'report.json',report)])
-    return dict(preview=str(preview),output=str(dest),file_counts=counts,output_bytes=dest.stat().st_size,export_totals=totals)
+    result=dict(preview=str(preview),output=str(dest),file_counts=counts,output_bytes=dest.stat().st_size,export_totals=totals)
+    if degraded:result['degraded_to_triangles']=degraded
+    return result
 
 
 def process(path, *, action='open', edits=None, revision=None, destination=None, output_format=None,
@@ -394,6 +465,7 @@ def process(path, *, action='open', edits=None, revision=None, destination=None,
         if not edits:
             raise ValueError('请先选择要处理的部件。')
         from .cad_source import UndiscretizedPart
+        from .topology import TopologyError
         reset_keys={str(k) for k,v in edits.items() if isinstance(v,dict) and v.get('reset') is True}
         validated=_rules({k:(dict(DEFAULT) if k in reset_keys else v) for k,v in edits.items()},_rows(doc))
         total=len(edits)
@@ -411,6 +483,15 @@ def process(path, *, action='open', edits=None, revision=None, destination=None,
             emit('progress',percent=15+int(75*j/total),message=f'仅处理所选部件 {j+1}/{total} · {row["name"]}')
             try:
                 doc['variants'][k]=part_variant(store,row,rule,scope)
+            except TopologyError as exc:
+                # The cells were built but their polygon layout is over the limits:
+                # keep the part on triangles so the assembly can still be exported,
+                # and leave the reason on the rule for the tree and the report.
+                note=f'多边面布局超出上限，按三角面导出：{exc}'
+                doc['variants'][k]=part_variant(store,row,dict(rule,mode='triangles'),scope)
+                doc['rules'][k]=rule
+                doc.setdefault('fallbacks',{})[k]=note
+                continue
             except UndiscretizedPart as exc:
                 doc['variants'].pop(k,None)
                 doc['rules'].pop(k,None)

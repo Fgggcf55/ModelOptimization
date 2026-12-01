@@ -306,10 +306,85 @@ def part_core():
     return [str(root)]
 
 
+def part_big():
+    """A part too dense to pave keeps its triangles instead of stopping export."""
+    import json
+    import forgebridge.cad_workspace as workspace
+
+    root, home = fb.fresh_run("t13-big")
+    loaded = fb.stage("load", fb.fixture("assembly.step"), root / "draft", home=home)
+    record = Path(loaded["project"])
+    leaves = [row["id"] for row in loaded["tree"] if row["cad_faces"]]
+    edits = {str(i): dict(ratio=1.0, mode="ngons") for i in leaves}
+    previous = os.environ.get("FORGEBRIDGE_PAVE_MAX_TRIANGLES")
+    os.environ["FORGEBRIDGE_PAVE_MAX_TRIANGLES"] = "1"  # every part is over the cap
+    try:
+        applied = workspace.process(record, action="apply", edits=edits,
+                                    revision=loaded["revision"])
+        doc = json.loads(record.read_text(encoding="utf-8-sig"))
+        S.eq("big.cap_recorded", {v.get("pave_limit") for v in doc["variants"].values()}, {1})
+        S.eq("big.rule_kept", {r["mode"] for r in applied["rules"].values()}, {"ngons"})
+        S.check("big.reason_names_cap",
+                all("铺格上限 1" in (v.get("cad_fallback") or "")
+                    for v in doc["variants"].values()), doc["variants"])
+        exported = workspace.process(record, action="export", destination=root / "out.fbx",
+                                     output_format="FBX", revision=applied["revision"])
+        report = json.loads((root / "out.fbx.report.json").read_text(encoding="utf-8"))
+        S.eq("big.degraded_named", sorted(report.get("degraded_to_triangles") or {}),
+             sorted({row["name"] for row in applied["tree"] if row["cad_faces"]}))
+        S.eq("big.export_is_triangles", report["file_counts"]["polygons"],
+             report["file_counts"]["triangles"])
+        S.eq("big.result_reports_degraded", sorted(exported.get("degraded_to_triangles") or {}),
+             sorted(report["degraded_to_triangles"]))
+    finally:
+        if previous is None:
+            os.environ.pop("FORGEBRIDGE_PAVE_MAX_TRIANGLES", None)
+        else:
+            os.environ["FORGEBRIDGE_PAVE_MAX_TRIANGLES"] = previous
+
+    # A part whose cells are built but whose layout is refused must not stop the
+    # batch either: it keeps the rule the user chose and exports as triangles.
+    from forgebridge.topology import TopologyError
+
+    root2, home2 = fb.fresh_run("t13-big-refuse")
+    loaded2 = fb.stage("load", fb.fixture("assembly.step"), root2 / "draft", home=home2)
+    record2 = Path(loaded2["project"])
+    leaves2 = [row["id"] for row in loaded2["tree"] if row["cad_faces"]]
+    victim = leaves2[0]
+    victim_name = next(row["name"] for row in loaded2["tree"] if row["id"] == victim)
+    real = workspace.part_variant
+
+    def refuse(store, row, rule, scope):
+        if row["id"] == victim and rule["mode"] != "triangles":
+            raise TopologyError("polygon layout exceeds configured face/vertex limit "
+                                "(9000000 faces, 10 source vertices)")
+        return real(store, row, rule, scope)
+
+    workspace.part_variant = refuse
+    try:
+        refused = workspace.process(record2, action="apply",
+                                    edits={str(i): dict(ratio=1.0, mode="ngons") for i in leaves2},
+                                    revision=loaded2["revision"])
+        rows = {row["id"]: row for row in refused["tree"]}
+        S.eq("refuse.rule_kept", refused["rules"][str(victim)]["mode"], "ngons")
+        S.check("refuse.reason_on_row",
+                "超出上限" in (rows[victim].get("cad_fallback") or ""),
+                rows[victim].get("cad_fallback"))
+        S.eq("refuse.others_keep_ngons", refused["rules"][str(leaves2[1])]["mode"], "ngons")
+        exported = workspace.process(record2, action="export", destination=root2 / "out.fbx",
+                                     output_format="FBX", revision=refused["revision"])
+        S.eq("refuse.export_names_part", sorted(exported.get("degraded_to_triangles") or {}),
+             [victim_name])
+    finally:
+        workspace.part_variant = real
+    return [str(root), str(root2)]
+
+
 def main():
     keep = []
     keep += part_gui()
     keep += part_core()
+    keep += part_big()
     S.note("runs", keep)
     return S.finish()
 

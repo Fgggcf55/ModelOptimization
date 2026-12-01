@@ -418,6 +418,17 @@ def _cad_output_bound(runs):
         return None
 
 
+def layout_limits():
+    """Faces and vertices a layout may hold, so a caller can decide up front.
+
+    A part that is already too dense for a polygon layout is refused here, after
+    its cells were built. Callers that can degrade the part to triangles ask for
+    the same numbers first instead of paying for the build and failing.
+    """
+    return (_limit('FORGEBRIDGE_MAX_FACES', 3_000_000),
+            _limit('FORGEBRIDGE_MAX_VERTICES', 16_000_000))
+
+
 def build_topology(positions, normals, triangles, mode='triangles', *, max_output_faces=None,
                    max_output_vertices=None, max_working_bytes=None, cad_runs=None, cad_axes=None):
     """Return a layout without mutating inputs, or fail without deleting faces.

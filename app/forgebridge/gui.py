@@ -1022,6 +1022,11 @@ class Window(QMainWindow):
                         self.log.appendPlainText(f"{row['name']}（节点 {row['id']}）使用基础网格减面 · {row['cad_fallback']}")
             elif action=='export':
                 msg='整套装配已导出：'+result['output']
+                degraded=result.get('degraded_to_triangles') or {}
+                if degraded:
+                    msg+=f"；{len(degraded)} 个部件按三角面导出"
+                    for who,reason in list(degraded.items())[:5]:
+                        self.log.appendPlainText(f"{who} 按三角面导出 · {reason}")
             elif action=='open':
                 msg='已恢复工作记录，可继续分组优化。'
             elif action=='load':msg='模型已打开。中键拖动旋转 · Shift+中键平移 · 滚轮缩放 · 按住右键自由视角（W/S 推进）· 单击选择。'
