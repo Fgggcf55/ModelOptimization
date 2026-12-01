@@ -45,8 +45,43 @@ def openings(region):
     return out
 
 
+def row_spans(boxes, verticals, v):
+    """Where a row at depth ``v`` has to be cut: the dual of the class rule.
+
+    A vertical splits every opening whose u extent straddles it.  An opening that
+    straddles *nothing* -- it sits whole inside one gap between two verticals, or
+    between a vertical and the plate's edge -- cannot be split by any vertical at
+    all, so a row has to go through it.  The row is cut over exactly those gaps,
+    and gaps that touch merge into one segment.
+
+    The gaps at depth ``v`` are bounded only by the verticals that still *exist*
+    at that depth: a vertical that stops at 55.8 does not bound anything above
+    it.  That is what makes the two upper segments 164.5..222 and 234.5..344.5
+    rather than 164.5..194.5 and 278..344.5.
+
+    ``verticals`` is [(u, v0, v1)].
+    """
+    xs = sorted([0.0, 425.0] + [u for u, v0, v1 in verticals if v0 < v < v1])
+    gaps = list(zip(xs, xs[1:]))
+    need = []
+    for o in boxes:
+        if not o["v0"] < v < o["v1"]:
+            continue
+        for g0, g1 in gaps:
+            if g0 <= o["u0"] and o["u1"] <= g1:
+                need.append((g0, g1))
+                break
+    need.sort()
+    out = []
+    for g0, g1 in need:
+        if out and abs(g0 - out[-1][1]) < 1e-6:
+            out[-1] = (out[-1][0], g1)
+        else:
+            out.append((g0, g1))
+    return out
+
+
 def classes(boxes, eps=0.05):
-    """Union openings whose centres both lie strictly inside one common opening."""
     parent = list(range(len(boxes)))
 
     def find(a):
@@ -79,7 +114,8 @@ def main():
     region = ar.load(288)
     boxes = openings(region)
     cls = sorted(classes(boxes), key=lambda g: g[0]["uc"])
-    ref_v = sorted({u for u, _, _ in cm.VERTICALS})
+    ref_lines = [tuple(x) for x in cm.VERTICALS]
+    ref_v = sorted({u for u, _, _ in ref_lines})
     ref_h = [(v, u0, u1) for v, u0, u1 in cm.HORIZONTALS]
 
     print("face 288: %d openings -> %d classes of u centre" % (len(boxes), len(cls)))
@@ -115,6 +151,22 @@ def main():
 
     # and the converse: are the reference's horizontals exactly the ones those
     # skipped classes need, or do they split more than that?
+    # the rows' own spans, from the same picture: a gap that holds an opening
+    # whole is where a row has to go through
+    print("\n  where each row is cut (a gap holding an opening whole):")
+    hit = 0
+    for v in sorted({vv for vv, _, _ in ref_h}):
+        got = row_spans(boxes, ref_lines, v)
+        want = [(u0, u1) for vv, u0, u1 in ref_h if abs(vv - v) < 0.1]
+        same = len(got) == len(want) and all(
+            abs(a - c) < 1e-6 and abs(b - d) < 1e-6 for (a, b), (c, d) in zip(got, want))
+        hit += 1 if same else 0
+        print("    v=%-5.1f derived %-40s reference %-30s %s"
+              % (v, " ".join("%g..%g" % g for g in got) or "-",
+                 " ".join("%g..%g" % g for g in want) or "-",
+                 "same" if same else "DIFFERS"))
+    print("    %d of %d rows have exactly the reference's span" % (hit, 2))
+
     print("\n  what each horizontal splits (a row's span must cover the opening):")
     for v, u0, u1 in ref_h:
         got = [o["ring"] for o in boxes
