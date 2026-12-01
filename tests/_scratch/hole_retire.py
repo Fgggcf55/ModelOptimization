@@ -58,6 +58,41 @@ def crossed(ring, m, d):
     return float(s.min()) < -EPS and float(s.max()) > EPS
 
 
+def pair_rows(ring, ri):
+    """The vertex-pair midline of one opening, in arc_recursion's row shape.
+
+    `primal_recursion.candidates(pairs=True)` has this branch but its score has no
+    CLOSED_COST term, so the reference's first cut (V56, the arc's own midpoint)
+    never appears there.  `arc_recursion.candidates` has the closed term but no
+    vertex pair.  This borrows the pair branch and keeps the other machine's score
+    shape, so the two candidates sit in one list.
+    """
+    pts = ring["pts"]
+    n = len(pts)
+    spans = [float(np.hypot(*(pts[(i + 1) % n] - pts[i]))) for i in range(n)]
+    turns = [pr.turn_at(pts[i - 1], pts[i], pts[(i + 1) % n]) for i in range(n)]
+    out = []
+    for vertical in (True, False):
+        vary, same = (1, 0) if vertical else (0, 1)
+        lo = int(np.argmin(pts[:, vary]))
+        hi = int(np.argmax(pts[:, vary]))
+        if abs(float(pts[lo][same] - pts[hi][same])) > 0.5:
+            continue
+        length = float(abs(pts[lo][vary] - pts[hi][vary]))
+        if length < 0.2:
+            continue
+        cost = 0.0
+        for k in (lo, hi):
+            cost += ((spans[k - 1] + length + spans[(k + 1) % n]) / 3.0 * ar.SCALE
+                     + pr.pen(turns[k]))
+        cost *= 0.5
+        m = 0.5 * (pts[lo] + pts[hi])
+        d = np.array([0.0, 1.0]) if vertical else np.array([1.0, 0.0])
+        out.append((cost, ri, lo, hi,
+                    {"mid": m, "nrm": d, "len": length, "line": False}, length))
+    return out
+
+
 def build_owner(region):
     """Which opening each primal edge came from, keyed by the edge object itself.
 
@@ -102,7 +137,7 @@ def ring_hid(ring, owner):
     return None
 
 
-def run(region, tie="file", push="lr", limit=400, retire=True):
+def run(region, tie="file", push="lr", limit=400, retire=True, pairs=False):
     owner = build_owner(region)
     seq = build_seq(region)
     dead, stack, cells, cuts = set(), [region], [], 0
@@ -110,7 +145,12 @@ def run(region, tie="file", push="lr", limit=400, retire=True):
     while stack:
         face = stack.pop()
         rows = []
-        for r in (ar.candidates(face) if len(face) > 1 else []):
+        cand = ar.candidates(face) if len(face) > 1 else []
+        if pairs and cand:
+            for ri, ring in enumerate(face):
+                if is_hole(ring):
+                    cand = cand + pair_rows(ring, ri)
+        for r in cand:
             ring = face[r[1]]
             if not is_hole(ring):
                 hid = -1
@@ -168,18 +208,18 @@ def main():
     print("%-9s %-4s %5s %6s %6s  %s"
           % ("tie", "push", "cuts", "cells", "boxes", "note"))
     best = None
-    for tie, push, retire in itertools.product(
-            ("file", "file-rev", "seq", "seq-rev", "free"),
-            ("lr", "rl"),
-            (True,)):
-        cells, trace, dead = run(region, tie, push, retire=retire)
+    for tie, push, pairs in itertools.product(
+            ("file", "file-rev", "seq", "seq-rev"),
+            ("lr",),
+            (True, False)):
+        cells, trace, dead = run(region, tie, push, retire=True, pairs=pairs)
         ours = {rp.box(c) for c in cells}
         hit = len(ours & ref)
-        note = ""
+        note = "pairs" if pairs else "edges only"
         if len(cells) == 18 and ours == ref:
-            note = "EXACT"
+            note += "  EXACT"
         elif len(cells) == 18:
-            note = "%d/18 boxes" % hit
+            note += "  %d/18 boxes" % hit
         print("%-9s %-4s %5d %6d %6d  %s"
               % (tie, push, len(trace), len(cells), hit, note))
         sys.stdout.flush()
