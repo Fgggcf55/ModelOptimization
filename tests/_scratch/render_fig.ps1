@@ -51,6 +51,7 @@ foreach ($p in $d.panels) {
     # plot rectangle, then fit the part's bounding box inside it
     $px0 = $x + 34; $py0 = $y + 78
     $pw = $w - 68; $ph = $h - 78 - 60
+    if ($null -ne $p.plotw) { $pw = [single]$p.plotw }
     $bx0 = [double]$p.bbox[0]; $bz0 = [double]$p.bbox[1]
     $bx1 = [double]$p.bbox[2]; $bz1 = [double]$p.bbox[3]
     $sx = $pw / ($bx1 - $bx0); $sy = $ph / ($bz1 - $bz0)
@@ -105,20 +106,41 @@ foreach ($p in $d.panels) {
         $brush.Dispose()
     }
 
-    # dashed cut lines, drawn on top, with a small chip label
+    # dashed cut lines, drawn on top, with a small chip label.
+    # A mark is vertical (a value of u) unless it carries dir="y", in which case
+    # it is a horizontal cut (a value of v) and its label sits at the right end.
     foreach ($m in $p.marks) {
-        $xp = [single]($ox + ([double]$m.at - $bx0) * $s)
+        $dir = "x"
+        if ($null -ne $m.dir) { $dir = [string]$m.dir }
         $pen = New-Object System.Drawing.Pen((Col $m.color), [single]1.6)
-        $pen.DashPattern = [single[]]@(5, 4)
-        $g.DrawLine($pen, $xp, [single]($oy - 6), $xp, [single]($oy + ($bz1 - $bz0) * $s + 6))
+        if ($null -eq $m.solid -or $m.solid -ne $true) {
+            $pen.DashPattern = [single[]]@(5, 4)
+        }
+        $right = [single]($ox + ($bx1 - $bx0) * $s)
+        $top = [single]$oy
+        $bot = [single]($oy + ($bz1 - $bz0) * $s)
+        if ($dir -eq "y") {
+            $yp = [single]($oy + ($bz1 - [double]$m.at) * $s)
+            $g.DrawLine($pen, [single]($ox - 6), $yp, [single]($right + 6), $yp)
+        } else {
+            $xp = [single]($ox + ([double]$m.at - $bx0) * $s)
+            $g.DrawLine($pen, $xp, [single]($top - 6), $xp, [single]($bot + 6))
+        }
         $pen.Dispose()
 
         $f = MakeFont 12.5 $true
         $b = New-Object System.Drawing.SolidBrush((Col $m.color))
         $sz = $g.MeasureString([string]$m.label, $f)
         $tw = [single]$sz.Width; $th = [single]$sz.Height
-        $cx = $xp - $tw / 2
-        $cy = [single]($oy + ($bz1 - $bz0) * $s + 10)
+        $dy = 0.0
+        if ($null -ne $m.dy) { $dy = [double]$m.dy }
+        if ($dir -eq "y") {
+            $cx = [single]($right + 12)
+            $cy = [single]($yp - $th / 2 + $dy)
+        } else {
+            $cx = [single]($xp - $tw / 2)
+            $cy = [single]($bot + 10 + $dy)
+        }
         $chip = New-Object System.Drawing.SolidBrush((Col "#FFFFFF"))
         $g.FillRectangle($chip, [single]($cx - 4), [single]($cy - 1), [single]($tw + 8), [single]($th - 2))
         $g.DrawString([string]$m.label, $f, $b, $cx, $cy)
