@@ -19,6 +19,7 @@ from collections import Counter
 from collections.abc import Sequence
 import math
 import operator
+import os
 
 import numpy as np
 
@@ -379,8 +380,46 @@ def _all_quads(pos, norm, tri, unit_normals, scales, metrics, max_vertices):
     return TopologyResult(out, out_normals, polygons.reshape(-1, 4), np.repeat(np.arange(m), 3)[:, None], metrics)
 
 
-def build_topology(positions, normals, triangles, mode='triangles', *, max_output_faces=3_000_000,
-                   max_output_vertices=4_000_000, max_working_bytes=512*1024*1024, cad_runs=None, cad_axes=None):
+def _limit(name, default):
+    """Resolve an optional environment override for a size guard."""
+    text = os.environ.get(name)
+    if not text:
+        return default
+    try:
+        value = int(text)
+    except ValueError:
+        value = -1
+    if value < 0:
+        raise TopologyError(f'{name} must be a nonnegative integer, got {text!r}')
+    return value
+
+
+def _cad_output_bound(runs):
+    """Upper bound on the polygons a recorded CAD run list can produce.
+
+    ``plane_cells`` states its cells outright, a ``grid`` run emits one polygon
+    per triangle pair, and every other kind hands its triangles to the generic
+    merge, which never returns more polygons than it was given triangles.
+    Returns ``None`` if the list is malformed; the detailed check in
+    ``_cad_layout`` then reports it.
+    """
+    try:
+        bound = 0
+        for run in runs:
+            kind, count = run[0], run[1]
+            if kind == 'plane_cells' and len(run) > 3:
+                bound += len(run[3])
+            elif kind == 'grid':
+                bound += (int(count)+1)//2
+            else:
+                bound += int(count)
+        return bound
+    except (TypeError, ValueError, IndexError):
+        return None
+
+
+def build_topology(positions, normals, triangles, mode='triangles', *, max_output_faces=None,
+                   max_output_vertices=None, max_working_bytes=None, cad_runs=None, cad_axes=None):
     """Return a layout without mutating inputs, or fail without deleting faces.
 
     Call once per material primitive. The API has no UV/material attributes;
@@ -392,6 +431,12 @@ def build_topology(positions, normals, triangles, mode='triangles', *, max_outpu
     """
     if mode not in MODES:
         raise TopologyError(f'unsupported polygon mode {mode!r}; expected one of {MODES}')
+    if max_output_faces is None:
+        max_output_faces = _limit('FORGEBRIDGE_MAX_FACES', 3_000_000)
+    if max_output_vertices is None:
+        max_output_vertices = _limit('FORGEBRIDGE_MAX_VERTICES', 16_000_000)
+    if max_working_bytes is None:
+        max_working_bytes = _limit('FORGEBRIDGE_MAX_WORKING_MB', 512)*1024*1024
     for name, value in (('max_output_faces', max_output_faces), ('max_output_vertices', max_output_vertices),
                         ('max_working_bytes', max_working_bytes)):
         if not isinstance(value, (int, np.integer)) or value < 0:
@@ -399,11 +444,26 @@ def build_topology(positions, normals, triangles, mode='triangles', *, max_outpu
     pos, norm, tri = _arrays(positions, normals, triangles)
     n, m = len(pos), len(tri)
     output_faces = m*3 if mode == 'quads' else m
+    work, vertex_cost = m, n
+    if cad_runs and mode == 'ngons':
+        # A recorded run list states how the primitive is assembled: the cell
+        # count is the real polygon count, and the triangles are consumed one run
+        # at a time. ``_cad_layout`` reads the caller's position array in place
+        # and never copies the whole triangle array, so neither bound scales with
+        # the primitive. Charging the source triangles for the output rejected
+        # dense CAD parts whose paving collapses millions of triangles into a few
+        # thousand cells -- a 14 M-triangle part was refused although its cells
+        # number in the tens of thousands.
+        bound = _cad_output_bound(cad_runs)
+        if bound is not None and bound < output_faces:
+            output_faces = bound
+            work = max((run[1] for run in cad_runs), default=0)
+            vertex_cost = 0
     if output_faces > max_output_faces or n > max_output_vertices:
-        raise TopologyError(f'polygon layout exceeds configured face/vertex limit ({output_faces} faces, {n} source vertices)')
-    estimate = (320*m+80*n+48*output_faces) if mode != 'triangles' else 8*m
+        raise TopologyError(f'polygon layout exceeds configured face/vertex limit ({output_faces} faces, {n} source vertices); raise FORGEBRIDGE_MAX_FACES or FORGEBRIDGE_MAX_VERTICES to accept it')
+    estimate = (320*work+80*vertex_cost+48*output_faces) if mode != 'triangles' else 8*m
     if estimate > max_working_bytes:
-        raise TopologyError(f'polygon layout working-memory estimate {estimate} bytes exceeds limit {max_working_bytes}')
+        raise TopologyError(f'polygon layout working-memory estimate {estimate} bytes exceeds limit {max_working_bytes}; raise FORGEBRIDGE_MAX_WORKING_MB to accept it')
     metrics = dict(mode=mode, method={'triangles':'source_triangles_unchanged',
                    'quads_triangles':'conservative_exact_coplanar_pairing',
                    'ngons':'bounded_planar_regions_with_trimmed_outlines',

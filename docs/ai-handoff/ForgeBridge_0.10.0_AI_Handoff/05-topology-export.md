@@ -37,6 +37,6 @@
 
 ## 大件导出为何有时提前报限
 
-`build_topology` 每次按 primitive 做资源预估，默认保护值为 300 万输出面、400 万输入顶点、512 MiB 估算工作内存。历史全四边模式还需计算新增顶点。FBX 另对涉及四边混合／旧全四边的唯一几何累加预估，超过 600 万触发保护；该累加跳过三角与 N 边布局，并非所有整机导出一律限制 600 万三角面。GLB 容器总长须小于 2³² 字节。源码见 `topology.py:381 · build_topology`、`fbx.py:170 · _check_polygon_budget`、`cad_export.py:88 · assemble`。
+`build_topology` 每次按 primitive 做资源预估。**CAD 铺格（`ngons` + `cad_runs`）按真实输出算**：面数取 run 列表声明出来的格子数（`plane_cells` 的 `cells` 长度、`grid` 的 `count/2`、其余按 `count` 封顶），工作内存取「最重的一个 run」而不是整个 primitive 的三角数，因为 `_cad_layout` 是逐 run 切片处理的、复制的是调用方传进来的位置数组以外的少量数据。其余路径仍按输入三角数保守估算。默认保护值为 300 万输出面、1600 万输出顶点、512 MiB 估算工作内存，三项都可用环境变量抬高：`FORGEBRIDGE_MAX_FACES`、`FORGEBRIDGE_MAX_VERTICES`、`FORGEBRIDGE_MAX_WORKING_MB`。历史全四边模式还需计算新增顶点。FBX 另对涉及四边混合／旧全四边的唯一几何累加预估，超过 600 万触发保护；该累加跳过三角与 N 边布局，并非所有整机导出一律限制 600 万三角面。GLB 容器总长须小于 2³² 字节。源码见 `topology.py:405 · build_topology`、`topology.py:405 · _cad_output_bound`、`fbx.py:170 · _check_polygon_budget`、`cad_export.py:88 · assemble`。
 
 [下一篇　参数决策与实测对照](06-parameters.md)
