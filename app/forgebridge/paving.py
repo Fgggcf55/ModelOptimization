@@ -153,6 +153,96 @@ def _probe(ring):
     return mid + nrm / ln * 1e-6
 
 
+PINCH = 150.0        # degrees of doubling back at a vertex: a pinch, not a corner
+
+
+def _outer(region):
+    return max(region, key=lambda r: abs(_area(r["pts"])))["pts"]
+
+
+def _doubling(ring, i):
+    """Degrees between the edge into vertex ``i`` and the edge out of it.
+
+    A straight run is 0 and a cut corner 90.  Near 180 the boundary goes out and
+    comes straight back, so the piece has no width across that vertex: the two
+    edges there are the two sides of a slit, not two walls of a corner.
+    """
+    p, v, q = ring[i - 1], ring[i], ring[(i + 1) % len(ring)]
+    ax, ay = float(v[0] - p[0]), float(v[1] - p[1])
+    bx, by = float(q[0] - v[0]), float(q[1] - v[1])
+    la, lb = math.hypot(ax, ay), math.hypot(bx, by)
+    if la <= 1e-12 or lb <= 1e-12:
+        return 0.0
+    return math.degrees(math.acos(max(-1.0, min(1.0, (ax * bx + ay * by) / (la * lb)))))
+
+
+def _splice(r1, r2, i, j):
+    """One ring walking ``r1`` from the pinch all the way round, then ``r2``.
+
+    Both rings are closed, so the walk leaves the shared vertex along ``r1`` and
+    comes back to it, then does the same for ``r2``.  The result touches itself
+    at that vertex and nowhere else: the same outline with the pinch prised
+    open, which is what the area sum and the outer box then read.
+    """
+    out = [r1[(i + k) % len(r1)] for k in range(len(r1))]
+    out += [r2[(j + k) % len(r2)] for k in range(1, len(r2))]
+    keep = [out[0]]
+    for p in out[1:]:
+        if math.hypot(float(p[0] - keep[-1][0]), float(p[1] - keep[-1][1])) > 1e-9:
+            keep.append(p)
+    return np.asarray(keep, dtype=float)
+
+
+def _weld(groups):
+    """Join pieces that a cut only pinched apart.
+
+    A cut line that runs through an opening's widest point, or along a tangent
+    of one, leaves the side below connected at a single point: face 42's row at
+    46.85 is tangent to the twelve round openings (their centres sit at 51.60,
+    radius 4.75), so the belt under the row at 51.60 is several strips that meet
+    only at the openings' bottoms.  ``pieces`` sees separate rings because the
+    join is zero wide; MoI walks one cell through it, and the reference has one
+    cell there (u 100-126, u 184-226).
+
+    The signature is the doubling back (``_doubling``): at a pinch the boundary
+    goes out and comes back, at a cut corner it turns 90.  Two pieces that share
+    a vertex where both turn back are welded in place, holes and all.
+    """
+    while True:
+        at = {}
+        for g, piece in enumerate(groups):
+            ring = _outer(piece)
+            for i, p in enumerate(ring):
+                at.setdefault((round(float(p[0]), 6), round(float(p[1]), 6)),
+                              []).append((g, i))
+        got = None
+        for hits in at.values():
+            if len(hits) < 2:
+                continue
+            for a in range(len(hits)):
+                for b in range(a + 1, len(hits)):
+                    ga, ia = hits[a]
+                    gb, ib = hits[b]
+                    if ga == gb:
+                        continue
+                    ra, rb = _outer(groups[ga]), _outer(groups[gb])
+                    if (_doubling(ra, ia) >= PINCH and _doubling(rb, ib) >= PINCH):
+                        got = (ga, ia, gb, ib, ra, rb)
+                        break
+                if got:
+                    break
+            if got:
+                break
+        if got is None:
+            return groups
+        ga, ia, gb, ib, ra, rb = got
+        ring = _splice(ra, rb, ia, ib)
+        holes = [{"pts": r["pts"]} for r in groups[ga] + groups[gb]
+                 if r["pts"] is not ra and r["pts"] is not rb]
+        groups[ga] = [{"pts": ring}] + holes
+        groups.pop(gb)
+
+
 def pieces(region):
     """The pieces the rings of ``region`` actually bound.
 
@@ -165,6 +255,10 @@ def pieces(region):
     Rings nest only one level in these faces, but the walk up the parents is
     written generally: a piece is an outer ring plus every ring whose chain of
     containers ends at it.
+
+    The split is not the last word on how many pieces there are: a cut that
+    pinches a side at a tangency leaves one piece written as two, and ``_weld``
+    puts those back together.
     """
     rings = [r["pts"] for r in region]
     if len(rings) <= 1:
@@ -186,7 +280,7 @@ def pieces(region):
         while parent[k] >= 0:
             k = parent[k]
         groups.setdefault(k, []).append(i)
-    return [[{"pts": rings[i]} for i in g] for g in groups.values()]
+    return _weld([[{"pts": rings[i]} for i in g] for g in groups.values()])
 
 
 def _frame(position, axis):
