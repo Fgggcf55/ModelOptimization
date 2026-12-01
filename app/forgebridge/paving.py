@@ -321,7 +321,13 @@ def split(region, position, axis):
     return out[1], out[-1]
 
 
-def _apply(regions, position, axis):
+def _extent(region):
+    """The piece's own v range, taken from its outer ring."""
+    outer = max(region, key=lambda r: abs(_area(r["pts"])))["pts"]
+    return float(outer[:, 1].min()), float(outer[:, 1].max())
+
+
+def _apply(regions, position, axis, band=None):
     """Cut every piece the line crosses; return how many were cut.
 
     A piece with no opening is finished and is not cut again -- that is MoI's
@@ -332,12 +338,27 @@ def _apply(regions, position, axis):
     A side of a split is not always one piece (see ``pieces``), so the sides go
     through it: the strips a broken row leaves behind are separate pieces from
     that moment on, and the row that breaks them is not one cut in the count.
+
+    ``band`` is ``(lo, hi)`` in v: only the pieces whose own extent lies inside
+    it are cut.  A phase cannot do without it -- "a waiting vertical stops at the
+    row" is not true of ``split``, which sends the line through every piece it
+    crosses, so without a band a deferred vertical also shaves the band below
+    the row (face 42: 10.5 cuts the big hole at 9.3-22.7 and the 11.5 row is
+    left with nothing to do, 36 cells instead of 35).  MoI gets the same effect
+    from the recursion, where a line is chosen *inside* one piece; a band is how
+    that is said on a flat list of lines.
     """
     cut = 0
     for k in range(len(regions) - 1, -1, -1):
         region = regions[k]
         if len(region) <= 1:
             continue
+        if band is not None:
+            v0, v1 = _extent(region)
+            if band[0] is not None and v0 < band[0] - 1e-6:
+                continue
+            if band[1] is not None and v1 > band[1] + 1e-6:
+                continue
         left, right = split(region, position, axis)
         if not left or not right:
             continue                          # the line misses this piece
@@ -429,9 +450,16 @@ def plan(rows_, verticals, wait=()):
     """The four phases, as ``(position, axis, phase)``.
 
     ``wait`` holds the verticals that are applied *after* the top row.  Nothing
-    in the sequence is a position and no length is chosen: a waiting vertical
-    lands in pieces whose top edge is the row, so it stops there because there
-    is nothing above it left to cut.
+    in the sequence is a position and no length is chosen.
+
+    The remark that used to stand here -- that a waiting vertical "stops at the
+    row because there is nothing above it left to cut" -- is wrong: ``split``
+    cuts the line through every piece it crosses, so a waiting vertical also
+    lands in the band below the row.  Face 42 shows it: with 10.5 waiting, the
+    bottom band still gets cut at 10.5 and the 11.5 row finds nothing to do.
+    What a waiting vertical needs is a band (``_apply(..., band=...)``); on a
+    single row that is ``(row, None)``, and where the row is not the lowest line
+    of the face the band has two ends (spec 72.3).
     """
     wait = {float(u) for u in wait}
     rows_ = sorted(float(v) for v in rows_)
