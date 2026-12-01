@@ -126,6 +126,8 @@ def face_288():
 
 def main():
     check()
+    if "--quick" in sys.argv:
+        return                       # the 1024-mask sweep takes ~8 min
     face_288()
 
 
