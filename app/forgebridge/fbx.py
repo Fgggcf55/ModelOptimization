@@ -421,10 +421,15 @@ def export(scene,path,*,blender_compatible=False,polygon_mode='triangles',node_m
                         else: normals=norm[tri.ravel()]
                         triangles,quad_count,polygon_count=len(tri),0,len(tri)
                     else:
-                        from .topology import build_topology
+                        from .topology import TopologyError, build_topology
                         prim=scene.data['meshes'][key[0]]['primitives'][j]
-                        topology=build_topology(pos,norm,tri,layout,
-                            cad_runs=prim.get('extras',{}).get('forgebridgeCadRuns'))
+                        try:
+                            topology=build_topology(pos,norm,tri,layout,
+                                cad_runs=prim.get('extras',{}).get('forgebridgeCadRuns'))
+                        except TopologyError as exc:
+                            # An assembly has hundreds of parts; without the name the
+                            # message cannot tell the user which one to export apart.
+                            raise TopologyError(f'{name} · mesh {j+1}: {exc}') from exc
                         pos=topology.positions
                         indices,normals,guard_triangles,quads=_polygon_arrays(pos,topology.polygons,topology.normals,topology.corner_rasters)
                         ngons = _ngon_groups(topology.polygons) if layout == 'ngons' else ()
