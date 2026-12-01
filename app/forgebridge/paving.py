@@ -20,9 +20,36 @@ while the ends, where the walk is forced to turn early, come out as the odd size
 This module holds the pieces of that walk.  Nothing here is wired into the
 converter yet: ``cad_cells._plane_groups`` still uses the lattice, and the paving
 path is built and validated against the ring metric before it replaces anything.
+
+What is closed, and what is not
+-------------------------------
+A cut is a *half plane*, not a segment: the recursion asks for a position and an
+axis and the line ends wherever the piece it lands in ends.  So the length of a
+cut is a consequence of when it was made, not a choice -- which is why the order
+matters and why the pieces here are phases rather than a list of lines.
+
+    phase A   every vertical that does not wait      (full height)
+    phase B   the top row                            (splits the face)
+    phase C   the verticals that wait                (stop at the row by construction)
+    phase D   the remaining rows, top down
+
+Three of the four inputs are derived: a line's placement is the normal at a whole
+edge's midpoint (14 of 14 reference lines on face 288), a row sits at the middle
+of an opening's band (the two rows of face 288, to 0.01 mm), and a row's extent
+comes out of the split itself.  The fourth, which verticals wait for the row, is
+*not* derivable: on face 288 the predicate "does this column still hold a closed
+opening above the row" is false for all twelve, and 278 and 194.5 have the same
+hole structure while only one of them waits.  ``wait`` is therefore a parameter
+with an empty default: the phases are exact, the waiting set is the answer.
+
+``decompose`` is that engine.  Nothing else in this module depends on it and it
+depends on nothing but numpy, so the port into ``cad_cells`` is a call, not a
+rewrite.
 """
 
 import math
+
+import numpy as np
 
 STRAIGHT = 90.0
 REFLEX = 270.0
@@ -75,3 +102,297 @@ def walk(candidates):
         if best is None or value < best[0]:
             best = (value, index)
     return None if best is None else best[1]
+
+
+# ------------------------------------------------------------- splitting
+#
+# A region is a list of rings -- the outer one need not come first, the largest
+# ring is taken as the outer -- and every ring is ``{"pts": Nx2}`` in plane
+# coordinates, CCW outer and CW openings.  A split returns two regions of the
+# same shape, either of which may be empty when the line misses the piece.
+
+SIDE_EPS = 1e-7      # a vertex this close to the cut line is on it
+
+
+def _area(pts):
+    x, y = pts[:, 0], pts[:, 1]
+    return 0.5 * float(np.dot(x, np.roll(y, -1)) - np.dot(np.roll(x, -1), y))
+
+
+def _cross(a, b):
+    return float(a[0]) * float(b[1]) - float(a[1]) * float(b[0])
+
+
+def _frame(position, axis):
+    """Point and direction of a cut line."""
+    if axis == "V":
+        return np.array([float(position), 0.0]), np.array([0.0, 1.0])
+    return np.array([0.0, float(position)]), np.array([1.0, 0.0])
+
+
+def _refine(pts, m, d):
+    """Insert the crossings, so every vertex is strictly off the cut line."""
+    n = len(pts)
+    s = [_cross(d, p - m) for p in pts]
+    out = []
+    for i in range(n):
+        a, b = pts[i], pts[(i + 1) % n]
+        sa, sb = s[i], s[(i + 1) % n]
+        out.append(a)
+        if (sa > SIDE_EPS > sb) or (sa < -SIDE_EPS < sb):
+            out.append(a + (sa / (sa - sb)) * (b - a))
+    return np.asarray(out, dtype=float)
+
+
+def _chains(pts, m, d):
+    """(chains that start and end on the line, rings that lie wholly on one side).
+
+    The on-line vertex belongs to both chains it separates: without that, the
+    ring the stitching builds would close with a diagonal instead of a stretch
+    of the cut.
+    """
+    pts = _refine(pts, m, d)
+    n = len(pts)
+    s = [_cross(d, p - m) for p in pts]
+    on = [abs(v) <= SIDE_EPS for v in s]
+    if not any(on):
+        return [], [(1 if s[0] > 0 else -1, pts)]
+    if all(on):
+        return [], []
+    start = next(i for i in range(n) if on[i])
+    order = [(start + i) % n for i in range(n)]
+    chains, cur = [], None
+    anchor = pts[start]
+    for k in order[1:] + [order[0]]:
+        if on[k]:
+            if cur is not None:
+                cur[1].append(pts[k])
+                chains.append(cur)
+                cur = None
+            anchor = pts[k]
+            continue
+        side = 1 if s[k] > 0 else -1
+        if cur is None:
+            cur = (side, [anchor, pts[k]])
+        elif cur[0] == side:
+            cur[1].append(pts[k])
+        else:
+            raise RuntimeError("sign flip without a crossing")
+    return chains, []
+
+
+def _stitch(chains, side, m, d):
+    """Join one side's chains along the cut line into closed rings.
+
+    Chains are ordered by their projection on the cut direction, not by their
+    distance from the line: every chain end lies *on* the line, so that distance
+    is zero for all of them.  The piece on the left of ``d`` walks with ``d``
+    along its boundary, so its chain ends are visited in increasing projection
+    and the right-hand piece in decreasing.
+    """
+    if not chains:
+        return []
+    runs = []
+    for c in chains:
+        p0 = np.asarray(c[1][0], float)
+        p1 = np.asarray(c[1][-1], float)
+        runs.append({"pts": c[1],
+                     "s0": float(np.dot(d, p0 - m)), "s1": float(np.dot(d, p1 - m)),
+                     "used": False})
+    rings = []
+    for seed in range(len(runs)):
+        if runs[seed]["used"]:
+            continue
+        pts, i, closed = [], seed, False
+        while True:
+            r = runs[i]
+            r["used"] = True
+            pts.extend(r["pts"])
+            end = r["s1"]
+            best, gap_best = None, None
+            for k, c in enumerate(runs):
+                gap = (c["s0"] - end) * side
+                if k == seed and gap < -1e-6:
+                    continue                  # the seed's start is behind us
+                if gap < -1e-6:
+                    continue
+                if gap_best is None or gap < gap_best:
+                    best, gap_best = k, gap
+            if best is None or best == seed:
+                closed = True
+                break
+            i = best
+        if not closed:
+            raise RuntimeError("open ring on side %d" % side)
+        rings.append(np.asarray(pts, dtype=float))
+    out = []
+    for pts in rings:
+        keep = [pts[0]]
+        for j in range(1, len(pts)):
+            if math.hypot(*(pts[j] - keep[-1])) > 1e-9:
+                keep.append(pts[j])
+        if len(keep) > 1 and math.hypot(*(keep[0] - keep[-1])) < 1e-9:
+            keep = keep[:-1]
+        out.append(np.asarray(keep, dtype=float))
+    return out
+
+
+def split(region, position, axis):
+    """The two halves of ``region`` either side of the line, holes and all."""
+    m, d = _frame(position, axis)
+    out = {1: [], -1: []}
+    chains = []
+    for ring in region:
+        mine, whole = _chains(ring["pts"], m, d)
+        for side, pts in whole:
+            out[side].append({"pts": pts})
+        chains.extend(mine)
+    for side in (1, -1):
+        for pts in _stitch([c for c in chains if c[0] == side], side, m, d):
+            out[side].append({"pts": pts})
+    return out[1], out[-1]
+
+
+def _apply(regions, position, axis):
+    """Cut every piece the line crosses; return how many were cut.
+
+    A piece with no opening is finished and is not cut again -- that is MoI's
+    own exit (`if (edgeCount < 5)` counts the hole rings, so a piece that still
+    has one can never get there) and it is what stops the recursion from shaving
+    a cell for ever.
+    """
+    cut = 0
+    for k in range(len(regions) - 1, -1, -1):
+        region = regions[k]
+        if len(region) <= 1:
+            continue
+        left, right = split(region, position, axis)
+        if not left or not right:
+            continue                          # the line misses this piece
+        regions.pop(k)
+        regions.extend([left, right])
+        cut += 1
+    return cut
+
+
+# ------------------------------------------------------------- the rows
+
+
+def openings(region):
+    """The holes of a region, as boxes: every ring other than the largest."""
+    outer = max(range(len(region)), key=lambda k: abs(_area(region[k]["pts"])))
+    out = []
+    for i, ring in enumerate(region):
+        if i == outer:
+            continue
+        p = ring["pts"]
+        out.append({"ring": i,
+                    "u0": float(p[:, 0].min()), "u1": float(p[:, 0].max()),
+                    "v0": float(p[:, 1].min()), "v1": float(p[:, 1].max())})
+    return out
+
+
+def row_spans(boxes, verticals, v, u_lo, u_hi):
+    """Where a row at depth ``v`` has to be cut.
+
+    A vertical splits every opening whose u extent straddles it, so an opening
+    that straddles none sits whole inside one gap and only a row can cut it.
+    The row goes through exactly those gaps, and gaps that touch merge.  The
+    gaps are bounded by the verticals that still exist at that depth, which is
+    why a row above a vertical that stopped short runs straight over it.
+    """
+    xs = sorted([float(u_lo), float(u_hi)]
+                + [float(u) for u, v0, v1 in verticals if v0 < v < v1])
+    gaps = list(zip(xs, xs[1:]))
+    need = []
+    for o in boxes:
+        if not o["v0"] < v < o["v1"]:
+            continue
+        for g0, g1 in gaps:
+            if g0 <= o["u0"] and o["u1"] <= g1:
+                need.append((g0, g1))
+                break
+    need.sort()
+    dedup = []
+    for g in need:
+        if not dedup or dedup[-1] != g:
+            dedup.append(g)                   # two openings, one gap, one row
+    out = []
+    for g0, g1 in dedup:
+        if out and abs(g0 - out[-1][1]) < 1e-6:
+            out[-1] = (out[-1][0], g1)
+        else:
+            out.append((g0, g1))
+    return out
+
+
+def rows(region, verticals):
+    """The rows of a region: each opening's mid, kept where a row would cut.
+
+    A row sits at the middle of an opening's band and the openings of one band
+    share that middle, so the candidates collapse to one line per band.  A band
+    whose middle falls where no opening sits whole -- a tall opening spanning two
+    others, say -- is not a row at all: it would cut nothing, and the empty span
+    says so.  Two candidates that cut the same segments are one row; the lower
+    of the two is kept.
+    """
+    outer = max(region, key=lambda r: abs(_area(r["pts"])))["pts"]
+    lo, hi = float(outer[:, 1].min()), float(outer[:, 1].max())
+    u_lo, u_hi = float(outer[:, 0].min()), float(outer[:, 0].max())
+    boxes = openings(region)
+    full = [(u, lo, hi) for u in sorted(float(x) for x in verticals)]
+    out, seen = [], set()
+    for v in sorted({0.5 * (o["v0"] + o["v1"]) for o in boxes}):
+        cover = tuple((round(a, 6), round(b, 6))
+                      for a, b in row_spans(boxes, full, v, u_lo, u_hi))
+        if not cover or cover in seen:
+            continue
+        seen.add(cover)
+        out.append(v)
+    return out
+
+
+def plan(rows_, verticals, wait=()):
+    """The four phases, as ``(position, axis, phase)``.
+
+    ``wait`` holds the verticals that are applied *after* the top row.  Nothing
+    in the sequence is a position and no length is chosen: a waiting vertical
+    lands in pieces whose top edge is the row, so it stops there because there
+    is nothing above it left to cut.
+    """
+    wait = {float(u) for u in wait}
+    rows_ = sorted(float(v) for v in rows_)
+    us = sorted(float(u) for u in verticals)
+    if not rows_:
+        return [(u, "V", "A") for u in us if u not in wait]
+    top = rows_[-1]
+    out = [(u, "V", "A") for u in us if u not in wait]
+    out.append((top, "H", "B"))
+    out += [(u, "V", "C") for u in us if u in wait]
+    out += [(v, "H", "D") for v in reversed(rows_) if v < top - 1e-9]
+    return out
+
+
+def decompose(region, verticals, rows_=None, wait=()):
+    """Cut a face into cells with the four phases; returns the cells.
+
+    ``verticals`` are the positions of the cut lines, ``rows_`` is derived from
+    the openings when it is not given, and ``wait`` says which verticals are
+    applied after the top row.  Everything else is a consequence of the order.
+    """
+    if rows_ is None:
+        rows_ = rows(region, verticals)
+    regions = [region]
+    for position, axis, _ in plan(rows_, verticals, wait):
+        _apply(regions, position, axis)
+    return regions
+
+
+def boxes(cells):
+    """Outer box of each cell, as ``(u0, u1, v0, v1)`` rounded to 0.1 mm."""
+    out = []
+    for cell in cells:
+        ring = max(cell, key=lambda r: abs(_area(r["pts"])))["pts"]
+        out.append((round(float(ring[:, 0].min()), 1), round(float(ring[:, 0].max()), 1),
+                    round(float(ring[:, 1].min()), 1), round(float(ring[:, 1].max()), 1)))
+    return out
