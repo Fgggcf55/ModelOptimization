@@ -1,0 +1,116 @@
+{
+  "suite": "t16",
+  "title": "288 一致：18 格 / 12 竖切 / 2 停",
+  "checks": [
+    {
+      "check": "oracle.present",
+      "ok": true,
+      "detail": "D:\\moi_capture\\p04.stp"
+    },
+    {
+      "check": "openings.count",
+      "ok": true,
+      "detail": "got=24 want=24"
+    },
+    {
+      "check": "rows.count",
+      "ok": true,
+      "detail": "got=2 want=2"
+    },
+    {
+      "check": "rows.at_15.7",
+      "ok": true,
+      "detail": "got=15.699999999999992 want=15.7 +-0.05"
+    },
+    {
+      "check": "rows.at_55.8",
+      "ok": true,
+      "detail": "got=55.79999999996849 want=55.8 +-0.05"
+    },
+    {
+      "check": "cells.count",
+      "ok": true,
+      "detail": "got=18 want=18"
+    },
+    {
+      "check": "boxes.count",
+      "ok": true,
+      "detail": "got=18 want=18"
+    },
+    {
+      "check": "boxes.deterministic",
+      "ok": true,
+      "detail": "got=[(0.0, 56.0, 1.5, 75.0), (56.0, 110.0, 1.5, 75.0), (110.0, 124.5, 1.5, 75.0), (124.5, 144.5, 1.5, 75.0), (144.5, 164.5, 1.5, 75.0), (164.5, 194.5, 1.5, 55.8), (164.5, 222.0, 55.8, 75.0), (194.5, 222.0, 1.5, 55.8), (222.0, 234.5, 1.5, 75.0), (234.5, 278.0, 1.5, 15.7), (234.5, 278.0, 15.7, 55.8), (234.5, 278.0, 55.8, 75.0), (278.0, 304.5, 1.5, 55.8), (278.0, 344.5, 55.8, 75.0), (304.5, 344.5, 1.5, 15.7), (304.5, 344.5, 15.7, 55.8), (344.5, 382.0, 1.5, 75.0), (382.0, 425.0, 1.5, 75.0)] want=[(0.0, 56.0, 1.5, 75.0), (56.0, 110.0, 1.5, 75.0), (110.0, 124.5, 1.5, 75.0), (124.5, 144.5, 1.5, 75.0), (144.5, 164.5, 1.5, 75.0), (164.5, 194.5, 1.5, 55.8), (164.5, 222.0, 55.8, 75.0), (194.5, 222.0, 1.5, 55.8), (222.0, 234.5, 1.5, 75.0), (234.5, 278.0, 1.5, 15.7), (234.5, 278.0, 15.7, 55.8), (234.5, 278.0, 55.8, 75.0), (278.0, 304.5, 1.5, 55.8), (278.0, 344.5, 55.8, 75.0), (304.5, 344.5, 1.5, 15.7), (304.5, 344.5, 15.7, 55.8), (344.5, 382.0, 1.5, 75.0), (382.0, 425.0, 1.5, 75.0)]"
+    },
+    {
+      "check": "row_55.8.segments",
+      "ok": true,
+      "detail": "got=[(164.5, 222.0), (234.5, 344.5)] want=[(164.5, 222.0), (234.5, 344.5)]"
+    },
+    {
+      "check": "row_15.7.segments",
+      "ok": true,
+      "detail": "got=[(234.5, 278.0), (304.5, 344.5)] want=[(234.5, 278.0), (304.5, 344.5)]"
+    },
+    {
+      "check": "wait_194.5.stops_at_row",
+      "ok": true,
+      "detail": "above=[(164.5, 222.0, 55.8, 75.0)] below=[]"
+    },
+    {
+      "check": "wait_304.5.stops_at_row",
+      "ok": true,
+      "detail": "above=[(278.0, 344.5, 55.8, 75.0)] below=[]"
+    },
+    {
+      "check": "invariant.no_whole_opening",
+      "ok": true,
+      "detail": "got=[] want=[]"
+    },
+    {
+      "check": "invariant.uncrossed_three",
+      "ok": true,
+      "detail": "got=[(242.3, 257.7), (246.8, 262.2), (316.8, 332.2)] want=[(242.3, 257.7), (246.8, 262.2), (316.8, 332.2)]"
+    },
+    {
+      "check": "invariant.uncrossed_are_row_closed",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "invariant.waits_are_midpoints",
+      "ok": true,
+      "detail": "got=[] want=[]"
+    },
+    {
+      "check": "wait.matters",
+      "ok": true,
+      "detail": "17 cells without wait"
+    },
+    {
+      "check": "wait.without_cells",
+      "ok": true,
+      "detail": "got=17 want=17"
+    },
+    {
+      "check": "reference.box_count",
+      "ok": true,
+      "detail": "got=18 want=18"
+    },
+    {
+      "check": "reference.boxes_equal",
+      "ok": true,
+      "detail": "got=True want=True"
+    },
+    {
+      "check": "reference.boxes_extra",
+      "ok": true,
+      "detail": "got=[] want=[]"
+    }
+  ],
+  "data": {},
+  "findings": [],
+  "passed": 21,
+  "failed": 0,
+  "seconds": 1.78
+}
