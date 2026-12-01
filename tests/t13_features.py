@@ -380,11 +380,72 @@ def part_big():
     return [str(root), str(root2)]
 
 
+def part_view_fallback():
+    """A refused polygon layout costs the layout, not the view of the model."""
+    import json
+    import struct
+
+    import numpy as np
+
+    from forgebridge.preview_geometry import load_geometry
+
+    root, _home = fb.fresh_run("t13-view-fallback")
+    glb = root / "quad.glb"
+    positions = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], np.float32)
+    indices = np.array([0, 1, 2, 0, 2, 3], np.uint16)
+    blob = positions.tobytes() + indices.tobytes() + b"\x00\x00"
+    doc = {
+        "asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}],
+        "nodes": [{"mesh": 0, "name": "quad"}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1, "mode": 4}]}],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3",
+             "min": [0, 0, 0], "max": [1, 1, 0]},
+            {"bufferView": 1, "componentType": 5123, "count": 6, "type": "SCALAR"},
+        ],
+        "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 48},
+                        {"buffer": 0, "byteOffset": 48, "byteLength": 12}],
+        "buffers": [{"byteLength": len(blob)}],
+    }
+    text = json.dumps(doc).encode()
+    text += b" " * (-len(text) % 4)
+    body = struct.pack("<II", len(text), 0x4E4F534A) + text
+    body += struct.pack("<II", len(blob), 0x004E4942) + blob
+    glb.write_bytes(struct.pack("<III", 0x46546C67, 2, 12 + len(body)) + body)
+
+    previous = os.environ.get("FORGEBRIDGE_MAX_FACES")
+    try:
+        os.environ["FORGEBRIDGE_MAX_FACES"] = "1"   # one quad needs two faces
+        shown = load_geometry(glb, polygon_mode="ngons")
+        S.eq("view.fallback_geometries", shown.summary.get("polygon_fallback_geometries"), 1)
+        S.eq("view.fallback_triangles", shown.summary["triangles"], 2)
+        S.eq("view.fallback_mode", shown.summary.get("preview_mode"), "full_mesh")
+        S.check("view.fallback_warns",
+                any("按三角面显示" in w for w in shown.warnings), shown.warnings)
+        S.check("view.fallback_keeps_source",
+                shown.geometries[0].edges is None and len(shown.geometries[0].triangles) == 2,
+                shown.geometries[0].topology)
+
+        os.environ["FORGEBRIDGE_MAX_FACES"] = "10"
+        paved = load_geometry(glb, polygon_mode="ngons")
+        S.check("view.fallback_only_when_needed",
+                "polygon_fallback_geometries" not in paved.summary, paved.summary.get("preview_mode"))
+        S.eq("view.fallback_quad_merged", paved.summary.get("instance_polygon_counts", {}).get("quad", 0)
+             or paved.summary.get("instance_polygon_counts", {}).get("quads", 0), 1)
+    finally:
+        if previous is None:
+            os.environ.pop("FORGEBRIDGE_MAX_FACES", None)
+        else:
+            os.environ["FORGEBRIDGE_MAX_FACES"] = previous
+    return [str(root)]
+
+
 def main():
     keep = []
     keep += part_gui()
     keep += part_core()
     keep += part_big()
+    keep += part_view_fallback()
     S.note("runs", keep)
     return S.finish()
 

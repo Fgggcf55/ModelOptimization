@@ -22,6 +22,9 @@ class Geometry:
     edges: np.ndarray = None
     topology: dict = None
     pick_bounds: np.ndarray = None
+    # Set when the requested polygon layout was refused by the limits and this
+    # geometry is being shown as its source triangles instead.
+    polygon_fallback: str = None
 
     @property
     def edge_index_count(self):
@@ -140,8 +143,17 @@ def _geometry(scene, primitive, polygon_mode='triangles'):
         if normals is not None and (normals.shape != positions.shape or not np.isfinite(normals).all()):
             raise ValueError('完整预览失败：顶点法线无效。')
         extras = primitive.get('extras', {})
-        return _polygon_geometry(positions, normals, triangles, polygon_mode,
-                                 extras.get('forgebridgeCadRuns'))
+        from .topology import TopologyError
+        try:
+            return _polygon_geometry(positions, normals, triangles, polygon_mode,
+                                     extras.get('forgebridgeCadRuns'))
+        except TopologyError as exc:
+            # A refused layout must not cost the user the view of the model.
+            # Nothing is substituted: the same triangles are drawn, and the
+            # caller says so in the warning list.
+            geometry = _geometry(scene, primitive, 'triangles')
+            geometry.polygon_fallback = str(exc)
+            return geometry
     if generated:
         # glTF specifies flat normals when NORMAL is absent. Expand vertices,
         # retaining every original triangle and its winding exactly.
@@ -235,6 +247,12 @@ def load_geometry(path, *, polygon_mode='triangles', node_modes=None):
         for instance in instances:
             geometry = geometries[instance.geometry]
             histogram.update(geometry.topology['side_histogram'] if geometry.topology else {'3':len(geometry.triangles)})
+        fallback = [g for g in geometries if g.polygon_fallback]
+        if fallback:
+            warnings.add(f'{len(fallback)} 个几何体的多边形布线被上限拒绝，视图按三角面显示（几何未改动）：'
+                         + fallback[0].polygon_fallback
+                         + '；要真的得到多边面，请调粗网格偏差，或设 FORGEBRIDGE_MAX_FACES / '
+                           'FORGEBRIDGE_MAX_WORKING_MB 放宽上限')
         if not triangles:
             raise ValueError('完整预览失败：没有三角网格。')
         summary = {'vertices': vertices, 'triangles': triangles, 'side_histogram':dict(histogram),
@@ -270,6 +288,15 @@ def load_geometry(path, *, polygon_mode='triangles', node_modes=None):
             warnings.add('基于 GLB 的导出拓扑预览，不是 FBX 回读验收；实体显示仅为多边形光栅化')
             if quantization:
                 warnings.add(f'预览新增顶点使用 float32：最大局部坐标舍入 {quantization:g} m')
+        if fallback:
+            # Say what the view actually is. Counting a fallback geometry's plain
+            # triangles as "polygons" would otherwise let the title promise a
+            # layout that was never built.
+            summary['polygon_fallback_geometries'] = len(fallback)
+            summary['polygon_fallback_reason'] = fallback[0].polygon_fallback
+            if len(fallback) == len(geometries):
+                summary['preview_mode'] = 'full_mesh'
+                summary['polygon_mode'] = 'triangles'
         return PreviewGeometry(geometries, instances, scene.nodes, summary, sorted(warnings),
                                np.asarray(instance_bounds))
     finally:

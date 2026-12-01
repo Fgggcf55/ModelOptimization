@@ -306,6 +306,41 @@
       "check": "refuse.export_names_part",
       "ok": true,
       "detail": "got=['NAME_PIN_'] want=['NAME_PIN_']"
+    },
+    {
+      "check": "view.fallback_geometries",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "view.fallback_triangles",
+      "ok": true,
+      "detail": "got=2 want=2"
+    },
+    {
+      "check": "view.fallback_mode",
+      "ok": true,
+      "detail": "got='full_mesh' want='full_mesh'"
+    },
+    {
+      "check": "view.fallback_warns",
+      "ok": true,
+      "detail": "['1 个几何体的多边形布线被上限拒绝，视图按三角面显示（几何未改动）：polygon layout exceeds configured face/vertex limit (2 faces, 4 source vertices); raise FORGEBRIDGE_MAX_FACES or FORGEBRIDGE_MAX_VERTICES to accept it；要真的得到多边面，请调粗网格偏差，或设 FORGEBRIDGE_MAX_FACES / FORGEBRIDGE_MAX_WORKING_MB 放宽上限', '基于 GLB 的导出拓扑预览，不是 FBX 回读验收；实体显示仅为多边形光栅化', '缺少 NORMAL 的网格按导出多边形生成平面法线']"
+    },
+    {
+      "check": "view.fallback_keeps_source",
+      "ok": true,
+      "detail": "None"
+    },
+    {
+      "check": "view.fallback_only_when_needed",
+      "ok": true,
+      "detail": "derived_fbx_polygon_topology"
+    },
+    {
+      "check": "view.fallback_quad_merged",
+      "ok": true,
+      "detail": "got=1 want=1"
     }
   ],
   "data": {
@@ -327,11 +362,12 @@
       "D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\runs\\t13-gui",
       "D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\runs\\t13-core",
       "D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\runs\\t13-big",
-      "D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\runs\\t13-big-refuse"
+      "D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\runs\\t13-big-refuse",
+      "D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\runs\\t13-view-fallback"
     ]
   },
   "findings": [],
-  "passed": 61,
+  "passed": 68,
   "failed": 0,
-  "seconds": 17.77
+  "seconds": 16.48
 }
