@@ -71,12 +71,32 @@ def ini_restore(old):
         handle.write(old)
 
 
+def _child_buttons(user32, parent):
+    """Every child window of `parent` with its text, as (handle, text)."""
+    proto = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+    out = []
+
+    def visit(handle, _):
+        length = user32.GetWindowTextLengthW(handle)
+        buf = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(handle, buf, length + 1)
+        out.append((handle, buf.value))
+        return True
+
+    user32.EnumChildWindows(parent, proto(visit), 0)
+    return out
+
+
 def dismiss_mesh_dialog(pid, user32):
     """`fileExport` on a solid pops 网格选项 and blocks until it is answered.
 
     Every batch export in November must have hit this too, so the old harness
-    had the dialog suppressed in moi.ini.  Rather than depend on that, press
-    Return on the dialog -- it is the default (OK) button.
+    had the dialog suppressed in moi.ini.  Pressing Return through
+    `keybd_event` needs the dialog to hold the foreground, which the shell can
+    refuse once MoI is started from a background process -- the run then sits
+    on the dialog until the timeout, which is exactly what happened on the
+    slot_fate pass.  So the key goes straight to the dialog window, and if that
+    is not enough the OK button is clicked through the window messages.
     """
     proto = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
     hit = []
@@ -97,11 +117,24 @@ def dismiss_mesh_dialog(pid, user32):
     if not hit:
         return False
     handle = hit[0]
+    WM_KEYDOWN, WM_KEYUP, WM_COMMAND = 0x0100, 0x0101, 0x0111
+    BM_CLICK = 0x00F5
+    user32.PostMessageW(handle, WM_KEYDOWN, 0x0D, 0)
+    time.sleep(0.05)
+    user32.PostMessageW(handle, WM_KEYUP, 0x0D, 0)
+    time.sleep(0.4)
+    if not user32.IsWindow(handle):
+        return True
+    for child, text in _child_buttons(user32, handle):
+        if text.strip() in ("确定", "OK", "&OK", "OK "):
+            user32.PostMessageW(child, BM_CLICK, 0, 0)
+            time.sleep(0.2)
+            break
     user32.SetForegroundWindow(handle)
-    time.sleep(0.3)
     user32.keybd_event(0x0D, 0, 0, 0)      # VK_RETURN
     time.sleep(0.05)
     user32.keybd_event(0x0D, 0, 2, 0)
+    return True
     return True
 
 

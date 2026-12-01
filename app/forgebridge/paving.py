@@ -388,6 +388,34 @@ def decompose(region, verticals, rows_=None, wait=()):
     return regions
 
 
+def crossings(region, verticals, rows_=()):
+    """Which lines of a plan pass through each opening.
+
+    A paving is only valid if no cell ends up holding a whole opening, so every
+    opening has to be crossed by some line: a vertical through its u range, or a
+    row through its v range.  On face 288 the reference satisfies this without a
+    single exception -- twenty-three openings, twenty-three crossings, and the
+    eleven hole-centre verticals cover twenty of them exactly once between them
+    (nine pairs and two singles), while the two rows take the three leftovers.
+    An entry here with an empty list is an opening the plan would leave intact,
+    which is the one failure ``boxes`` cannot see.
+    """
+    out = []
+    for o in openings(region):
+        hit = [("V", float(u)) for u in verticals
+               if o["u0"] + 1e-9 < float(u) < o["u1"] - 1e-9]
+        hit += [("H", float(v)) for v in rows_
+                if o["v0"] + 1e-9 < float(v) < o["v1"] - 1e-9]
+        out.append((o, hit))
+    return out
+
+
+def whole(region, verticals, rows_=()):
+    """The openings a plan would leave inside a cell, as ``(u0, u1, v0, v1)``."""
+    return [(o["u0"], o["u1"], o["v0"], o["v1"])
+            for o, hit in crossings(region, verticals, rows_) if not hit]
+
+
 def boxes(cells):
     """Outer box of each cell, as ``(u0, u1, v0, v1)`` rounded to 0.1 mm."""
     out = []
