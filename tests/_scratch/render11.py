@@ -109,11 +109,8 @@ def triangles(path):
     tris = np.vstack(tris)
     key = np.round(pts, 6)
     _, first, inverse = np.unique(key, axis=0, return_index=True, return_inverse=True)
-    keep = np.zeros(len(pts), bool)
-    keep[first] = True
-    remap = np.cumsum(keep) - 1
     pts = pts[first]
-    tris = remap[inverse.ravel()][tris.reshape(-1)].reshape(-1, 3)
+    tris = inverse.ravel()[tris.reshape(-1)].reshape(-1, 3)
     good = (tris[:, 0] != tris[:, 1]) & (tris[:, 1] != tris[:, 2]) & (tris[:, 2] != tris[:, 0])
     return pts, tris[good]
 
@@ -213,7 +210,7 @@ def shade(pts, tris, rot):
     L /= np.linalg.norm(L)
     lam = np.clip(np.abs(nv @ L), 0, 1)
     base = np.array([0.545, 0.608, 0.700])
-    cols = base[None, :] * (0.46 + 0.54 * lam)[:, None]
+    cols = base[None, :] * (0.50 + 0.50 * lam)[:, None]
     return np.clip(cols, 0, 1), np.ones(len(tris), bool), nv
 
 
@@ -234,10 +231,15 @@ def feature_edges(pts, tris, nv):
     ang = np.degrees(np.arccos(np.clip(
         np.abs(np.sum(nv[tri[start[two]]] * nv[tri[start[two] + 1]], axis=1)), -1, 1)))
     strong[two] = ang > 4.0
-    return e[order][start], strong
+    # Keep edges that touch at least one camera-facing triangle: the back-facing
+    # ones would read as a see-through wireframe.
+    face = nv[tri[start], 2] > 0
+    nxt = np.minimum(start + 1, len(tri) - 1)
+    face |= nv[tri[nxt], 2] > 0
+    return e[order][start], strong, face
 
 
-def draw_edges(p2, edges, strong, Wp, Hp, zbuf, cbuf, tol):
+def draw_edges(p2, edges, strong, Wp, Hp, zbuf, cbuf, tol, width=2):
     a, b = p2[edges[:, 0]], p2[edges[:, 1]]
     length = np.hypot(b[:, 0] - a[:, 0], b[:, 1] - a[:, 1])
     n = np.clip(np.ceil(length), 1, 900).astype(np.int64)
@@ -263,8 +265,16 @@ def draw_edges(p2, edges, strong, Wp, Hp, zbuf, cbuf, tol):
     P, C, ix, iy = P[ok], C[ok], ix[ok], iy[ok]
     zf, cf = zbuf.reshape(-1), cbuf.reshape(-1, 3)
     idx = iy * Wp + ix
-    vis = P[:, 2] >= zf[idx] - tol
-    cf[idx[vis]] = C[vis]
+    if tol < 0:
+        C2, ix2, iy2 = C, ix, iy
+    else:
+        vis = P[:, 2] >= zf[idx] - tol
+        C2, ix2, iy2 = C[vis], ix[vis], iy[vis]
+    for dx in range(width):
+        for dy in range(width):
+            x2, y2 = ix2 + dx, iy2 + dy
+            m = (x2 < Wp) & (y2 < Hp)
+            cf[y2[m] * Wp + x2[m]] = C2[m]
 
 
 def outline(zbuf, thr):
@@ -311,32 +321,56 @@ def render(pts, tris, cam, box, W, H, ss=2, wire=False, bgcol=(0.980, 0.984, 0.9
     t0 = np.nonzero(front)[0]
     raster(x, y, z, tris[t0], cols[t0], Wp, Hp, zbuf, cbuf)
     if wire:
-        e, strong = feature_edges(pts, tris, nv)
+        e, strong, face = feature_edges(pts, tris, nv)
         p2 = np.stack([x, y, z], 1)
-        draw_edges(p2, e, strong, Wp, Hp, zbuf, cbuf, 0.004)
+        draw_edges(p2, e[face], strong[face], Wp, Hp, zbuf, cbuf, -1, width=2)
     m = outline(zbuf, 0.0035)
     cbuf[m] = np.array([0.20, 0.24, 0.30], np.float32)
     return cbuf.reshape(H, ss, W, ss, 3).mean(axis=(1, 3))
 
 
+def trim(a, b, pad=16):
+    bg = np.array([0.980, 0.984, 0.990], np.float32)
+    m = (np.abs(a - bg).max(2) > 0.02) | (np.abs(b - bg).max(2) > 0.02)
+    ys, xs = np.nonzero(m)
+    y0, y1 = max(0, ys.min() - pad), min(a.shape[0], ys.max() + pad + 1)
+    x0, x1 = max(0, xs.min() - pad), min(a.shape[1], xs.max() + pad + 1)
+    return a[y0:y1, x0:x1], b[y0:y1, x0:x1]
+
+
+def pair(ps, ts, pv, tv, cam, box, W, H, wire, name):
+    a = render(ps, ts, cam, box, W, H, wire=wire)
+    b = render(pv, tv, cam, box, W, H, wire=wire)
+    a, b = trim(a, b)
+    gap = np.ones((a.shape[0], 14, 3), np.float32) * np.array([0.84, 0.86, 0.90], np.float32)
+    write_png(OUT / name, np.concatenate([a, gap, b], axis=1))
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     ident = int(sys.argv[1]) if len(sys.argv) > 1 else 11
-    W, H = 900, 820
     ps, ts = triangles(OUT / f'base{ident}.glb')
     pv, tv = triangles(OUT / f'var{ident}_ngons.glb')
     cam = setup(ps)
     q = view(ps, cam)
     X0 = (q[:, 0].min() + q[:, 0].max()) / 2
     Y0 = (q[:, 1].min() + q[:, 1].max()) / 2
-    scale = min(W * 0.92 / max(np.ptp(q[:, 0]), 1e-9), H * 0.92 / max(np.ptp(q[:, 1]), 1e-9))
-    box = (X0, Y0, scale)
-    a = render(ps, ts, cam, box, W, H)
-    print('source done')
-    b = render(pv, tv, cam, box, W, H)
-    print('paved done')
-    gap = np.ones((H, 12, 3), np.float32) * np.array([0.86, 0.88, 0.91], np.float32)
-    write_png(OUT / f'overview{ident}.png', np.concatenate([a, gap, b], axis=1))
+    W, H = 1180, 760
+    scale = min(W * 0.94 / max(np.ptp(q[:, 0]), 1e-9), H * 0.94 / max(np.ptp(q[:, 1]), 1e-9))
+    pair(ps, ts, pv, tv, cam, (X0, Y0, scale), W, H, False, f'overview{ident}.png')
+
+    def zoom(fx0, fy0, fx1, fy1, name, wire=True, size=(880, 700)):
+        w2, h2 = size
+        u0, u1 = fx0 * W, fx1 * W
+        v0, v1 = fy0 * H, fy1 * H
+        cx, cy = (u0 + u1) / 2, (v0 + v1) / 2
+        s2 = scale * min(w2 / (u1 - u0), h2 / (v1 - v0)) * 0.96
+        nx0 = X0 + (cx - W / 2) / scale
+        ny0 = Y0 - (cy - H / 2) / scale
+        pair(ps, ts, pv, tv, cam, (nx0, ny0, s2), w2, h2, wire, name)
+
+    zoom(0.30, 0.40, 0.66, 0.575, f'zoom_tube{ident}.png', size=(1040, 520))
+    zoom(0.02, 0.19, 0.37, 0.79, f'zoom_body{ident}.png', size=(740, 980))
 
 
 if __name__ == '__main__':

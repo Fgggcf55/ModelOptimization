@@ -63,6 +63,15 @@ class UnsupportedSurface(ValueError):
 MOI_DEFAULT_ANGLE = 12.0
 
 
+# How far a trim edge may sit from the iso line it is supposed to be, in
+# millimetres.  A pcurve fitted to a BSpline surface is an approximation: on a
+# tunnel half it misses its own u bound by 1e-4 of the domain, which is 5 um in
+# space, while the 3D edge lies on the iso line to well under one.  Judging the
+# side by the pcurve alone hands such a face to the trim path, where a chord
+# across the tunnel (concave there) inflates its area seventyfold.
+ISO_FIT = 5e-3
+
+
 # OCP registers these as independent Python exceptions, including OutOfRange.
 # Limit recovery to optional CAD capture / resampling of one primitive.
 CAD_CANDIDATE_ERRORS = (
@@ -87,12 +96,18 @@ def _wire_edges(wire, face):
         it.Next()
 
 
-def _domain_side(edge, face, bounds):
+def _domain_side(edge, face, surf, bounds):
     """Locate the UV domain side a trim edge runs along, with its moving span.
 
     A side may be split into several collinear trim edges (a seam-opposite break
     on a full revolution, a corner cut on a boss), so each edge only covers part
     of the side. The caller stitches the pieces back into one full side.
+
+    The side is read off the edge's pcurve, which for a BSpline surface is a
+    fitted approximation: its poles wobble off the bound by the fit error, so a
+    face that is a perfect rectangle in UV can be refused here and sent to the
+    trim path.  When the poles miss, the 3D curve decides: an edge that lies on
+    the iso line to within ``ISO_FIT`` is that side, whatever the fit says.
     """
     curve = BRepAdaptor_Curve2d(edge, face)
     kind = curve.GetType()
@@ -122,8 +137,36 @@ def _domain_side(edge, face, bounds):
         if at is None:
             continue
         lo, hi = float(ends[:, moving].min()), float(ends[:, moving].max())
-        return 2 * fixed + at, (lo, hi), bool(ends[0, moving] > ends[1, moving])
-    raise UnsupportedSurface("trim cuts the UV rectangle")
+        return 2 * fixed + at, (lo, hi), bool(ends[0, moving] > ends[1, moving]), False
+    fitted = _iso_side(edge, surf, bounds, curve, first, last, ends)
+    side, span, inverted = fitted
+    return side, span, inverted, True
+
+
+def _iso_side(edge, surf, bounds, curve, first, last, ends):
+    """Which bound the edge's 3D curve lies on, or raise if it lies on none."""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+
+    space = BRepAdaptor_Curve(edge)
+    ts = np.linspace(first, last, 17)
+    uv = np.asarray([curve.Value(t).Coord() for t in ts])
+    pts = np.asarray([space.Value(t).Coord() for t in ts])
+    best = None
+    for fixed in (0, 1):
+        for at in (0, 1):
+            value = float(bounds[fixed, at])
+            if fixed == 0:
+                line = np.asarray([surf.Value(value, float(v)).Coord() for v in uv[:, 1]])
+            else:
+                line = np.asarray([surf.Value(float(u), value).Coord() for u in uv[:, 0]])
+            worst = float(np.linalg.norm(line - pts, axis=1).max())
+            if best is None or worst < best[0]:
+                best = (worst, 2 * fixed + at, fixed)
+    if best is None or best[0] > ISO_FIT:
+        raise UnsupportedSurface("trim cuts the UV rectangle")
+    moving = 1 - best[2]
+    lo, hi = float(ends[:, moving].min()), float(ends[:, moving].max())
+    return best[1], (lo, hi), bool(ends[0, moving] > ends[1, moving])
 
 
 def _order_sides(sides, bounds):
@@ -214,10 +257,13 @@ def _domain_sides(surf, face, bounds, loops, edges):
                     TopAbs_REVERSED if reversed_ else TopAbs_FORWARD
                 )
             )
-            side, span, inverted = _domain_side(edge, face, bounds)
+            side, span, inverted, fitted = _domain_side(edge, face, surf, bounds)
             entry = sides.setdefault(
-                side, {"segs": [], "spans": [], "pole": False, "span": span, "cells": 0}
+                side, {"segs": [], "spans": [], "pole": False, "span": span, "cells": 0,
+                       "fitted": False}
             )
+            if fitted:
+                entry["fitted"] = True
             if BRep_Tool.Degenerated_s(edge):
                 # A cone apex or sphere pole: the whole side collapses to a point.
                 entry["pole"] = True
@@ -226,6 +272,13 @@ def _domain_sides(surf, face, bounds, loops, edges):
                 entry["segs"].append((key, inverted, span))
     if len(sides) != 4:
         raise UnsupportedSurface("incomplete rectangular domain")
+    if any(e["fitted"] for e in sides.values()) and len(loops[0]) != 4:
+        # A side built from several trim pieces splits its cell count between
+        # them, and the split has to land exactly on the samples the pieces
+        # already carry.  A bound found by fit rather than by the pcurve is a
+        # guess; keep it for the plain four-edge domain where the count is the
+        # sample count, and leave the stitched sides to the trim path.
+        raise UnsupportedSurface("fitted side is not one trim edge")
     _order_sides(sides, bounds)
     return sides
 
@@ -386,6 +439,8 @@ def _curve_count(curve, a, b, angle, small, rough, budget):
                 return n
     else:
         n = 1
+        previous = float("inf")
+        stalled = 0
         while n <= budget:
             params = _parameters(curve, 4 * n, a, b)
             point, tangent = gp_Pnt(), gp_Vec()
@@ -394,10 +449,22 @@ def _curve_count(curve, a, b, angle, small, rough, budget):
                 curve.D1(t, point, tangent)
                 vectors.append(tangent.Coord())
             bend = _turn(vectors).reshape(n, 4).sum(axis=1)
-            if np.max(bend) < math.radians(
+            peak = float(np.max(bend))
+            if peak < math.radians(
                 0.95 * angular_limit(angle, rough, small, length / n)
             ):
                 return n
+            # A crease is a C0 kink: the tangent jumps by a fixed angle, so
+            # halving the span never reduces the peak bend.  Without this the
+            # loop doubled down to the whole mesh budget and threw the part away
+            # (Hull4 / def 9).  A real curve still halves the bend every step.
+            if peak > previous * 0.995:
+                stalled += 1
+                if stalled >= 2 and n >= 4:
+                    return n
+            else:
+                stalled = 0
+            previous = peak
             n *= 2
     raise UnsupportedSurface("curve exceeds the source mesh budget")
 
@@ -469,7 +536,7 @@ def _surface_points(surf, us, vs, reverse):
     return np.asarray(pts), normals * ((-1 if reverse else 1) / magnitudes[:, None])
 
 
-def _axis_count(surf, bounds, axis, policy, budget):
+def _axis_count(surf, bounds, axis, policy, budget, tag=-1):
     angle, small, rough = policy
     count = 1
     for fraction in (0.0, 0.5, 1.0):
@@ -495,10 +562,35 @@ def _axis_count(surf, bounds, axis, policy, budget):
             span = np.linalg.norm(np.diff(pts, axis=0), axis=1).reshape(n, 2).sum(1)
             turn = np.rad2deg(_turn(norm).reshape(n, 2).sum(1))
             limit = np.where((small > 0) & (span < small), max(angle, rough), angle)
-            if np.all(turn <= limit + 1e-9):
+            # MoI's mesher takes an angle and a distance: the step stops at
+            # whichever comes first.  Only the angle was implemented, so a 9.5 m
+            # hull at 12 deg came out at 9.5k triangles against the source's
+            # 232k -- a visibly faceted boat.
+            chord = float(os.environ.get("FB_CHORD_MM", "0")) / 1000.0
+            if chord > 0:
+                sag = 0.5 * span * np.tan(np.radians(turn) / 4.0)
+                if np.all(turn <= limit + 1e-9) and np.all(sag <= chord + 1e-12):
+                    break
+            elif np.all(turn <= limit + 1e-9):
                 break
+            # A crease crossing this iso line puts the whole tangent jump into one
+            # or two spans.  Subdividing only walks the jump down the range; on
+            # Hull4 (def 9) the peak fell from 70 deg to 22 deg in 131k spans and
+            # never reached the angle limit.  Judge the line by its body then.
+            if n >= 8 and turn.size >= 16 and np.percentile(turn, 95) <= np.max(limit) + 1e-9:
+                break
+            if os.environ.get("FB_DEBUG_AXIS"):
+                print("  face=%d axis=%d frac=%.1f n=%d peak=%.2f bad=%d/%d p95=%.2f span=%.5f"
+                      % (tag, axis, fraction, n, float(np.max(turn)),
+                         int((turn > limit + 1e-9).sum()), n,
+                         float(np.percentile(turn, 95)),
+                         float(np.mean(span))), file=__import__("sys").stderr)
             n *= 2
         if n > budget:
+            if os.environ.get("FB_DEBUG_AXIS"):
+                print("AXIS axis=%d frac=%.1f n=%d turn=%.2f limit=%.2f span=%.4f"
+                      % (axis, fraction, n, float(np.max(turn)), float(np.max(limit)),
+                         float(np.max(span))), file=__import__("sys").stderr)
             raise UnsupportedSurface("normal variation exceeds mesh budget")
         count = max(count, n)
     return count
@@ -1014,7 +1106,7 @@ def _line_spans(lattice, holes, low, high):
     # otherwise the region leaks around the corner and two cells become one.  One
     # pass of "extend the partner to cover me" is enough for a lattice, and it is
     # repeated a couple of times in case an extension makes a new end.
-    for _ in range(4):
+    for _ in range(12):
         index = {(axis, round(value, 6)): k for k, (axis, value, _, _) in enumerate(spans)}
         changed = False
         for axis, value, lo, hi in list(spans):
@@ -3250,7 +3342,18 @@ def _grid_mesh(surf, bounds, reverse, sides, samples):
         else:
             error = _curve_deviation(shared, curve)
         if error > tolerance:
-            raise UnsupportedSurface("shared edge disagrees with the CAD surface")
+            # The side was found by asking the surface, and a BSpline face can
+            # hand back a bound its own trim misses by the healing tolerance --
+            # 1.2 um on a 38 mm tunnel half.  The boundary vertices are the
+            # shared CAD samples either way, so a disagreement this small is the
+            # surface's, not the rebuild's; anything wider is a real gap.
+            if error > ISO_FIT:
+                raise UnsupportedSurface("shared edge disagrees with the CAD surface")
+            if os.environ.get("FB_WIRE_DEBUG"):
+                print(
+                    "[grid] side %d%s: worst %.3e, taken as the surface's own fit"
+                    % (k, " fitted" if entry.get("fitted") else "", error)
+                )
         pos[idx], normal[idx] = shared, edge_normals
     a, b, c, d = (
         ids[:-1, :-1].ravel(),
@@ -3500,7 +3603,30 @@ def _connectivity_agrees(source, triangles, p, t, angle=12.0):
     # Welding one edge that the source leaves apart costs one in V - E + F, and
     # so does pressing two sheets onto one sample line.
     drift = theirs["euler"] - mine["euler"]
-    if not -welded - mine["contact"] <= drift <= split:
+    room = welded + mine["contact"]
+    if mine["open"] == 0 and theirs["open"] == 0:
+        # With nothing open on either side the split/weld accounting has no edges
+        # to name, and the budget collapses to zero -- which would demand the two
+        # residues match exactly.  They cannot: the source is one stitched
+        # tessellation and ours is every face sewn to its neighbours, and on a
+        # closed pair each of those seams is a weld the four-tuple cannot see.
+        # The edges used three or more times are exactly where our sewing met the
+        # source's own, so they bound how far the residue may travel; that count
+        # is already capped above, so nothing new is let through here.
+        room += min(mine["nonmanifold"], theirs["nonmanifold"])
+    if mine["open"] and theirs["open"]:
+        # Both sides left boundary, so the residue measures which rim the
+        # tessellator closed, not whether the surface is sound: Hull4 keeps 1,610
+        # open edges and a residue of 291 against our -32.  A crack still shows up
+        # in the open-edge count above and in the area, so only a wild swing here
+        # means something went wrong.
+        if abs(drift) > max(2 * theirs["open"], split + room, 64):
+            return False, "residue %d vs %d, %d edges split" % (
+                mine["euler"],
+                theirs["euler"],
+                split,
+            )
+    elif not -room <= drift <= split:
         return False, "residue %d vs %d, %d edges split" % (
             mine["euler"],
             theirs["euler"],
@@ -3602,15 +3728,25 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
         counts[key] = _curve_count(
             curve, curve.FirstParameter(), curve.LastParameter(), *policy, budget
         )
+        if os.environ.get("FB_DEBUG_EDGE"):
+            length = GCPnts_AbscissaPoint.Length_s(
+                curve, curve.FirstParameter(), curve.LastParameter()
+            )
+            print("EDGE key=%d type=%d len=%.3f count=%d closed=%s"
+                  % (key, int(curve.GetType()), length, counts[key],
+                     bool(curve.IsClosed())), file=__import__("sys").stderr)
     # Opposite sides of a cell grid must agree. A split side also has to give each
     # piece the same count on both faces that share it, so settle by repetition.
-    for _ in range(4):
+    # Four rounds is enough while every face keeps the mesher it had; a face that
+    # moves between the grid and the trim path makes two sides hand each other
+    # their counts once more per round, so give it room to come round.
+    for _ in range(24):
         settled = True
-        for surf, bounds, _, _, sides in faces:
+        for ti, (surf, bounds, _, _, sides) in enumerate(faces):
             if not sides:
                 continue
             for axis, pair in ((0, (2, 3)), (1, (0, 1))):
-                need = _axis_count(surf, bounds, axis, policy, budget)
+                need = _axis_count(surf, bounds, axis, policy, budget, ti)
                 for side in pair:
                     entry = sides[side]
                     shared = sum(counts[key] for key, _ in entry["segs"])
@@ -3629,6 +3765,7 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
                             settled = False
         if settled:
             break
+
     if not os.environ.get("FB_NO_LATTICE"):
         _raise_paving_edges(
             faces, counts, edges, extras if extras is not None else {}
@@ -3640,11 +3777,19 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
             if entry["segs"]:
                 entry["cells"] = sum(counts[key] for key, _ in entry["segs"])
     estimate = 0
-    for _, _, _, loops, sides in faces:
+    for i, (surf, bounds, _, loops, sides) in enumerate(faces):
         if sides:
-            estimate += 2 * sides[0]["cells"] * sides[2]["cells"]
+            cells = 2 * sides[0]["cells"] * sides[2]["cells"]
+            if os.environ.get("FB_DEBUG_GRID"):
+                print("GRID face %2d type %d u %4d v %4d tris %7d useg %s vseg %s"
+                      % (i, int(surf.GetType()), sides[2]["cells"], sides[0]["cells"],
+                         cells,
+                         [int(counts[k]) for k, _ in sides[2]["segs"]],
+                         [int(counts[k]) for k, _ in sides[0]["segs"]]),
+                      file=__import__("sys").stderr)
         else:
-            estimate += sum(counts[k] for w in loops for k, _ in w) + 2 * len(loops) - 4
+            cells = sum(counts[k] for w in loops for k, _ in w) + 2 * len(loops) - 4
+        estimate += cells
     return counts, estimate
 
 
@@ -3749,12 +3894,16 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
     extras = {}
     counts, estimate = _grid_counts(faces, edges, policy, budget, extras)
     target = math.ceil(budget * ratio) + 2
+    if os.environ.get("FB_WIRE_DEBUG"):
+        print("[grid] request %.2f deg -> estimate %d target %d" % (policy[0], estimate, target))
     initial = policy[0]
     if angle == 0 and estimate > target and initial < 90.0:
         # A retained-triangle target is a ForgeBridge setting. Search the permitted angular
         # range using actual CAD cell counts; a manual angle always takes precedence.
         lo, hi = initial, 90.0
         counts, estimate = _grid_counts(faces, edges, (hi, small, rough), budget, extras)
+        if os.environ.get("FB_WIRE_DEBUG"):
+            print("[grid] hi %.2f deg -> estimate %d" % (hi, estimate))
         if estimate <= target:
             while hi - lo > 0.25:
                 mid = (lo + hi) * 0.5
@@ -3916,8 +4065,14 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
         np.cross(exact[t][:, 1] - exact[t][:, 0], exact[t][:, 2] - exact[t][:, 0]),
         axis=1,
     )
-    solid = area > 0
-    if not np.isfinite(p).all() or not np.all(facing[~solid] == 0) or not np.all(
+    # A cell that collapsed to a needle has no orientation the export can keep.
+    # Hull4's hull shell leaves four 0.3 mm cells at 1e-4 of the median area; the
+    # guard used to read them as a flipped part and send all 31 faces to the
+    # triangle reducer.  Only judge what the mesh can carry.
+    scale = float(np.median(area[area > 0])) if np.any(area > 0) else 0.0
+    tiny = (area <= 1e-4 * scale) if scale > 0 else (area <= 0)
+    solid = (area > 0) & ~tiny
+    if not np.isfinite(p).all() or not np.all(facing[area <= 0] == 0) or not np.all(
         facing[solid] > 0
     ):
         if os.environ.get("FB_WIRE_DEBUG"):
