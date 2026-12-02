@@ -8690,3 +8690,122 @@ H 15.70  stock cut 2 -> 18   side cut 0 -> 16
 
 判据：① 42 的 42 个事件错 0（当前 4）；② 288 的 26 个事件错 0（当前 3，且都该按"无环不切"重算）；
 ③ 42 仍 30 格 / 盒内 30；④ 288 仍 18（`t16` 21/21）、155 仍 14。达到才进 `decompose`。
+
+---
+
+## 八十四、多材质零件：格子绑不上 CAD 曲面（2026-12-02 11:20）
+
+用户拿 `C:/Users/12345/Desktop/USSnathonjames01assem.STEP` 的 **Hull4 / 机器枪件**
+（`definition 11`，1009 个 CAD 面，0.1 mm 下 245,010 个三角面）对比 MoI，说这件不行。
+查明**根因不在布线算法**，全在"这件零件进不了铺格"这一层，一共四道门，本轮过了三道。
+
+### 84.1 第一道门：分面颜色把一件拆成 5 个 primitive
+
+- 这件 STEP 自带 **5 个分面颜色**（`mashine_gun1`，`mat_0..mat_4`）。
+- glTF 按材质切 primitive，`RWGltf_CafWriter` 把它写成一个 mesh + **5 个 primitive**。
+- `cad_cells.bind()` 认的是 **primitive**：`len(mesh["primitives"]) != 1` 就整件 `continue`，
+  于是 `surfaces={}`，`simplify_glb` 走 `adaptive_index_only` —— 屏幕上就是 245k 个三角面的乱线框。
+- 修法（用户已同意丢分面颜色）：`cad_source.flatten_colors(doc, label, color)`，
+  把 `ColorTool.GetColors()` 里登记的每个标签在 Surf/Gen/Curv 三种类上 `UnSetColor`，
+  再按装配给的实例颜色给根标签重设一个。**只丢颜色，不动几何**：
+
+| | primitive | 三角面 | 顶点 | 材质 |
+|---|---|---|---|---|
+| 去色前 | 5 | 245,102 | 177,304 | 5 |
+| 去色后 | 1 | 245,102 | 177,304 | 0 |
+
+- 复现：`runtime\python.exe tests/_scratch/flat_material_probe.py 11`
+- 复现（完整路径）：`runtime\python.exe tests/_scratch/baseline11.py 11` → `surfaces 1 {'0': 'str'}`
+- 夹具：`tests/t21_multi_colour_bind.py`（11 项）。反证：把 `flatten_colors` 换成空实现，
+  同一个夹具变成 **3 primitive / surfaces 0**，所以这条测试不是空转。
+
+### 84.2 第二道门：一个奇异法向拖垮整件
+
+拿到曲面记录后铺格仍不出格，`FB_WIRE_DEBUG=1` 的真因：
+
+```
+[estimate]  85376 for 245010 source
+[retry] 12.0 deg: singular surface normal      <- 只有 1 个采样点
+[estimate] 213528 ...
+```
+
+两个 `GeomAbs_BSplineSurface`，**165 / 585 个采样点里各有 1 个** `du × dv = 0`，
+位置正好在 `u = 1.0`（曲面参数上界，最后一行 pole 塌陷）。旧代码 `_surface_points`
+遇到任何一个就 `raise`，`tessellate` 的退让逻辑于是把**整件**的角度减半（12→6→3→1.5°），
+估算随之 ×4，最后撞 2 倍预算上限，整件退回三角面。
+
+修法：奇异点取**参数域内的单侧极限**——沿 u/v 各退 1e-4/1e-3/1e-2 的域宽再求 `D1`，
+取第一个非零叉积；全失败才借最近采样点的法向。仍保留守卫：**超过 1/4 的点奇异**
+说明是退化曲面而不是边界触线，照旧 `raise`。
+
+（先试过"借最近邻法向"，17 个三角面绕向翻掉：折痕两侧的法向方向相反，借错了。
+单侧极限才是对的，但**它不是那 17 个的成因**，见 84.4。）
+
+### 84.3 第三道门：折痕上的 2,560 个零面积格
+
+角度退让解决后，`winding or single-precision collapse`：
+
+```
+[winding] 2577 of 98562 non-positive: 2560 zero-area, 17 flipped; by run {'grid': 2560, 'trim': 17}
+[grid] nu 4 nv 32: dropped 32 of 256 zero-area triangles   （80 个这样的小面）
+```
+
+`_grid_mesh` 里有一整行格点落在同一位置（BSpline 行折回自身），但 CAD 边**没有**
+被标 `Degenerated_s`，所以 `pole` 分支没走，每个格子都吐出一个零面积三角面。
+
+试过三种，两种是错的：
+
+| 试法 | 结果 |
+|---|---|
+| 在 `_grid_mesh` 里按 float32 面积剔掉零面积格 | 三角面 −2,560，但装配出 **2 条三度边**（签名 `(7,-454,2)`） |
+| 保持格点不合并、只在绕向守卫里豁免零面积 | 签名恶化成 `(7,2066,2602)`，**错** |
+| **把落在同一导出位置的格点合并成一个顶点**（`np.unique(..., return_index/inverse)`，id 仍必须是 `pos` 的下标） | 零面积自然消失（重复 id 被既有过滤器丢掉），签名 `(7,-454,2)`，**采用** |
+
+第一次写 `ids` 时直接用了 `np.unique` 的 `inverse`（那是"第几个唯一值"，不是点下标），
+导致 `pos[idx]` 全错，绕向翻 7,537 个——`ids` 必须是 `first[inverse]`。
+
+### 84.4 第四道门（唯一没过）：两条"刀口"边
+
+现在绕向过了、零面积清零，卡在**水密性签名**：
+
+```
+[signature] source (7, -450, 0, True)  ours (7, -454, 2, True)
+[open] 2 edges used 3x; first at [[[-3443.872, 1866.416, -147.5], [-3443.305, 1868.851, -147.5]], ...]
+[open] edge 3x users [(773, 63411), (970, 68815), (970, 68810)]
+[open] edge 3x users [(950, 67740), (777, 63483), (950, 67735)]
+```
+
+两条边（z = −147.5 / +132.5，x ≈ −3443.5 对称上下）：**同一个面的两个三角面** +
+**相邻面的一个三角面**共用一条边 —— 一面的内部格线正好压在邻面的边界上（零厚度刀口）。
+几何没错，是"两个面片焊在一条线上"，源网格靠**复制顶点**把它保持在 2 度。
+
+- 试过"把多余那片拆出独立顶点"：**无效**，因为 `_boundary_signature` 是**按坐标取整**
+  去重统计的，同位置的两点仍算同一条边。要让签名过，只能让那一面的**格线不落在**邻面边界上
+  （改 `plane_cells` 的格距/相位），或改签名为逐片比较。这是下一轮的唯一入口。
+- 剩下的 `-454` vs `-450`（V−E+F 差 4）与这两条边同源，未单独定位。
+
+### 84.5 顺手修掉的一处（与 84.1–84.3 独立）
+
+`_append_face` 会把角点换成共享的缝采样点（差 < 0.1 µm），这一步能把窄三角面翻过来。
+现在逐面记下"面网格自己算出来的绕向"（`local.append(_facing(p, t, n) > 0)`），
+装配后只把**面网格本来是正的、装配后变负**的那些翻回去（本件 11 / 24 个），
+几何和边都不动；面网格自己就错的照旧 `raise`。同一次里把绕向判据从
+float32 输出改回 **double**（`exact`），因为"用已经损失精度的数据去判精度损失"本身不成立。
+
+### 84.6 状态
+
+- 回归：`t03` **83/83**（`tests/results/t03.json` 只有 `export_seconds` 变，几何数字一位未动）、
+  `t16` 21/21、`t17` 13/13、`t18` 13/13、`t19` 9/9、`t20` 14/14、`t21` **11/11**（新增）。
+- `definition 11` 仍 `cad_fallback = CAD trim connectivity differs from the baseline`，
+  **没有**变成可铺格；但四道门过了三道，剩下的是一条边的拓扑，不是算法。
+- 复现入口（不用重载 269 MB STEP，吃应用存档 `tests/runs/hull4/out/*.cad/11.xbf`）：
+  `tests/_scratch/variant11.py 11 1.0 ngons`（产品路径 `part_variant`）、
+  `tests/_scratch/singular_probe.py 11`（奇异法向在哪）、`tests/_scratch/baseline11.py 11`。
+
+### 84.7 下一步（唯一）
+
+让那条"刀口"不产生三度边：在 `_plane_mesh` / `plane_cells` 里，**格线不许落在邻面的边界采样线上**
+（平面铺格的格距是超胞倍数，相位可调，落在邻面边界的那个相位要挪开），或在装配后检测
+"某面的内部边与邻面边界共线"并让该面改用 `trim` 路径。
+判据：① `11.xbf` 的 `surface_parameters` 非空、`cad_fallback` 为空；
+② 三角面数显著低于 245,010（12° 估算 85,376）；③ t03 仍 83/83、t16 仍 18 格。

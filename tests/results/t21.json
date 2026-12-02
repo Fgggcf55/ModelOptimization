@@ -1,0 +1,66 @@
+{
+  "suite": "t21",
+  "title": "分面颜色拆成多个 primitive 时 CAD 曲面绑不上",
+  "checks": [
+    {
+      "check": "fixture.two_face_colours",
+      "ok": true,
+      "detail": "2"
+    },
+    {
+      "check": "fixture.has_curved_face",
+      "ok": true,
+      "detail": "3"
+    },
+    {
+      "check": "glb.one_primitive",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "glb.no_material",
+      "ok": true,
+      "detail": "got=0 want=0"
+    },
+    {
+      "check": "surfaces.bound",
+      "ok": true,
+      "detail": "['0']"
+    },
+    {
+      "check": "surfaces.carries_brep",
+      "ok": true,
+      "detail": "{'0': 516}"
+    },
+    {
+      "check": "geometry.kept",
+      "ok": true,
+      "detail": "(236, 242)"
+    },
+    {
+      "check": "tint.one_material",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "tint.is_the_given_colour",
+      "ok": true,
+      "detail": "[[0.800000011920929, 0.10000000149011612, 0.10000000149011612, 1.0]]"
+    },
+    {
+      "check": "tint.same_triangles",
+      "ok": true,
+      "detail": "got=236 want=236"
+    },
+    {
+      "check": "tint.still_bound",
+      "ok": true,
+      "detail": "['0']"
+    }
+  ],
+  "data": {},
+  "findings": [],
+  "passed": 11,
+  "failed": 0,
+  "seconds": 0.35
+}

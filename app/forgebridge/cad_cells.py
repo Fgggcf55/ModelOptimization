@@ -424,7 +424,48 @@ def _surface_points(surf, us, vs, reverse):
     normals = np.asarray(normals)
     magnitudes = np.linalg.norm(normals, axis=1)
     if np.any(magnitudes < 1e-14):
-        raise UnsupportedSurface("singular surface normal")
+        # A trimmed face can touch a degenerate row of its surface at a single
+        # sample -- u = 1.0 on a BSpline whose last row collapses.  The tangent
+        # plane is undefined at that one point, the face is not: failing here
+        # used to sink the whole part, and because the retry halves the angular
+        # step the estimate then quadrupled until the part fell back to dense
+        # triangles.
+        #
+        # Take the one-sided limit instead of failing: step a little way into
+        # the parameter domain and ask for the derivative there.  Borrowing the
+        # nearest sample's normal is not good enough -- across a fold it points
+        # the other way, and the 17 triangles that touch it then get flipped by
+        # the trim mesh and fail the winding guard.
+        valid = magnitudes >= 1e-14
+        if valid.sum() < 1 or valid.sum() * 4 < len(magnitudes):
+            raise UnsupportedSurface("singular surface normal")
+        uu, vv = np.asarray(us, float), np.asarray(vs, float)
+        span_u = max(float(np.ptp(uu)), 1e-12)
+        span_v = max(float(np.ptp(vv)), 1e-12)
+        good = np.flatnonzero(valid)
+        for i in np.flatnonzero(~valid):
+            u, v = float(uu[i]), float(vv[i])
+            found = None
+            for step in (1e-4, 1e-3, 1e-2):
+                for du_, dv_ in (
+                    (-span_u * step, 0.0), (span_u * step, 0.0),
+                    (0.0, -span_v * step), (0.0, span_v * step),
+                ):
+                    surf.D1(u + du_, v + dv_, p, du, dv)
+                    side = du.Crossed(dv).Coord()
+                    if np.linalg.norm(side) >= 1e-14:
+                        found = side
+                        break
+                if found is not None:
+                    break
+            if found is None:
+                near = int(
+                    np.argmin(((uu[good] - u) / span_u) ** 2
+                              + ((vv[good] - v) / span_v) ** 2)
+                )
+                found = normals[good[near]]
+            normals[i] = found
+        magnitudes = np.linalg.norm(normals, axis=1)
     return np.asarray(pts), normals * ((-1 if reverse else 1) / magnitudes[:, None])
 
 
@@ -3157,7 +3198,18 @@ def _grid_mesh(surf, bounds, reverse, sides, samples):
         row = 0 if k == 2 else -1
         vv[row, :] = axes[1][row] + (axes[1][1] - axes[1][0]) * 1e-7 * (1 if k == 2 else -1)
     pos, normal = _surface_points(surf, uu.ravel(), vv.ravel(), reverse)
-    ids = np.arange(len(pos)).reshape(nv + 1, nu + 1)
+    # Grid points that land on the same exported location are one vertex: a
+    # periodic surface closes its seam onto itself, and a BSpline row can fold
+    # back onto its neighbour without the CAD edge being flagged ``Degenerated``.
+    # Keeping them apart makes every cell along the fold a zero-area triangle.
+    # ``ids`` stays an index into ``pos``: the first point that landed there.
+    _, first, inverse = np.unique(
+        (np.asarray(pos, dtype=float) * 0.001).astype(np.float32),
+        axis=0,
+        return_index=True,
+        return_inverse=True,
+    )
+    ids = np.asarray(first)[np.asarray(inverse)].reshape(nv + 1, nu + 1)
     for k in poles:
         row = 0 if k == 2 else nv
         ids[row, :] = ids[row, 0]
@@ -3221,6 +3273,13 @@ def _grid_mesh(surf, bounds, reverse, sides, samples):
     remap = np.full(len(pos), -1, dtype=np.int64)
     remap[used] = np.arange(len(used))
     return pos[used], remap[tri], normal[used]
+
+
+def _facing(p, t, n):
+    """How far each triangle's normal agrees with its corners' surface normals."""
+    points = np.asarray(p, dtype=float)[t]
+    cross = np.cross(points[:, 1] - points[:, 0], points[:, 2] - points[:, 0])
+    return np.einsum("ij,ij->i", cross, np.asarray(n, dtype=float)[t].sum(1))
 
 
 def _coordinate_key(point):
@@ -3297,7 +3356,7 @@ def _report_open_edges(p, t, owner=None):
             "[open] %d edges used %dx; first at %s"
             % (len(rows), value, [row.tolist() for row in ends])
         )
-        if value == 1 and owner is not None:
+        if owner is not None:
             owner = np.asarray(owner)
             hit = {}
             for part in (t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]):
@@ -3307,6 +3366,16 @@ def _report_open_edges(p, t, owner=None):
                     face = int(owner[row])
                     hit[face] = hit.get(face, 0) + 1
             print("[open] by face %s" % sorted(hit.items(), key=lambda kv: -kv[1])[:8])
+            if value == 3:
+                for row in rows:
+                    talkers = []
+                    for part in (t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]):
+                        pair = np.sort(ids[part], axis=1)
+                        for hit_row in np.flatnonzero(
+                            (pair == row).all(axis=1)
+                        ):
+                            talkers.append((int(owner[hit_row]), int(hit_row)))
+                    print("[open] edge 3x users %s" % talkers)
 
 
 def _boundary_signature(p, t):
@@ -3559,6 +3628,7 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
     keys = _seam_keys(edges, samples)
     ps, ts, ns, runs, seams = [], [], [], [], []
     owners = []
+    local = []
     smooth = {}
     for surf, bounds, reverse, loops, sides in faces:
         groups = None
@@ -3595,6 +3665,11 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
                 )
         owners.append(np.full(len(t), len(runs), dtype=np.int64))
         runs.append(run)
+        # Record the winding the face mesh itself produced, before its corners
+        # are taken from the shared seam samples: that substitution can reverse
+        # a narrow triangle, and the part-wide guard must be able to tell such a
+        # triangle from a face that is genuinely inside out.
+        local.append(_facing(p, t, n) > 0)
         ts.append(
             _append_face(
                 p, t, n, loops, keys, smooth, ps, ns, seams,
@@ -3611,14 +3686,56 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
             "[runs] %s, %d triangles"
             % ({k: tuple(v) for k, v in kinds.items()}, sum(len(x) for x in ts))
         )
-    p = np.asarray(np.vstack(ps) * 0.001, dtype=np.float32)
+    exact = np.asarray(np.vstack(ps) * 0.001, dtype=float)
+    p = exact.astype(np.float32)
     t = np.vstack(ts)
     n = np.asarray(np.vstack(ns), dtype=np.float32)
-    points = p[t].astype(float)
-    cross = np.cross(points[:, 1] - points[:, 0], points[:, 2] - points[:, 0])
-    if not np.isfinite(p).all() or not np.all(
-        np.einsum("ij,ij->i", cross, n[t].sum(1)) > 0
+    # Judge the winding in the precision the cells were built in.  Reading it
+    # back from the float32 output flips a handful of slivers along a fold where
+    # the sign is decided by the last bit of the coordinate, not by the surface.
+    facing = _facing(exact, t, n)
+    if np.any(facing <= 0):
+        # A triangle the face mesh wound right and that comes out reversed took
+        # its corner from a shared seam sample, 0.1 um away, and the
+        # substitution turned it over.  Put it back -- geometry and edges stay
+        # exactly as they are -- and keep the guard for anything the face mesh
+        # itself already had wrong.
+        wrong = np.concatenate(local)
+        restore = (facing < 0) & wrong
+        if os.environ.get("FB_WIRE_DEBUG") and restore.any():
+            print("[winding] restored %d seam-reversed triangles" % int(restore.sum()))
+        t[restore] = t[restore][:, [0, 2, 1]]
+        facing = _facing(exact, t, n)
+    # A triangle with no area has no orientation: where the surface folds back
+    # onto itself the two rows are distinct points at the same place, and the
+    # cells between them are genuinely flat.  Judge only the ones that have an
+    # area to judge.
+    area = np.linalg.norm(
+        np.cross(exact[t][:, 1] - exact[t][:, 0], exact[t][:, 2] - exact[t][:, 0]),
+        axis=1,
+    )
+    solid = area > 0
+    if not np.isfinite(p).all() or not np.all(facing[~solid] == 0) or not np.all(
+        facing[solid] > 0
     ):
+        if os.environ.get("FB_WIRE_DEBUG"):
+            owner = np.concatenate(owners)
+            bad = (facing <= 0) & solid
+            blame = {}
+            for i in np.flatnonzero(bad):
+                name = runs[owner[i]][0]
+                blame[name] = blame.get(name, 0) + 1
+            print(
+                "[winding] %d of %d flipped; %d flat; by run %s"
+                % (int(np.sum(bad)), len(facing), int(np.sum(~solid)), blame)
+            )
+            if bad.any():
+                print(
+                    "[winding] bad area: min %.3e median %.3e max %.3e (all %.3e), "
+                    "part |p|max %.3e"
+                    % (area[bad].min(), float(np.median(area[bad])), area[bad].max(),
+                       float(np.median(area)), float(np.max(np.abs(exact))))
+                )
         raise UnsupportedSurface("winding or single-precision collapse")
     if _boundary_signature(source, triangles) != _boundary_signature(p, t):
         if os.environ.get("FB_WIRE_DEBUG"):
