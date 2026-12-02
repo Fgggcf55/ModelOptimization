@@ -84,6 +84,26 @@ _TURN_PCT = float(os.environ.get("FB_TURN_PCT", 100.0))
 # 5 mm) for a tail the rim's own chords already set at 63.6 mm.
 _TRIM_SAG = float(os.environ.get("FB_TRIM_SAG", 0.4))
 
+# How many cells a grid axis adds to follow its own curvature, and how sharply
+# the density rises at a bend.  MoI's 12 deg is a budget for the line, so a row
+# that turns 74 deg over 9.4 m with the turn concentrated in its first 220 mm gets
+# eleven 865 mm cells from an angle rule -- every one of them under 12 deg, with a
+# 40 mm chord sag inside them -- and 15 bands from a paving that spends its cells
+# where the row bends.  The density (kappa + kappa_peak / _DENSE_K) ** 0.5 puts
+# _DENSE_K ** 0.5 = 4 times as many cells in the tight end as in the flat one,
+# which is MoI's own 0.023 against 0.090 on Hull4's face 23; the mean over the
+# flat length is what this adds, and the cap keeps the part near +20 % triangles.
+#
+# MoI moves its cells; we only add them.  The placement half was implemented and
+# measured (one table per edge, shared by the boundary chain and the axis it
+# borders) and is worse at the same cost: face 23's two long sides carry
+# different densities, so a one-cell-wide strip gets cells that skew from one
+# side to the other and its p50 comes out 8.55 against 3.94 for the same count
+# placed evenly.  A tensor grid can only carry one partition per axis, and MoI's
+# 15 bands are full-width precisely because a paving does not have to.
+_DENSE_K = float(os.environ.get("FB_DENSE_K", 15.0))
+_DENSE_CAP = float(os.environ.get("FB_DENSE_CAP", 2.0))
+
 
 # How far a trim edge may sit from the iso line it is supposed to be, in
 # millimetres.  A pcurve fitted to a BSpline surface is an approximation: on a
@@ -475,6 +495,82 @@ def _parameters(curve, n, a, b):
     if sampling.IsDone() and sampling.NbPoints() == n + 1:
         return np.array([sampling.Parameter(i) for i in range(1, n + 2)])
     raise UnsupportedSurface("arc-length sampling failed")
+
+
+def _edge_density(curve, a, b, samples=200):
+    """Arc fraction and curvature along a curve, wide-chorded and smoothed.
+
+    MoI paves a face locally: Hull4's face 23 carries 15 bands across 9.4 m, five
+    of them packed into its tight end at 220/220/220/440/440 mm and ten at the
+    0.090 the uniform grid already has.  Its 12 deg is therefore spent where the
+    row turns rather than spread over the whole span, and a row whose bend is
+    concentrated reads as "under the angle" all the way through even though a
+    40 mm bulge sits inside one of its cells (face 23 again: 865 mm cells, every
+    one of them under 12 deg, chord sag 39.5 mm).
+
+    The curvature is read across a wide chord -- the turn over five samples
+    divided by the arc they span -- because a BSpline knot makes the two-sample
+    reading spike, and a spike would drag the whole density with it.
+    """
+    ts = np.linspace(a, b, samples + 1)
+    points = np.array([curve.Value(float(t)).Coord() for t in ts])
+    arc = np.concatenate(
+        [[0.0], np.cumsum(np.linalg.norm(np.diff(points, axis=0), axis=1))]
+    )
+    total = arc[-1]
+    if not math.isfinite(total) or total <= _ZERO_LENGTH:
+        return None
+    bend = np.full(len(ts), np.nan)
+    half = 2
+    for i in range(len(ts)):
+        lo, hi = max(i - half, 0), min(i + half + 1, len(ts) - 1)
+        one, two = points[i] - points[lo], points[hi] - points[i]
+        n1, n2 = np.linalg.norm(one), np.linalg.norm(two)
+        if n1 <= _ZERO_LENGTH or n2 <= _ZERO_LENGTH:
+            continue
+        cosine = np.clip(one @ two / (n1 * n2), -1.0, 1.0)
+        bend[i] = math.acos(cosine) / max(arc[hi] - arc[lo], _ZERO_LENGTH)
+    if np.all(np.isnan(bend)):
+        return None
+    if np.isnan(bend).any():
+        # The two ends have no chord behind them.  Leaving them at zero read as a
+        # flat spot there, which made a *circle* -- constant curvature -- report a
+        # density ratio of 1.42 and grow 8 cells to 12.  Borrow the nearest
+        # sample that does have a chord instead.
+        order = np.where(np.isnan(bend), -1, np.arange(len(bend)))
+        last = np.maximum.accumulate(order)
+        last[last < 0] = int(np.argmax(~np.isnan(bend)))
+        bend = bend[last]
+    bend = np.convolve(
+        np.pad(np.maximum(bend, 0.0), 6, mode="edge"),
+        np.ones(13) / 13.0,
+        mode="valid",
+    )
+    peak = float(bend.max())
+    if peak <= 0.0:
+        return None
+    # kappa_peak / _DENSE_K as the floor is what sets the ratio of the tight end
+    # to the flat one: _DENSE_K = 15 is MoI's own 0.023 against 0.090 on face 23.
+    return arc / total, np.sqrt(bend + peak / _DENSE_K)
+
+
+def _dense_count(density, n):
+    """Cells the same flat-stretch length needs once the bend is served.
+
+    The arc in ``density`` is normalised, so the integral is already the mean
+    density: dividing it by the flat end's density gives how many times as many
+    cells the row needs, and the flat end keeps exactly L/n either way.
+    """
+    arc, rho = density
+    floor = float(rho.min())
+    if floor <= 0.0:
+        return n
+    cumulative = float(np.sum(0.5 * (rho[1:] + rho[:-1]) * np.diff(arc)))
+    # A curve of constant curvature has to come back unchanged, so the ratio is
+    # read with a tolerance: an exact circle measured 1.0000000001 and grew eight
+    # cells to nine.
+    grown = int(math.ceil(cumulative * n / floor - 1e-9))
+    return int(min(max(grown, n), math.ceil(_DENSE_CAP * n)))
 
 
 def _turn(vectors):
@@ -4246,12 +4342,25 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
                 grid_edges.add(key)
     for key in grid_edges:
         counts[key] = 1
+    # How much a grid edge bends, per unit arc length.  Read once, before the
+    # settle, because the count it produces is what the settle then carries.
+    density = {}
+    for key in grid_edges:
+        edge = TopoDS.Edge_s(edges.FindKey(key))
+        if BRep_Tool.Degenerated_s(edge):
+            continue
+        curve = BRepAdaptor_Curve(edge)
+        first, last = curve.FirstParameter(), curve.LastParameter()
+        read = _edge_density(curve, first, last)
+        if read is not None:
+            density[key] = read
     # Opposite sides of a cell grid must agree, and a split side has to give each
     # piece the same count on both faces that share it.  Settle by repetition, but
     # on the *largest* count any face asks for rather than on whichever face wrote
     # last: an edge shared by two grids with 8 and 15 columns has to carry 15, and
     # letting each face write its own need in turn made the pair oscillate until
     # the round limit and left the value to chance.
+    graded = False
     for _ in range(24):
         settled = True
         want = {}
@@ -4296,6 +4405,40 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
                     entry["cells"] = cells
                     settled = False
         if settled:
+            if not graded:
+                # One chance to spend cells where the edge bends.  The settle
+                # above is monotone, so raising a count here can only hold: the
+                # next round asks every face for at least the cells it already
+                # carries.  Grading twice would compound the density, so this
+                # runs once and the loop only carries the result outwards.
+                graded = True
+                raised = False
+                for key, read in density.items():
+                    n = int(counts.get(key, 0))
+                    # A direction that carries one or two cells has no flat
+                    # stretch to preserve and no room to grade: face 26's short
+                    # end goes 2 to 3 cells for 87 more triangles and the face
+                    # beside it gains 0.2 mm.
+                    if n < 4:
+                        continue
+                    grown = _dense_count(read, n)
+                    if grown > n:
+                        counts[key] = grown
+                        raised = True
+                if raised:
+                    # The faces have to see the new sums before the next round
+                    # asks, or the ratchet reads the pre-grading cells and hands
+                    # the edges their old count straight back.
+                    for _, _, _, _, sides in faces:
+                        if not sides:
+                            continue
+                        for entry in sides.values():
+                            if entry["segs"]:
+                                entry["cells"] = sum(
+                                    counts[key] for key, _ in entry["segs"]
+                                )
+                    settled = False
+                    continue
             break
 
     if not os.environ.get("FB_NO_LATTICE"):
