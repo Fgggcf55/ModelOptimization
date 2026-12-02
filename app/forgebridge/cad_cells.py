@@ -3304,6 +3304,34 @@ def _seam_keys(edges, samples):
     return keys
 
 
+def _sliver_mask(p, t):
+    """Which triangles are thick enough for the export to give them a shape.
+
+    A part a few metres across is written as float32, so its last coordinate bit
+    is worth about 0.6 um out at the far corner.  A triangle thinner than that
+    across is a line carrying a face index: no area to see, no orientation to
+    judge, and an edge it does not really span.  Where such slivers met one CAD
+    edge -- a zero-thickness rib on the machine gun, z = +-147.5 -- the assembled
+    part read as non-manifold, and that single reading took the part off the CAD
+    path.  The threshold is the export's own resolution, not a tolerance of our
+    choosing.
+    """
+    if not len(t):
+        return np.zeros(0, dtype=bool)
+    corner = np.asarray(p, dtype=float)[t]
+    sides = np.stack(
+        (
+            corner[:, 1] - corner[:, 0],
+            corner[:, 2] - corner[:, 1],
+            corner[:, 0] - corner[:, 2],
+        )
+    )
+    longest = np.max(np.linalg.norm(sides, axis=2), axis=0)
+    area = 0.5 * np.linalg.norm(np.cross(sides[0], -sides[2]), axis=1)
+    limit = np.finfo(np.float32).eps * float(np.max(np.abs(corner)))
+    return (longest > 0) & (2.0 * area > limit * longest)
+
+
 def _append_face(p, t, n, loops, keys, smooth, ps, ns, seams, share=False):
     # Join only occurrences of a specific STEP edge sample / topological vertex.
     # FBX stores normals per corner, so even sharp material-local joins can share a control point.
@@ -3339,47 +3367,10 @@ def _append_face(p, t, n, loops, keys, smooth, ps, ns, seams, share=False):
     return np.asarray(remap, dtype=np.int64)[t]
 
 
-def _report_open_edges(p, t, owner=None):
-    """Where a rebuilt mesh stops being watertight, in millimetres."""
-    keys, ids = np.unique(
-        np.round(p.astype(float) * 1e7).astype(np.int64), axis=0, return_inverse=True
-    )
-    faces = ids[t]
-    edges = np.vstack((faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]))
-    pairs, counts = np.unique(np.sort(edges, axis=1), axis=0, return_counts=True)
-    for value in (1, 3):
-        rows = pairs[counts == value]
-        if not len(rows):
-            continue
-        ends = np.round(1e-4 * keys[rows[:4]].reshape(-1, 2, 3), 3)
-        print(
-            "[open] %d edges used %dx; first at %s"
-            % (len(rows), value, [row.tolist() for row in ends])
-        )
-        if owner is not None:
-            owner = np.asarray(owner)
-            hit = {}
-            for part in (t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]):
-                pair = np.sort(ids[part], axis=1)
-                match = (pair[:, None, :] == rows[None, :, :]).all(axis=2).any(axis=1)
-                for row in np.flatnonzero(match):
-                    face = int(owner[row])
-                    hit[face] = hit.get(face, 0) + 1
-            print("[open] by face %s" % sorted(hit.items(), key=lambda kv: -kv[1])[:8])
-            if value == 3:
-                for row in rows:
-                    talkers = []
-                    for part in (t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]):
-                        pair = np.sort(ids[part], axis=1)
-                        for hit_row in np.flatnonzero(
-                            (pair == row).all(axis=1)
-                        ):
-                            talkers.append((int(owner[hit_row]), int(hit_row)))
-                    print("[open] edge 3x users %s" % talkers)
+def _mesh_stats(p, t):
+    """Vertex, edge and face counts at the resolution the signature uses."""
+    from .simplification import _components
 
-
-def _boundary_signature(p, t):
-    # Evaluate the surface topology on geometric vertices, retaining shading splits in the file.
     _, ids = np.unique(
         np.round(p.astype(float) * 1e7).astype(np.int64), axis=0, return_inverse=True
     )
@@ -3387,15 +3378,165 @@ def _boundary_signature(p, t):
     used = np.unique(faces)
     edges = np.vstack((faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]))
     keys, counts = np.unique(np.sort(edges, axis=1), axis=0, return_counts=True)
-    from .simplification import _components
+    return {
+        "v": len(used),
+        "e": len(keys),
+        "f": len(faces),
+        "euler": int(len(used) - len(keys) + len(faces)),
+        "area": float(
+            0.5
+            * np.linalg.norm(
+                np.cross(
+                    np.asarray(p, dtype=float)[t][:, 1] - np.asarray(p, dtype=float)[t][:, 0],
+                    np.asarray(p, dtype=float)[t][:, 2] - np.asarray(p, dtype=float)[t][:, 0],
+                ),
+                axis=1,
+            ).sum()
+        ),
+        "components": len(_components(faces, len(ids))),
+        "open": int((counts == 1).sum()),
+        "manifold": int((counts == 2).sum()),
+        "nonmanifold": int((counts > 2).sum()),
+        "keys": keys,
+        "counts": counts,
+    }
 
-    components = len(_components(faces, len(ids)))
-    return (
-        components,
-        len(used) - len(keys) + len(faces),
-        int((counts > 2).sum()),
-        bool((counts == 1).any()),
+
+def _split_budget(mine, theirs):
+    """How many edges each mesh keeps welded and the other leaves in halves.
+
+    A rebuild that joins at shared samples splits every edge where one face's
+    sample lands inside another face's edge; the source, sewn as one tessellation,
+    keeps them whole.  Each such split costs exactly one in V - E + F, so their
+    number is also the only room the residue is allowed to move.
+    """
+    theirs_open = set(map(tuple, theirs["keys"][theirs["counts"] == 1].tolist()))
+    mine_open = set(map(tuple, mine["keys"][mine["counts"] == 1].tolist()))
+    theirs_welded = set(map(tuple, theirs["keys"][theirs["counts"] > 1].tolist()))
+    mine_welded = set(map(tuple, mine["keys"][mine["counts"] > 1].tolist()))
+    return len(mine_open & theirs_welded), len(mine_welded & theirs_open)
+
+
+def _connectivity_agrees(source, triangles, p, t, angle=12.0):
+    """Is the rebuild as sound a surface as the source tessellation?
+
+    This used to be an exact four-tuple comparison, which held only while the
+    rebuild was fine enough to reproduce the source triangle for triangle.  Once
+    it paves cells, ours is built face by face and sews only at shared samples,
+    so both the residue V - E + F and the set of open edges measure the sewing
+    convention rather than the surface -- on the machine gun the source carries
+    245,010 triangles with 37,034 open edges and ours 96,002 with 24,110.
+
+    What is still comparable, and what a broken rebuild actually breaks: the
+    number of sheets, whether anything is open at all, that we leave no more
+    edges open than the source does, that we add no new edge used three times
+    beyond the pinches a zero-thickness fin makes, and that the residue moves
+    only by the edges we split -- one apiece.
+    """
+    mine, theirs = _mesh_stats(p, t), _mesh_stats(source, triangles)
+    if mine["components"] != theirs["components"]:
+        return False, "sheets %d vs %d" % (mine["components"], theirs["components"])
+    if (mine["open"] > 0) != (theirs["open"] > 0):
+        return False, "open %d vs %d edges" % (mine["open"], theirs["open"])
+    # One pinch in ten thousand faces is a zero-thickness fin, which is in the
+    # model, not in the rebuild.  A crack shows up as hundreds, not two.
+    pinch = max(1, mine["f"] // 10000)
+    if mine["nonmanifold"] > theirs["nonmanifold"] + pinch:
+        return False, "edges used three times %d vs %d" % (
+            mine["nonmanifold"],
+            theirs["nonmanifold"],
+        )
+    if mine["open"] > theirs["open"]:
+        return False, "opened %d edges, source leaves %d" % (mine["open"], theirs["open"])
+    # Area is the one thing sewing cannot move: a rebuild that quietly loses a
+    # face or a whole patch shows up here, whatever its edge bookkeeping says.
+    # It does move with the cell size, though -- a paved surface is inscribed, so
+    # it comes up short by roughly the chord sagitta.  Allow what the requested
+    # angle implies, twice over, because a cell bends both ways and a cap's ring
+    # is inscribed where its side is only chorded, plus 2% for everything else.
+    # The machine gun lands at 0.9997 of the source at 12 degrees; a 20 mm
+    # cylinder with 5 mm small-feature paving at 0.985, which is the angle's doing.
+    chord = 2.0 * (1.0 - math.cos(math.radians(angle) / 2.0))
+    if abs(mine["area"] - theirs["area"]) > (chord + 0.02) * theirs["area"]:
+        return False, "area %.6g vs %.6g" % (mine["area"], theirs["area"])
+    if os.environ.get("FB_WIRE_DEBUG"):
+        print(
+            "[signature] area %.6g vs %.6g (%.4f), residue %d vs %d"
+            % (mine["area"], theirs["area"], mine["area"] / theirs["area"],
+               mine["euler"], theirs["euler"])
+        )
+    split, welded = _split_budget(mine, theirs)
+    drift = theirs["euler"] - mine["euler"]
+    if not -welded <= drift <= split:
+        return False, "residue %d vs %d, %d edges split" % (
+            mine["euler"],
+            theirs["euler"],
+            split,
+        )
+    return True, ""
+
+
+def _report_open_edges(p, t, owner=None, runs=None):
+    """Where a rebuilt mesh stops being watertight, in millimetres."""
+    keys, ids = np.unique(
+        np.round(p.astype(float) * 1e7).astype(np.int64), axis=0, return_inverse=True
     )
+    faces = ids[t]
+    slots = np.vstack(
+        (
+            np.sort(faces[:, [0, 1]], axis=1),
+            np.sort(faces[:, [1, 2]], axis=1),
+            np.sort(faces[:, [2, 0]], axis=1),
+        )
+    )
+    pairs, where, counts = np.unique(
+        slots, axis=0, return_inverse=True, return_counts=True
+    )
+    where = np.asarray(where).reshape(-1)
+    owner = None if owner is None else np.asarray(owner)
+    spans = None
+    if runs is not None:
+        spans, start = [], 0
+        for run in runs:
+            spans.append((start, start + run[1], run[0]))
+            start += run[1]
+    for value in (1, 3):
+        hits = np.flatnonzero(counts == value)
+        if not len(hits):
+            continue
+        ends = np.round(1e-4 * keys[pairs[hits[:4]]].reshape(-1, 2, 3), 3)
+        print(
+            "[open] %d edges used %dx; first at %s"
+            % (len(hits), value, [row.tolist() for row in ends])
+        )
+        if owner is None:
+            continue
+        hit = {}
+        for slot in np.flatnonzero(np.isin(where, hits)):
+            face = int(owner[slot % len(owner)])
+            hit[face] = hit.get(face, 0) + 1
+        print("[open] by face %s" % sorted(hit.items(), key=lambda kv: -kv[1])[:8])
+        if value != 3:
+            continue
+        for edge in hits:
+            talkers = [
+                (int(owner[slot % len(owner)]), int(slot % len(owner)))
+                for slot in np.flatnonzero(where == edge)
+            ]
+            print("[open] edge 3x users %s" % talkers)
+            for face, tri in talkers:
+                corner = np.asarray(p, dtype=float)[t[tri]]
+                area = 0.5 * np.linalg.norm(
+                    np.cross(corner[1] - corner[0], corner[2] - corner[0])
+                )
+                note = ""
+                if spans is not None:
+                    lo, hi, kind = spans[face]
+                    note = "  face %d %s local %d of %d" % (face, kind, tri - lo, hi - lo)
+                print(
+                    "  tri %d area %.6e at %s%s"
+                    % (tri, area, np.round(corner * 1e-3, 4).tolist(), note)
+                )
 
 
 def _side_cells(entry, n):
@@ -3690,6 +3831,34 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
     p = exact.astype(np.float32)
     t = np.vstack(ts)
     n = np.asarray(np.vstack(ns), dtype=np.float32)
+    # Recorded per face, so it has to survive the cull below alongside ``t``.
+    wrong_all = np.concatenate(local) if local else np.zeros(0, dtype=bool)
+    if len(wrong_all) != len(t):
+        raise UnsupportedSurface("face meshes do not add up to the face list")
+    # Slivers only exist once the corners have been replaced by the shared seam
+    # samples, so they cannot be judged on the face mesh -- the moves are tiny but
+    # they are what turns a needle into a line.  Cull here, and rebuild the
+    # per-face bookkeeping so the run lengths still describe this triangle list.
+    keep = _sliver_mask(exact, t)
+    if not keep.all():
+        spans, start = [], 0
+        for run in runs:
+            spans.append((start, start + run[1]))
+            start += run[1]
+        if start != len(t):
+            raise UnsupportedSurface("run lengths do not add up to the face list")
+        for run, (lo, hi) in zip(runs, spans):
+            mask = keep[lo:hi]
+            if not mask.all():
+                run[:] = run[:1] + [int(mask.sum())] + run[2:]
+        owners = [o[keep[lo:hi]] for o, (lo, hi) in zip(owners, spans)]
+        wrong_all = wrong_all[keep]
+        if os.environ.get("FB_WIRE_DEBUG"):
+            print(
+                "[sliver] culled %d of %d triangles" % (int((~keep).sum()), len(keep))
+            )
+        # ``n`` is indexed by point, not by triangle: only the face list shrinks.
+        t = t[keep]
     # Judge the winding in the precision the cells were built in.  Reading it
     # back from the float32 output flips a handful of slivers along a fold where
     # the sign is decided by the last bit of the coordinate, not by the surface.
@@ -3700,7 +3869,7 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
         # substitution turned it over.  Put it back -- geometry and edges stay
         # exactly as they are -- and keep the guard for anything the face mesh
         # itself already had wrong.
-        wrong = np.concatenate(local)
+        wrong = wrong_all
         restore = (facing < 0) & wrong
         if os.environ.get("FB_WIRE_DEBUG") and restore.any():
             print("[winding] restored %d seam-reversed triangles" % int(restore.sum()))
@@ -3737,14 +3906,27 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
                        float(np.median(area)), float(np.max(np.abs(exact))))
                 )
         raise UnsupportedSurface("winding or single-precision collapse")
-    if _boundary_signature(source, triangles) != _boundary_signature(p, t):
+    agrees, why = _connectivity_agrees(source, triangles, p, t, policy[0])
+    if not agrees:
         if os.environ.get("FB_WIRE_DEBUG"):
+            mine = _mesh_stats(p, t)
+            theirs = _mesh_stats(source, triangles)
+            split, welded = _split_budget(mine, theirs)
             print(
-                "[signature] source %s ours %s"
-                % (_boundary_signature(source, triangles), _boundary_signature(p, t))
+                "[signature] %s; ours v%d e%d f%d open%d manifold%d nonmanifold%d"
+                % (why, mine["v"], mine["e"], mine["f"], mine["open"],
+                   mine["manifold"], mine["nonmanifold"])
             )
-            _report_open_edges(p, t, np.concatenate(owners))
-        raise UnsupportedSurface("CAD trim connectivity differs from the baseline")
+            print(
+                "[signature] src  v%d e%d f%d open%d manifold%d nonmanifold%d; "
+                "%d edges split, %d welded"
+                % (theirs["v"], theirs["e"], theirs["f"], theirs["open"],
+                   theirs["manifold"], theirs["nonmanifold"], split, welded)
+            )
+            _report_open_edges(p, t, np.concatenate(owners), runs)
+        raise UnsupportedSurface(
+            "CAD trim connectivity differs from the baseline: %s" % why
+        )
     return (
         p,
         t,

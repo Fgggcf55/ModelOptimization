@@ -34,6 +34,7 @@ SUITES = [
     ("t19_paving_weld.py", "相切处两个折返点是一个夹点"),
     ("t20_cad_cells_degenerate.py", "塌成一点的 CAD 边不拖垮等参网格"),
     ("t21_multi_colour_bind.py", "分面颜色拆成多个 primitive 时 CAD 曲面绑不上"),
+    ("t22_cad_connectivity.py", "重建网格与源三角化的连通性判据"),
 ]
 
 

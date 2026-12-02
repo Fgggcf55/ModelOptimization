@@ -1,0 +1,91 @@
+{
+  "suite": "t22",
+  "title": "重建网格与源三角化的连通性判据",
+  "checks": [
+    {
+      "check": "strip.faces",
+      "ok": true,
+      "detail": "got=4 want=4"
+    },
+    {
+      "check": "strip.sheets",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "strip.open_edges",
+      "ok": true,
+      "detail": "got=6 want=6"
+    },
+    {
+      "check": "strip.residue",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "strip.area",
+      "ok": true,
+      "detail": "2.0"
+    },
+    {
+      "check": "same.agrees",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "lost_triangle.refused",
+      "ok": true,
+      "detail": "area 1 vs 2"
+    },
+    {
+      "check": "lost_triangle.reason",
+      "ok": true,
+      "detail": "got='area' want='area'"
+    },
+    {
+      "check": "lost_cell.refused",
+      "ok": true,
+      "detail": "area 0.5 vs 2"
+    },
+    {
+      "check": "extra_sheet.refused",
+      "ok": true,
+      "detail": "sheets 2 vs 1"
+    },
+    {
+      "check": "extra_sheet.reason",
+      "ok": true,
+      "detail": "got='sheets' want='sheets'"
+    },
+    {
+      "check": "one_fin.nonmanifold",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "one_fin.pinch_allowed",
+      "ok": true,
+      "detail": "opened 8 edges, source leaves 6"
+    },
+    {
+      "check": "two_fins.nonmanifold",
+      "ok": true,
+      "detail": "got=2 want=2"
+    },
+    {
+      "check": "two_fins.refused",
+      "ok": true,
+      "detail": "edges used three times 2 vs 0"
+    },
+    {
+      "check": "two_fins.reason",
+      "ok": true,
+      "detail": "got='edges' want='edges'"
+    }
+  ],
+  "data": {},
+  "findings": [],
+  "passed": 16,
+  "failed": 0,
+  "seconds": 0.02
+}
