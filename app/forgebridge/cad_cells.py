@@ -3632,9 +3632,33 @@ def _grid_mesh(surf, bounds, reverse, sides, samples):
         ids[1:, 1:].ravel(),
         ids[1:, :-1].ravel(),
     )
+    # Which diagonal a cell is cut along decides how far its two triangles sit
+    # from the surface, and one cell's choice does not constrain its neighbour's.
+    # A single diagonal for the whole face is what drew the herringbone on
+    # Hull4's bow: those cells are 452 mm wide and turn 20 deg across the width,
+    # so along one diagonal the pair leaves the surface by 27 deg and along the
+    # other by 8.  Take the diagonal whose worse half sits closer to the surface.
+    # The pair is still emitted as (first, second) so the layout can read the
+    # cell back as a quad: only the diagonal moves, not the cell.
+    def tilt(p0, p1, p2, n0, n1, n2):
+        axis = np.cross(p1 - p0, p2 - p0)
+        ref = n0 + n1 + n2
+        cosine = np.einsum("ij,ij->i", axis, ref) / np.maximum(
+            np.linalg.norm(axis, axis=1) * np.linalg.norm(ref, axis=1), 1e-30
+        )
+        return np.degrees(np.arccos(np.clip(np.abs(cosine), -1.0, 1.0)))
+
+    pa, pb, pc, pd = pos[a], pos[b], pos[c], pos[d]
+    na, nb, nc, nd = normal[a], normal[b], normal[c], normal[d]
+    along_ac = np.maximum(tilt(pa, pb, pc, na, nb, nc), tilt(pa, pc, pd, na, nc, nd))
+    along_bd = np.maximum(tilt(pb, pc, pd, nb, nc, nd), tilt(pb, pd, pa, nb, nd, na))
+    keep_ac = (along_ac <= along_bd)[:, None]
+    tri = np.column_stack((
+        np.where(keep_ac, np.column_stack((a, b, c)), np.column_stack((b, c, d))),
+        np.where(keep_ac, np.column_stack((a, c, d)), np.column_stack((b, d, a))),
+    )).reshape(-1, 3)
     if reverse:
-        b, d = d, b
-    tri = np.column_stack((a, b, c, a, c, d)).reshape(-1, 3)
+        tri = tri[:, [0, 2, 1]]
     # A collapsed pole cell emits one degenerate triangle each; drop it.  The
     # surviving half is kept: its edges still bound the run, and the layout stage
     # turns an unpaired triangle into a triangle instead of a cell.
