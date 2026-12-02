@@ -46,3 +46,11 @@
 | 测试环境 | 本次从交付包提取 Python 与 C++ 源码，在 Linux 编译同版 meshoptimizer 运行几何验证。0.10.0 发布时已做 Linux 桌面交互、Godot 4.3 导入和 Windows x64 包静态校验，Windows 真机运行仍待验证 |
 
 [对应版本的源码和 Windows 程序](https://chatgpt.com/library?file_id=libfile_37b4812ddf548191be5dc4b2ab770cc3&account_id=personal)
+
+## 逆向铺格的当前任务单
+
+铺格逆向期间的工作记录分三处：`06-paving-reverse-spec.md`（逐节实测结论，编号递增）、
+`07-交接-现状与下一步.md`（按轮的短交接）、`11-单会话统筹-2026-12-02.md`。
+
+**接手先读第 11 篇**：它把原先两条每小时自动化（续跑 / 回归检测）的任务单、当前基线数字、
+一套判据命令和已关死的路合并成一页。2026-12-02 起两条自动化已暂停，工作在一个会话里推进。
