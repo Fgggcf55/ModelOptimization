@@ -387,6 +387,13 @@ class CadView(QWidget):
     def _display(self,i,initial=False):
         obj=self.objects[i]
         if i in self.hidden:
+            # A hidden part must not keep a highlight presentation either: the
+            # reduced/selected tint is a HilightWithColor structure, and Erase()
+            # only takes the main presentation down.
+            try:
+                self.context.Unhilight(obj,False)
+            except Exception:
+                pass
             self.context.Erase(obj,False)
             if i in self.lines:
                 self.lines[i][0].Erase()

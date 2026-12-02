@@ -433,16 +433,26 @@ class Window(QMainWindow):
         self._update_visibility()
 
     def _update_visibility(self):
-        """Isolate and hide-converted both translate into one hidden-node set."""
+        """Isolate and hide-converted both translate into one hidden-node set.
+
+        The set goes to every viewer, not just the page on screen. Toggling the
+        chip while the preview was in front used to hide the island there only,
+        so switching back to the CAD page showed every occurrence again with
+        the chip still lit -- the wireframes that would not go away.
+        """
         if not self.displayed:
             return
         rows = self.tree.rows or {}
         rules = self.displayed.get('rules') or {}
         hidden = hidden_nodes(rows, self.isolated_nodes, rules, self.hide_converted)
-        try:
-            self._viewer().set_hidden(hidden)
-        except Exception as exc:  # noqa: BLE001
-            self.log.appendPlainText('可见性切换：' + str(exc))
+        targets = [self.preview]
+        if self.cad_view is not None:
+            targets.insert(0, self.cad_view)
+        for view in targets:
+            try:
+                view.set_hidden(hidden)
+            except Exception as exc:  # noqa: BLE001
+                self.log.appendPlainText('可见性切换：' + str(exc))
         if hasattr(self, 'hide_converted_btn'):
             self.hide_converted_btn.setToolTip(
                 '恢复显示已转换部件' if self.hide_converted else '隐藏已经转换过（有布线设置）的部件')

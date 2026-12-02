@@ -103,6 +103,16 @@
       "detail": "Alt+Q"
     },
     {
+      "check": "isolate.reaches_cad_from_preview",
+      "ok": true,
+      "detail": "got={3} want={3}"
+    },
+    {
+      "check": "isolate.cad_page_shows_only_island",
+      "ok": true,
+      "detail": "{'drawn': [2, 4]}"
+    },
+    {
       "check": "hide.nothing_converted_yet",
       "ok": true,
       "detail": "got=set() want=set()"
@@ -388,7 +398,7 @@
     ]
   },
   "findings": [],
-  "passed": 72,
+  "passed": 74,
   "failed": 0,
-  "seconds": 21.21
+  "seconds": 16.52
 }

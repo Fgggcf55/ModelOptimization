@@ -132,6 +132,27 @@ def part_gui():
     S.check("isolate.shortcut", w.shortcut_isolate.key().toString() == "Alt+Q",
             w.shortcut_isolate.key().toString())
 
+    # The chip can be toggled while another page is in front (the preview after
+    # an export, say). Applying the island only to the visible page left the CAD
+    # view drawing every occurrence, so going back showed all the wireframes
+    # with 孤立 still lit.
+    w.stack.setCurrentWidget(w.preview)
+    app.processEvents()
+    w.isolate_btn.click()
+    app.processEvents()
+    again = set(view.objects) - w.isolated_nodes
+    S.eq("isolate.reaches_cad_from_preview", set(view.hidden), again)
+    w.stack.setCurrentWidget(view)
+    app.processEvents()
+    S.check("isolate.cad_page_shows_only_island",
+            all(view.context.IsDisplayed(view.objects[i])
+                for i in w.isolated_nodes if i in view.objects)
+            and not any(view.context.IsDisplayed(view.objects[i]) for i in again),
+            {"drawn": sorted(i for i in view.objects
+                             if view.context.IsDisplayed(view.objects[i]))})
+    w.isolate_btn.click()
+    app.processEvents()
+
     # --- 5. hide converted --------------------------------------------
     w.hide_converted_btn.click()
     app.processEvents()
