@@ -137,6 +137,55 @@ def report(face, tag, regions, v, cells, detail=False):
     return ev
 
 
+def apply_gated(regions, v, detail=False):
+    """`_apply` for a row, with the boundary count standing in for the guard."""
+    cut = 0
+    for k in range(len(regions) - 1, -1, -1):
+        region = regions[k]
+        if len(region) <= 1:
+            continue
+        v0, v1 = paving._extent(region)
+        if not (v0 < v - TOL and v1 > v + TOL):
+            continue
+        if len(segments(crossings(region, v))) < 2:
+            continue
+        left, right = paving.split(region, v, "H")
+        if not left or not right:
+            continue
+        regions.pop(k)
+        regions.extend(paving.pieces(left))
+        regions.extend(paving.pieces(right))
+        cut += 1
+    return cut
+
+
+def run_all(detail=False):
+    import inter42 as I
+    for face in (288, 42, 155):
+        region, cells, cols, rows_ = CR.reference(face)
+        regions = [region]
+        if face == 42:
+            seq = O42.seq_window(lo105=O42.ROW)
+            seq = [t for t in seq if not (t[1] == "V" and abs(t[0] - 185.75) < 1e-9)]
+            at = max(k for k, t in enumerate(seq)
+                     if t[1] == "V" and abs(t[0] - 115.75) < 1e-9)
+            seq.insert(at + 1, (185.75, "V", O42.ROW2, None, None))
+            for position, axis, lo, hi, _ub in seq:
+                if axis == "H":
+                    n = apply_gated(regions, position)
+                else:
+                    n = W.apply_uv(regions, position, axis,
+                                   (lo, hi) if (lo is not None or hi is not None) else None,
+                                   None, False)
+                print("42  %s %7.2f cut %2d -> %2d" % (axis, position, n, len(regions)))
+        else:
+            for position, axis, _ in paving.plan(rows_, cols):
+                n = apply_gated(regions, position) if axis == "H" \
+                    else paving._apply(regions, position, axis)
+                print("%-3d %s %7.2f cut %2d -> %2d" % (face, axis, position, n, len(regions)))
+        I.report(regions, cells)
+
+
 def face42(detail=False):
     region, cells, cols, rows_ = CR.reference(42)
     regions = [region]
@@ -172,6 +221,9 @@ def face_plan(face, detail=False):
 
 if __name__ == "__main__":
     detail = "detail" in sys.argv
-    face_plan(288, detail)
-    face42(detail)
-    face_plan(155, detail)
+    if "run" in sys.argv:
+        run_all(detail)
+    else:
+        face_plan(288, detail)
+        face42(detail)
+        face_plan(155, detail)
