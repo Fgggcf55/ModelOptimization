@@ -460,9 +460,12 @@ def _curve_count(curve, a, b, angle, small, rough, budget):
                 vectors.append(tangent.Coord())
             bend = _turn(vectors).reshape(n, 4).sum(axis=1)
             peak = float(np.max(bend))
-            if peak < math.radians(
-                0.95 * angular_limit(angle, rough, small, length / n)
-            ):
+            limit = math.radians(0.95 * angular_limit(angle, rough, small, length / n))
+            if peak < limit:
+                return n
+            # Same one-crease rule as the surface rows: a single sub-span over
+            # the angle pins the maximum and doubling only moves it along.
+            if n >= 8 and int(np.sum(bend >= limit)) <= 1:
                 return n
             # A crease is a C0 kink: the tangent jumps by a fixed angle, so
             # halving the span never reduces the peak bend.  Without this the
@@ -491,14 +494,28 @@ def _iso(surf, bounds, axis, cross_fraction):
     return GeomAdaptor_Curve(line, a, b), a, b
 
 
-def _surface_points(surf, us, vs, reverse):
+def _surface_points(surf, us, vs, reverse, report=False):
+    """Points and unit normals; ``report`` also returns the guessed normals.
+
+    A sample that sits on a degenerate row of the surface has no tangent plane.
+    The value written there comes from the one-sided limit, and across a fold that
+    limit points the other way: on Hull4's bow the last sample of an iso line
+    reads 119 deg away from its neighbour on a surface that is otherwise smooth.
+    Callers that count how many cells a direction needs have to know which
+    samples are guesses, or they refine the whole face chasing that phantom.
+    ``report`` adds that mask and the derivative magnitudes, from which the
+    caller reads how wide the face is at each sample.
+    """
     p, du, dv = gp_Pnt(), gp_Vec(), gp_Vec()
-    pts, normals = [], []
+    pts, normals, speeds = [], [], []
     for u, v in zip(us, vs):
         surf.D1(float(u), float(v), p, du, dv)
         pts.append(p.Coord())
         normals.append(du.Crossed(dv).Coord())
+        speeds.append((du.Magnitude(), dv.Magnitude()))
+    lengths = np.asarray(speeds)
     normals = np.asarray(normals)
+    guessed = np.zeros(len(normals), dtype=bool)
     magnitudes = np.linalg.norm(normals, axis=1)
     if np.any(magnitudes < 1e-14):
         # A trimmed face can touch a degenerate row of its surface at a single
@@ -542,15 +559,55 @@ def _surface_points(surf, us, vs, reverse):
                 )
                 found = normals[good[near]]
             normals[i] = found
+            guessed[i] = True
         magnitudes = np.linalg.norm(normals, axis=1)
-    return np.asarray(pts), normals * ((-1 if reverse else 1) / magnitudes[:, None])
+    unit = normals * ((-1 if reverse else 1) / magnitudes[:, None])
+    if report:
+        return np.asarray(pts), unit, guessed, lengths
+    return np.asarray(pts), unit
+
+
+def _transverse(surf, bounds, axis, fraction):
+    """Width of the face across ``axis`` at the samples of one iso line.
+
+    ``axis`` is the direction being walked, so the width comes from the
+    derivative of the other one, scaled by that direction's parameter span.
+    """
+    other = bounds[(1 - axis) * 2 : (1 - axis) * 2 + 2]
+    curve, a, b = _iso(surf, bounds, axis, fraction)
+    ts = _parameters(curve, 8, a, b)
+    across = other[0] + fraction * (other[1] - other[0])
+    fixed = np.full_like(ts, across)
+    try:
+        _, _, _, speed = _surface_points(
+            surf, ts if axis == 0 else fixed, fixed if axis == 0 else ts, False,
+            report=True,
+        )
+    except UnsupportedSurface:
+        # A row with no tangent plane anywhere along it is the sliver case taken
+        # to its limit: report it as zero wide so it cannot vote.
+        return np.zeros(len(ts))
+    return speed[:, 1 - axis] * (other[1] - other[0])
 
 
 def _axis_count(surf, bounds, axis, policy, budget, tag=-1):
     angle, small, rough = policy
     count = 1
+    # A row of the face that has collapsed to a sliver has no tangent plane worth
+    # reading: on Hull4's bow the u direction narrows to 0.18 mm at the tip and
+    # its normal spins 119 deg in the last hundredth of the row.  Counting that
+    # as a bend refined the whole face to 64 columns by 64 rows, which is what
+    # flattened the bow and turned the deck edge into a staircase.  Samples
+    # narrower than a hundredth of the face's own width say nothing about how
+    # many cells the direction needs.
+    width = [
+        float(np.median(_transverse(surf, bounds, axis, fraction)))
+        for fraction in (0.0, 0.5, 1.0)
+    ]
+    floor = 1e-2 * max(width)
     for fraction in (0.0, 0.5, 1.0):
         curve, a, b = _iso(surf, bounds, axis, fraction)
+        narrow = width[int(fraction * 2)]
         n = _curve_count(curve, a, b, *policy, budget)
         while n <= budget:
             ts = _parameters(curve, 2 * n, a, b)
@@ -566,11 +623,21 @@ def _axis_count(surf, bounds, axis, policy, budget, tag=-1):
             if fraction in (0.0, 1.0) and other[1] != other[0]:
                 across += (other[1] - other[0]) * 1e-7 * (1 if fraction == 0.0 else -1)
             fixed = np.full_like(ts, across)
-            pts, norm = _surface_points(
-                surf, ts if axis == 0 else fixed, fixed if axis == 0 else ts, False
+            pts, norm, guessed, speed = _surface_points(
+                surf, ts if axis == 0 else fixed, fixed if axis == 0 else ts, False,
+                report=True,
             )
             span = np.linalg.norm(np.diff(pts, axis=0), axis=1).reshape(n, 2).sum(1)
-            turn = np.rad2deg(_turn(norm).reshape(n, 2).sum(1))
+            step = np.rad2deg(_turn(norm))
+            if guessed.any() or narrow <= floor:
+                # A guessed normal has no tangent plane behind it, so the jump
+                # into or out of it is not a bend of the surface -- and a row
+                # that lies in a sliver is all guess, whatever the formula
+                # returned.  Either way its turn is not a reason to subdivide.
+                thin = speed[:, 1 - axis] * (other[1] - other[0]) < floor
+                drop = guessed | thin if narrow > floor else np.ones(len(step) + 1, bool)
+                step = np.where(drop[:-1] | drop[1:], 0.0, step)
+            turn = step.reshape(n, 2).sum(1)
             limit = np.where((small > 0) & (span < small), max(angle, rough), angle)
             # MoI's mesher takes an angle and a distance: the step stops at
             # whichever comes first.  Only the angle was implemented, so a 9.5 m
@@ -582,6 +649,13 @@ def _axis_count(surf, bounds, axis, policy, budget, tag=-1):
                 if np.all(turn <= limit + 1e-9) and np.all(sag <= chord + 1e-12):
                     break
             elif np.all(turn <= limit + 1e-9):
+                break
+            # One cell over the angle is a crease or a rolled lip, not a reason
+            # to divide the whole face again: on Hull4's bow a single cell keeps
+            # 88 deg at every step, and chasing it took the patch to 32 by 32
+            # cells where MoI paves 7.  A face whose body is too coarse still has
+            # many cells over the angle and keeps refining.
+            if n >= 8 and int((turn > limit + 1e-9).sum()) <= 1:
                 break
             # A crease crossing this iso line puts the whole tangent jump into one
             # or two spans.  Subdividing only walks the jump down the range; on
@@ -4080,7 +4154,15 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
     # guard used to read them as a flipped part and send all 31 faces to the
     # triangle reducer.  Only judge what the mesh can carry.
     scale = float(np.median(area[area > 0])) if np.any(area > 0) else 0.0
-    tiny = (area <= 1e-4 * scale) if scale > 0 else (area <= 0)
+    # A cell that collapsed onto a needle has no orientation either, whatever its
+    # area: at Hull4's bow the last column narrows to nothing and its two corners
+    # land on the same point, leaving a triangle 0.1 m long and 15 um tall.  The
+    # surface there is carried by the cell beside it, so the needle is not a
+    # flipped part -- it is a cell the mesh cannot describe.
+    sides = exact[t][:, [1, 2, 0]] - exact[t]
+    longest = np.max(np.linalg.norm(sides, axis=2), axis=1)
+    needle = (2.0 * area) <= 1e-3 * longest * longest
+    tiny = (area <= 1e-4 * scale) | needle if scale > 0 else (area <= 0) | needle
     solid = (area > 0) & ~tiny
     if not np.isfinite(p).all() or not np.all(facing[area <= 0] == 0) or not np.all(
         facing[solid] > 0
@@ -4103,6 +4185,10 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
                     % (area[bad].min(), float(np.median(area[bad])), area[bad].max(),
                        float(np.median(area)), float(np.max(np.abs(exact))))
                 )
+                if os.environ.get("FB_WINDING_TRACE"):
+                    for i in np.flatnonzero(bad):
+                        print("[winding] bad at %s"
+                              % np.round(exact[t[i]], 4).tolist())
         raise UnsupportedSurface("winding or single-precision collapse")
     agrees, why = _connectivity_agrees(source, triangles, p, t, policy[0])
     if not agrees:
