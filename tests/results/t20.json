@@ -1,0 +1,81 @@
+{
+  "suite": "t20",
+  "title": "塌成一点的 CAD 边不拖垮等参网格",
+  "checks": [
+    {
+      "check": "collapsed.length_is_zero",
+      "ok": true,
+      "detail": "0.0"
+    },
+    {
+      "check": "collapsed.curve_count",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "collapsed.param_count",
+      "ok": true,
+      "detail": "got=4 want=4"
+    },
+    {
+      "check": "collapsed.params_finite",
+      "ok": true,
+      "detail": "[np.float64(0.0), np.float64(0.333333), np.float64(0.666667), np.float64(1.0)]"
+    },
+    {
+      "check": "collapsed.params_monotone",
+      "ok": true,
+      "detail": "[np.float64(0.0), np.float64(0.333333), np.float64(0.666667), np.float64(1.0)]"
+    },
+    {
+      "check": "turn.zero_tangent_count",
+      "ok": true,
+      "detail": "got=2 want=2"
+    },
+    {
+      "check": "turn.zero_tangent_finite",
+      "ok": true,
+      "detail": "[np.float64(0.0), np.float64(0.0)]"
+    },
+    {
+      "check": "turn.zero_tangent_is_straight",
+      "ok": true,
+      "detail": "[np.float64(0.0), np.float64(0.0)]"
+    },
+    {
+      "check": "turn.all_zero_count",
+      "ok": true,
+      "detail": "got=1 want=1"
+    },
+    {
+      "check": "turn.all_zero_value",
+      "ok": true,
+      "detail": "0.0"
+    },
+    {
+      "check": "circle.curve_count",
+      "ok": true,
+      "detail": "11"
+    },
+    {
+      "check": "circle.param_count",
+      "ok": true,
+      "detail": "got=9 want=9"
+    },
+    {
+      "check": "circle.params_monotone",
+      "ok": true,
+      "detail": "[np.float64(0.0), np.float64(0.7854), np.float64(1.5708), np.float64(2.3562), np.float64(3.1416), np.float64(3.927), np.float64(4.7124), np.float64(5.4978), np.float64(6.2832)]"
+    },
+    {
+      "check": "circle.edge_ok",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "data": {},
+  "findings": [],
+  "passed": 14,
+  "failed": 0,
+  "seconds": 0.01
+}

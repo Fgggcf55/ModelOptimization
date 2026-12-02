@@ -32,6 +32,7 @@ SUITES = [
     ("t17_paving_edge.py", "切线压在孔边上"),
     ("t18_paving_pieces.py", "一侧断开时是多片"),
     ("t19_paving_weld.py", "相切处两个折返点是一个夹点"),
+    ("t20_cad_cells_degenerate.py", "塌成一点的 CAD 边不拖垮等参网格"),
 ]
 
 

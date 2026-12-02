@@ -50,6 +50,9 @@ from OCP.gp import gp_Pnt, gp_Vec
 from .surface_settings import angular_limit, slider_angle
 
 
+_ZERO_LENGTH = 1e-9  # mm; below this an edge is a point
+
+
 class UnsupportedSurface(ValueError):
     """The existing triangle reducer handles this entire material primitive."""
 
@@ -322,17 +325,41 @@ def bind(scene, candidates):
 def _parameters(curve, n, a, b):
     if curve.GetType() in (GeomAbs_Line, GeomAbs_Circle) or n == 1:
         return np.linspace(a, b, n + 1)
-    sampling = GCPnts_UniformAbscissa(curve, n + 1, a, b, 1e-7)
-    if not sampling.IsDone() or sampling.NbPoints() != n + 1:
-        raise UnsupportedSurface("arc-length sampling failed")
-    return np.array([sampling.Parameter(i) for i in range(1, n + 2)])
+    length = GCPnts_AbscissaPoint.Length_s(curve, a, b)
+    if not math.isfinite(length) or length <= _ZERO_LENGTH:
+        # A seam edge can be collapsed to a point in the CAD part.  There is no
+        # arc length to divide, and asking for equal steps raises NotDone and
+        # used to drop the whole part onto the dense triangle reducer.
+        return np.linspace(a, b, n + 1)
+    for tolerance in (1e-7, 1e-5, 1e-3):
+        sampling = GCPnts_UniformAbscissa(curve, n + 1, a, b, tolerance)
+        if sampling.IsDone() and sampling.NbPoints() == n + 1:
+            return np.array([sampling.Parameter(i) for i in range(1, n + 2)])
+    # A nearly closed or wildly parameterised edge can refuse equal steps at any
+    # tolerance; quasi-uniform parameters still land on the curve.
+    from OCP.GCPnts import GCPnts_QuasiUniformAbscissa
+    sampling = GCPnts_QuasiUniformAbscissa(curve, n + 1, a, b)
+    if sampling.IsDone() and sampling.NbPoints() == n + 1:
+        return np.array([sampling.Parameter(i) for i in range(1, n + 2)])
+    raise UnsupportedSurface("arc-length sampling failed")
 
 
 def _turn(vectors):
-    vectors = np.asarray(vectors)
+    vectors = np.asarray(vectors, dtype=float)
     lengths = np.linalg.norm(vectors, axis=1)
     if np.any(lengths <= 1e-15):
-        raise UnsupportedSurface("singular tangent or normal")
+        # A collapsed span (degenerate end or seam) has no tangent.  Reuse the
+        # nearest valid one instead of dropping the whole part; if the curve is
+        # a point there is no bend to count.
+        valid = lengths > 1e-15
+        if not valid.any():
+            return np.zeros(max(len(vectors) - 1, 0))
+        order = np.where(valid, np.arange(len(vectors)), -1)
+        last = np.maximum.accumulate(order)
+        # A stalled stretch before the first valid tangent borrows the first one.
+        last[last < 0] = int(np.argmax(valid))
+        vectors = vectors[last]
+        lengths = np.linalg.norm(vectors, axis=1)
     unit = vectors / lengths[:, None]
     return np.arccos(np.clip(np.sum(unit[1:] * unit[:-1], axis=1), -1.0, 1.0))
 
@@ -342,6 +369,10 @@ def _curve_count(curve, a, b, angle, small, rough, budget):
     if kind == GeomAbs_Line:
         return 1
     length = GCPnts_AbscissaPoint.Length_s(curve, a, b)
+    if not math.isfinite(length) or length <= _ZERO_LENGTH:
+        # A collapsed edge has no arc to divide; sampling it only reads the
+        # noise in its derivative, which never settles on a bend count.
+        return 1
     if kind == GeomAbs_Circle:
         # For a true circular arc, tangent change is exactly its parameter span.
         sweep = abs(b - a)
