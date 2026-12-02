@@ -3223,6 +3223,21 @@ def _surface_uv(surf, bounds, rings):
     return out
 
 
+def _chord_gap(apex, a, b):
+    """Distance from each apex to the segment ``a-b``, not to its midpoint.
+
+    A parameter midpoint is not a metric midpoint.  On a face whose (u, v) is
+    squeezed at one end, ``surface(uv midpoint)`` lands well along the chord, so
+    measuring from it to the chord's centre reports a sag the surface does not
+    have: 857 mm on Hull4's deck strip, against a true worst chord of 64.
+    Distance to the segment ignores where along the chord the midpoint fell.
+    """
+    d = b - a
+    span = np.einsum("ij,ij->i", d, d)
+    t = np.clip(np.einsum("ij,ij->i", apex - a, d) / np.maximum(span, 1e-30), 0.0, 1.0)
+    return np.linalg.norm(apex - (a + t[:, None] * d), axis=1)
+
+
 def _boundary_sag(surf, rings):
     """Worst distance between a trim chord and the surface it chords."""
     worst = 0.0
@@ -3233,9 +3248,36 @@ def _boundary_sag(surf, rings):
         ends, _ = _surface_points(
             surf, np.r_[ring[:, 0], other[:, 0]], np.r_[ring[:, 1], other[:, 1]], False
         )
-        chord = 0.5 * (ends[: len(ring)] + ends[len(ring) :])
-        worst = max(worst, float(np.linalg.norm(middle - chord, axis=1).max()))
+        gap = _chord_gap(middle, ends[: len(ring)], ends[len(ring) :])
+        worst = max(worst, float(gap.max()))
     return worst
+
+
+def _nearest_uv(surf, point):
+    """(u, v), the surface point there, and the gap — or ``None`` if it fails.
+
+    Bisecting an edge means halving its length, and (u, v) is not metric: on a
+    face whose parameters are squeezed at one end, the average of two (u, v)
+    pairs lands somewhere else along the face altogether.  Bisecting there turned
+    107 triangles into 611 with worse shapes than they started with (Hull4 face
+    24), which is a wrong answer to a question about length.
+    """
+    from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
+
+    try:
+        surface = surf.Surface().Surface() if isinstance(surf, BRepAdaptor_Surface) else surf
+        found = GeomAPI_ProjectPointOnSurf(gp_Pnt(*point), surface)
+        if found.NbPoints():
+            u, v = found.LowerDistanceParameters()
+            near = found.NearestPoint()
+            return (
+                (float(u), float(v)),
+                (near.X(), near.Y(), near.Z()),
+                float(found.LowerDistance()),
+            )
+    except Exception:
+        pass
+    return None
 
 
 def _split_long(surf, uv, tri, tol, cap=None, rounds=6):
@@ -3251,27 +3293,35 @@ def _split_long(surf, uv, tri, tol, cap=None, rounds=6):
     """
     verts = [tuple(p) for p in np.asarray(uv, dtype=float)]
     cache = {}
+    place = []          # 3D position of every verts entry, refreshed each round
 
     def middle(a, b):
         key = (a, b) if a < b else (b, a)
         if key not in cache:
-            cache[key] = len(verts)
-            verts.append(
-                (
-                    0.5 * (verts[a][0] + verts[b][0]),
-                    0.5 * (verts[a][1] + verts[b][1]),
+            named = [verts[a], verts[b]]
+            spot = _nearest_uv(surf, 0.5 * (place[a] + place[b]))
+            if spot is None:
+                # No projection: fall back to the parameter average and let the
+                # surface decide where that lands.
+                average = (0.5 * (named[0][0] + named[1][0]), 0.5 * (named[0][1] + named[1][1]))
+                point, _ = _surface_points(
+                    surf, np.array([average[0]]), np.array([average[1]]), False
                 )
-            )
+                spot = (average, tuple(point[0]), 0.0)
+            cache[key] = len(verts)
+            verts.append(spot[0])
+            place.append(np.asarray(spot[1], dtype=float))
         return cache[key]
 
     tri = np.asarray(tri, dtype=np.int64)
     for _ in range(rounds):
         points = np.asarray(verts, dtype=float)
         pos, _ = _surface_points(surf, points[:, 0], points[:, 1], False)
+        place[:] = [np.asarray(p, dtype=float) for p in pos]
         rows = tri[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)
         chord = 0.5 * (points[rows[:, 0]] + points[rows[:, 1]])
         apex, _ = _surface_points(surf, chord[:, 0], chord[:, 1], False)
-        sag = np.linalg.norm(apex - 0.5 * (pos[rows[:, 0]] + pos[rows[:, 1]]), axis=1)
+        sag = _chord_gap(apex, pos[rows[:, 0]], pos[rows[:, 1]])
         pairs = np.sort(rows, axis=1)
         _, inverse, uses = np.unique(
             pairs, axis=0, return_inverse=True, return_counts=True

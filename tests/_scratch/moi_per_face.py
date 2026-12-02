@@ -12,10 +12,11 @@ The question this answers is whether MoI spaces its rows evenly across a face or
 grades them: a paving mesh refines where the surface bends, a tensor grid does
 not, and the difference shows up as a spread of polygon sizes inside one face.
 """
-import sys
+import json, sys
 sys.path.insert(0, "tests"); sys.path.insert(0, "app"); sys.path.insert(0, "tests/_scratch")
 import numpy as np
 from pathlib import Path
+import pathlib
 from forgebridge import cad_cells as C, cad_source
 from OCP.XCAFDoc import XCAFDoc_ShapeTool
 from OCP.BRepAdaptor import BRepAdaptor_Surface
@@ -92,6 +93,15 @@ for k, (surf, bounds, rev, loops, sides) in enumerate(faces):
     else:
         kind = "plane"
     rows.append((k + 1, kind, len(areas), areas.sum(), areas.min(), np.median(areas), sizes))
+Path("tests/_scratch/_out/moi_owner.json").write_text(
+    json.dumps({"owner": owner.tolist()}))
+
+# Cache per-face count *and* area: the cell count alone says nothing about how
+# big the cells are, and the size is what a viewer notices.
+import json
+Path("tests/_scratch/_out/moi_face_stats.json").write_text(
+    json.dumps({str(r[0]): {"n": int(r[2]), "area": float(r[3])} for r in rows}))
+
 for r in rows:
     s = r[6]
     print("%4d %-6s %6d %8.2f %7.0f %7.0f %7.0f %7.0f %8s"
