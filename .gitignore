@@ -12,6 +12,7 @@ __pycache__/
 *.py[cod]
 
 # 测试套件生成物
+tests/_scratch/_out/*.glb
 tests/runs/
 *.log
 

@@ -3367,6 +3367,35 @@ def _append_face(p, t, n, loops, keys, smooth, ps, ns, seams, share=False):
     return np.asarray(remap, dtype=np.int64)[t]
 
 
+def _contact_edges(t, inverse, counts, unit):
+    """How many edges used three or more times are two sheets pressed together.
+
+    Paving a slot narrower than one cell puts both walls of the gap on one
+    sample line: four faces then share it, arriving as two pairs whose normals
+    are opposed.  That is the surface touching itself, which the source keeps
+    apart only by the micrometre its own tessellation happens to leave.  A
+    crack looks different -- its third sheet meets the others at an angle.
+    """
+    hits = np.flatnonzero(counts > 2)
+    if not len(hits):
+        return 0
+    flat = np.asarray(inverse).ravel()
+    order = np.argsort(flat)
+    ids = flat[order]
+    tri = np.tile(np.arange(len(t)), 3)[order]
+    found = 0
+    for edge in hits:
+        lo = np.searchsorted(ids, edge, "left")
+        hi = np.searchsorted(ids, edge, "right")
+        owners = tri[lo:hi]
+        if len(owners) < 3:
+            continue
+        vectors = unit[owners]
+        if np.any(vectors @ vectors.T < -0.99):
+            found += 1
+    return found
+
+
 def _mesh_stats(p, t):
     """Vertex, edge and face counts at the resolution the signature uses."""
     from .simplification import _components
@@ -3377,28 +3406,27 @@ def _mesh_stats(p, t):
     faces = ids[t]
     used = np.unique(faces)
     edges = np.vstack((faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]))
-    keys, counts = np.unique(np.sort(edges, axis=1), axis=0, return_counts=True)
+    keys, inverse, counts = np.unique(
+        np.sort(edges, axis=1), axis=0, return_inverse=True, return_counts=True
+    )
+    corners = np.asarray(p, dtype=float)[t]
+    normal = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    length = np.linalg.norm(normal, axis=1)
+    unit = normal / np.maximum(length, 1e-30)[:, None]
     return {
         "v": len(used),
         "e": len(keys),
         "f": len(faces),
         "euler": int(len(used) - len(keys) + len(faces)),
-        "area": float(
-            0.5
-            * np.linalg.norm(
-                np.cross(
-                    np.asarray(p, dtype=float)[t][:, 1] - np.asarray(p, dtype=float)[t][:, 0],
-                    np.asarray(p, dtype=float)[t][:, 2] - np.asarray(p, dtype=float)[t][:, 0],
-                ),
-                axis=1,
-            ).sum()
-        ),
+        "area": float(0.5 * length.sum()),
         "components": len(_components(faces, len(ids))),
         "open": int((counts == 1).sum()),
         "manifold": int((counts == 2).sum()),
         "nonmanifold": int((counts > 2).sum()),
+        "contact": _contact_edges(t, inverse, counts, unit),
         "keys": keys,
         "counts": counts,
+        "inverse": inverse,
     }
 
 
@@ -3439,9 +3467,12 @@ def _connectivity_agrees(source, triangles, p, t, angle=12.0):
     if (mine["open"] > 0) != (theirs["open"] > 0):
         return False, "open %d vs %d edges" % (mine["open"], theirs["open"])
     # One pinch in ten thousand faces is a zero-thickness fin, which is in the
-    # model, not in the rebuild.  A crack shows up as hundreds, not two.
+    # model, not in the rebuild.  A crack shows up as hundreds, not two.  Edges
+    # where two sheets are pressed together are counted separately: they are
+    # the surface touching itself through a gap narrower than a cell, and each
+    # one also explains one unit of the residue below.
     pinch = max(1, mine["f"] // 10000)
-    if mine["nonmanifold"] > theirs["nonmanifold"] + pinch:
+    if mine["nonmanifold"] > theirs["nonmanifold"] + pinch + mine["contact"]:
         return False, "edges used three times %d vs %d" % (
             mine["nonmanifold"],
             theirs["nonmanifold"],
@@ -3466,8 +3497,10 @@ def _connectivity_agrees(source, triangles, p, t, angle=12.0):
                mine["euler"], theirs["euler"])
         )
     split, welded = _split_budget(mine, theirs)
+    # Welding one edge that the source leaves apart costs one in V - E + F, and
+    # so does pressing two sheets onto one sample line.
     drift = theirs["euler"] - mine["euler"]
-    if not -welded <= drift <= split:
+    if not -welded - mine["contact"] <= drift <= split:
         return False, "residue %d vs %d, %d edges split" % (
             mine["euler"],
             theirs["euler"],
