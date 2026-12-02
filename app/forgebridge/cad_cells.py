@@ -677,7 +677,13 @@ def _transverse(surf, bounds, axis, fraction):
 
 def _axis_count(surf, bounds, axis, policy, budget, tag=-1):
     angle, small, rough = policy
-    count = 1
+    # One row must not decide the whole face.  The three rows read here are the
+    # two bounds and the midline, and a bound is where a paving's cells meet the
+    # next face -- on Hull4's face 23 the v = 0 row turns 33 deg across the
+    # 1186 mm width while the midline and the far side turn under 12, so taking
+    # the largest asked for three cells across a band MoI leaves as one.  The
+    # median keeps a crease that two rows see and drops the one only a bound sees.
+    picks = []
     # A row of the face that has collapsed to a sliver has no tangent plane worth
     # reading: on Hull4's bow the u direction narrows to 0.18 mm at the tip and
     # its normal spins 119 deg in the last hundredth of the row.  Counting that
@@ -857,8 +863,8 @@ def _axis_count(surf, bounds, axis, policy, budget, tag=-1):
         if os.environ.get("FB_DEBUG_AXIS"):
             print("  face=%d axis=%d frac=%.1f -> %d  (row %d, local %d)"
                   % (tag, axis, fraction, n, row, local), file=__import__("sys").stderr)
-        count = max(count, n)
-    return count
+        picks.append(n)
+    return int(round(float(np.median(picks)))) if picks else 1
 
 
 def _paving_axes(surf):

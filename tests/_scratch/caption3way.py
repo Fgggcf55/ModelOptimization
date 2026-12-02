@@ -101,7 +101,7 @@ def main():
         lines.append(f"$r2 = New-Object System.Drawing.RectangleF(18, {y + 26}, 210, 22)")
         lines.append(f"$g.DrawString({q(name)}, $head, $ink, $r1, $fmtL)")
         lines.append(f"$g.DrawString({q(detail)}, $sub, $grey, $r2, $fmtL)")
-    foot = "同一视角 · 同一正交投影　　表面积 %.2f / %.2f / %.2f m²　　文件：11.3dm 里的 Hull4" % (61.49, 61.36, 61.77)
+    foot = "同一视角 · 同一正交投影　　表面积 %.2f / %.2f / %.2f m²　　文件：11.3dm 里的 Hull4" % (61.49, 60.89, 61.77)
     lines.append("$rf = New-Object System.Drawing.RectangleF(16, ($h + %d + 12), ($w + 200), 30)" % PAD_TOP)
     lines.append(f"$g.DrawString({q(foot)}, $foot, $grey, $rf, $fmtL)")
     lines.append(f"$bmp.Save('{dst}', [System.Drawing.Imaging.ImageFormat]::Png)")
