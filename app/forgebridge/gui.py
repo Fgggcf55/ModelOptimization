@@ -818,7 +818,11 @@ class Window(QMainWindow):
             removed = detail.get('attached_triangles_removed', 0) + detail.get('small_component_triangles_removed', 0)
             if removed:
                 self.stats.setText(self.stats.text()+f"\n局部细节另减 {removed:,} 面（主体上的细节 {detail['attached_regions']:,} 处，小连通件 {detail['small_components']:,} 个）。")
-            if reduction['actual_ratio']>reduction['requested_ratio']+.005:
+            floor = [p for p in reduction.get('primitives', [])
+                     if (p.get('cad_parameters') or {}).get('target_unreachable')]
+            if floor and reduction['actual_ratio']>reduction['requested_ratio']+.005:
+                self.stats.setText(self.stats.text()+'\n曲面布线已到最小网格，保留比例再低也不会更少；实际保留面数即该下限。')
+            elif reduction['actual_ratio']>reduction['requested_ratio']+.005:
                 self.stats.setText(self.stats.text()+'\n局部外形或材质接缝需要更多三角面，实际保留面数高于目标。')
         self.stats.setToolTip(result['output'])
         r=result.get('simplification', {})

@@ -1,0 +1,121 @@
+diff --git a/app/forgebridge/cad_cells.py b/app/forgebridge/cad_cells.py
+index 29fce0c..9fdfe73 100644
+--- a/app/forgebridge/cad_cells.py
++++ b/app/forgebridge/cad_cells.py
+@@ -3903,6 +3903,37 @@ REFINE_FLOOR = 1.0
+ REFINE_ROUNDS = 3
+ 
+ 
++def _ring_points(ring, counts, extras):
++    """How many distinct points a trim loop's samples give.
++
++    ``counts`` holds cells per edge; a paving line that meets an edge replaces the
++    uniform division with explicit parameters, so ask ``extras`` first.
++    """
++    return sum(
++        (len(extras[key]) + 1) if key in extras else counts.get(key, 1)
++        for key, _ in ring
++    )
++
++
++def _outlines_hold(faces, counts, extras):
++    """Can every trimmed outline still be closed with this angular step?
++
++    A loop of two edges that keep one cell each samples into two points, and a
++    wire with no area cannot be turned into a face.  The budget search ignored
++    that and could settle on a step where the roomy plates of the machine gun
++    part collapsed to a line; the retry then halved the step and landed finer
++    than a coarser retention would have, so 5% came out denser than 10%.
++    Faces that keep an iso grid have no outline to lose, so skip them.
++    """
++    for _, _, _, loops, sides in faces:
++        if sides:
++            continue
++        for ring in loops:
++            if _ring_points(ring, counts, extras) < 3:
++                return False
++    return True
++
++
+ def _refinable(message):
+     """A failure that a finer angular step can cure.
+ 
+@@ -3957,7 +3988,13 @@ def tessellate(encoded, source, triangles, ratio, settings):
+                 raise
+             if refined is None:
+                 refined = used
+-            attempt = (max(REFINE_FLOOR, used * 0.5), attempt[1], attempt[2])
++            # Bisect back towards the step the ratio asked for before going below
++            # it.  A coarse step that the budget chose can fail on a single plate,
++            # and halving from there used to land finer than a larger ratio's step,
++            # so 5% produced a denser mesh than 10%.
++            start = trace.get("start") or used
++            nxt = (used + start) * 0.5 if used > start + 1e-9 else used * 0.5
++            attempt = (max(REFINE_FLOOR, nxt), attempt[1], attempt[2])
+             trace = {}
+             continue
+         if refined is not None:
+@@ -3981,24 +4018,47 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
+     if os.environ.get("FB_WIRE_DEBUG"):
+         print("[grid] request %.2f deg -> estimate %d target %d" % (policy[0], estimate, target))
+     initial = policy[0]
++    trace["start"] = initial
+     if angle == 0 and estimate > target and initial < 90.0:
+         # A retained-triangle target is a ForgeBridge setting. Search the permitted angular
+         # range using actual CAD cell counts; a manual angle always takes precedence.
+         lo, hi = initial, 90.0
+-        counts, estimate = _grid_counts(faces, edges, (hi, small, rough), budget, extras)
++        coarse, size = _grid_counts(faces, edges, (hi, small, rough), budget, extras)
++        holds = _outlines_hold(faces, coarse, extras)
+         if os.environ.get("FB_WIRE_DEBUG"):
+-            print("[grid] hi %.2f deg -> estimate %d" % (hi, estimate))
+-        if estimate <= target:
++            print(
++                "[grid] hi %.2f deg -> estimate %d outlines %s"
++                % (hi, size, "close" if holds else "degenerate")
++            )
++        if size <= target and holds:
++            chosen = (hi, coarse, size)
++            while hi - lo > 0.25:
++                mid = (lo + hi) * 0.5
++                candidate, size = _grid_counts(
++                    faces, edges, (mid, small, rough), budget, extras
++                )
++                if size <= target and _outlines_hold(faces, candidate, extras):
++                    hi, chosen = mid, (mid, candidate, size)
++                else:
++                    lo = mid
++        else:
++            # Nothing in the permitted range holds this target: the surfaces have a
++            # floor of one cell per direction and their outlines stop closing before
++            # it is met.  Take the coarsest step that still closes every outline.
++            # Stopping at the starting angle instead would hand a smaller ratio a
++            # denser mesh than a larger one -- which is what made 1% come out
++            # heavier than 2%.
++            chosen = (initial, counts, estimate)
+             while hi - lo > 0.25:
+                 mid = (lo + hi) * 0.5
+                 candidate, size = _grid_counts(
+                     faces, edges, (mid, small, rough), budget, extras
+                 )
+-                if size <= target:
+-                    hi, counts, estimate = mid, candidate, size
++                if _outlines_hold(faces, candidate, extras):
++                    hi, chosen = mid, (mid, candidate, size)
+                 else:
+                     lo = mid
+-        policy = (hi, small, rough)
++        policy = (chosen[0], small, rough)
+         trace["angle"] = policy[0]
+         # Every probe overwrites the per-side cell counts, and the last probe may be
+         # a rejected one; re-read the accepted policy so counts and cells agree.
+@@ -4226,6 +4286,9 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
+                 "rough_angle_deg": rough,
+                 "slider_angle_deg": initial if angle == 0 else None,
+                 "budget_adjusted": policy[0] != initial,
++                # The surfaces have a floor; a ratio below it cannot go lower, and
++                # the caller should say so rather than blame local detail.
++                "target_unreachable": bool(ratio < 1. and estimate > target),
+                 "grid_faces": sum(bool(s) for *_, s in faces),
+                 "plane_faces": sum(not s for *_, s in faces),
+             },

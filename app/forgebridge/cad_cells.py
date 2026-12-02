@@ -3936,6 +3936,7 @@ def tessellate(encoded, source, triangles, ratio, settings):
     faces, edges = _faces(shape, tolerant=True)
     attempt = settings
     refined = None
+    floor = False
     trace = {}
     rounds = 0 if os.environ.get("FB_NO_REFINE") else REFINE_ROUNDS
     last = None
@@ -3946,6 +3947,7 @@ def tessellate(encoded, source, triangles, ratio, settings):
             )
         except UnsupportedSurface as exc:
             last = exc
+            floor = floor or bool(trace.get("floor"))
             if os.environ.get("FB_WIRE_DEBUG"):
                 print("[retry] %s deg: %s" % (trace.get("angle"), exc))
             used = trace.get("angle")
@@ -3960,6 +3962,8 @@ def tessellate(encoded, source, triangles, ratio, settings):
             attempt = (max(REFINE_FLOOR, used * 0.5), attempt[1], attempt[2])
             trace = {}
             continue
+        if floor:
+            result[3]["cad_parameters"]["target_unreachable"] = True
         if refined is not None:
             parameters = result[3]["cad_parameters"]
             parameters["angle_refined_from_deg"] = refined
@@ -3986,6 +3990,10 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
         # range using actual CAD cell counts; a manual angle always takes precedence.
         lo, hi = initial, 90.0
         counts, estimate = _grid_counts(faces, edges, (hi, small, rough), budget, extras)
+        # Even the coarsest permitted step asks for more triangles than the ratio
+        # allows: every surface is already down to its floor of one cell per
+        # direction, and a smaller ratio cannot thin it further.
+        trace["floor"] = estimate > target
         if os.environ.get("FB_WIRE_DEBUG"):
             print("[grid] hi %.2f deg -> estimate %d" % (hi, estimate))
         if estimate <= target:
@@ -4226,6 +4234,10 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
                 "rough_angle_deg": rough,
                 "slider_angle_deg": initial if angle == 0 else None,
                 "budget_adjusted": policy[0] != initial,
+                # The surfaces have a floor of one cell per direction.  A ratio
+                # below it cannot be met by any step, and the caller should say
+                # that rather than blame local detail.
+                "target_unreachable": bool(trace.get("floor")),
                 "grid_faces": sum(bool(s) for *_, s in faces),
                 "plane_faces": sum(not s for *_, s in faces),
             },
