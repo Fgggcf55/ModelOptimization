@@ -108,6 +108,25 @@ def styled_definition(label, rgba):
     return doc, root
 
 
+def flatten_colors(doc, label, color=None):
+    """One material per part: the glTF splits a mesh into a primitive per colour,
+    and a primitive -- not a mesh -- is what a CAD surface list binds to.  A part
+    whose faces carry different colours therefore arrives as several primitives
+    and binds to nothing, dropping the whole part onto plain triangle decimation.
+    Face colours are dropped here; the part keeps the occurrence colour it was
+    given, so it still draws in its own single colour."""
+    from OCP.XCAFDoc import XCAFDoc_ColorCurv
+    from OCP.TDF import TDF_LabelSequence
+    tool = XCAFDoc_DocumentTool.ColorTool_s(doc.Main())
+    colored = TDF_LabelSequence()
+    tool.GetColors(colored)
+    for i in range(1, colored.Length()+1):
+        for kind in (XCAFDoc_ColorSurf, XCAFDoc_ColorGen, XCAFDoc_ColorCurv):
+            tool.UnSetColor(colored.Value(i), kind)
+    if color:
+        tool.SetColor(label, Quantity_ColorRGBA(*color), XCAFDoc_ColorSurf)
+
+
 def _body_span(shape):
     from math import dist
     from OCP.Bnd import Bnd_Box
@@ -215,8 +234,7 @@ def baseline(part, out, color, notify, name=''):
     from .output_quality import audit, require_valid_structure
     doc, label = read_definition(part)
     XCAFDoc_DocumentTool.SetLengthUnit_s(doc, .001)
-    if color:
-        XCAFDoc_DocumentTool.ColorTool_s(doc.Main()).SetColor(label, Quantity_ColorRGBA(*color), XCAFDoc_ColorSurf)
+    flatten_colors(doc, label, color)
     tool, roots = shape_roots(doc)
     candidates = {}
     res = mesh_document(tool, roots, .1, 12., notify, cad_candidates=candidates)
