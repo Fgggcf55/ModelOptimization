@@ -584,21 +584,33 @@ def _cad_layout(pos, norm, tri, mode, runs, metrics):
                 and np.array_equal(part[::2, 2], part[1::2, 1])
             )
             if not paired:
-                # A cell pair whose halves did not survive in order: rebuild each
-                # two-triangle cell from its own boundary instead of trusting the
-                # recorded sequence.
-                if count % 2:
-                    raise TopologyError('CAD cell triangle pair is inconsistent')
-                for cell in range(0, count, 2):
-                    rows = part[cell:cell + 2]
-                    ring = _group_ring(rows)
+                # A cell pair whose halves did not survive in order: walk the run
+                # and rebuild each cell from its own boundary instead of trusting
+                # the recorded sequence.  A grid point that coincides with its
+                # neighbour -- a BSpline row folding back on itself -- collapses
+                # its cell to one triangle, and ``cad_cells._grid_mesh`` drops the
+                # zero-area half: the run then holds one triangle where a pair
+                # stood, and its length can be odd.  The two halves of a cell
+                # share its diagonal, so they close a four-corner ring; two
+                # triangles from different cells never do, whatever winding the
+                # face was appended with.  A triangle that closes nothing is a
+                # cell that lost its other half and stays the triangle it is.
+                cell = 0
+                while cell < count:
                     origin = start + cell
+                    ring = None
+                    if cell + 1 < count:
+                        ring = _group_ring(part[cell:cell + 2])
+                        if ring is not None and len(ring) != 4:
+                            ring = None
                     if ring is not None:
                         polygons.append(ring)
                         sources.append((origin, origin + 1))
+                        cell += 2
                     else:
-                        polygons.extend(tri[origin:origin + 2])
-                        sources.extend(((origin,), (origin + 1,)))
+                        polygons.append(part[cell])
+                        sources.append((origin,))
+                        cell += 1
                         guarded += 1
                 start += count
                 continue

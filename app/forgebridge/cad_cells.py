@@ -62,16 +62,18 @@ class UnsupportedSurface(ValueError):
 # the MoI default instead of inheriting the slider's 3-degree dense endpoint.
 MOI_DEFAULT_ANGLE = 12.0
 
-# How a line is judged against that angle: MoI budgets the whole line, we used
-# to budget its worst cell.  The 90th percentile keeps a genuine sweep honest (a
-# cylinder spends its 360 deg evenly, so every cell is above the angle and any
-# percentile refuses) while letting a localised roll ride: Hull4's bow strip has
-# 54 deg packed into the last 114 mm of a 1.1 m edge, and judging the maximum
-# answered 64 samples for a line MoI paves in 8.  The cell count that fed off
-# those samples then came out 4.1x MoI's on that face; at p90 it is 1.8x, and the
-# facet deviation over the whole part does not move (p90 4.2 deg, >10 deg 2.4%).
+# How a line is judged against that angle.  MoI budgets the whole line; we first
+# budgeted its worst cell, then its 90th percentile, because on Hull4's bow strip
+# 54 deg packed into the last 114 mm of a 1.1 m edge answered 64 samples where
+# MoI paves 8.  But sample count is not what a tessellation is graded on.  Graded
+# by distance from the CAD surface, the worst cell is the better answer: at 12 deg
+# Hull4 (def 9) gives 2,496 triangles at p50/p90/p99 = 0.946 / 6.036 / 16.080 mm
+# against MoI's 1.090 / 8.622 / 24.974, where the 90th percentile gave 1,900
+# triangles at 1.288 / 7.245 / 17.758.  The loose strip pays for its samples on
+# one face; the rest of the part gains everywhere, and def 8 moves 10,226 to
+# 10,474 triangles, def 6 and def 7 not at all.
 _TURN_MEAN = bool(os.environ.get("FB_TURN_MEAN"))
-_TURN_PCT = float(os.environ.get("FB_TURN_PCT", 90.0))
+_TURN_PCT = float(os.environ.get("FB_TURN_PCT", 100.0))
 
 # How far a trim's interior may sit off the surface, in multiples of the mean
 # chord its own rim already carries.  A trim face is meshed as a real face (see
