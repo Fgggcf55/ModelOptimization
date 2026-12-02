@@ -252,6 +252,33 @@ def _face_loops(face, edges):
     return loops
 
 
+def _collapsed(edge):
+    """Does this edge have zero length in space, whatever its pcurve says?
+
+    A bow strip's apex edge runs the full width of the parameter rectangle and
+    collapses onto one point in space.  It is not flagged ``Degenerated``, and
+    meshing it as an ordinary side gives its every corner a vertex of its own.
+    """
+    try:
+        curve = BRepAdaptor_Curve(edge)
+        length = GCPnts_AbscissaPoint.Length_s(
+            curve, curve.FirstParameter(), curve.LastParameter()
+        )
+    except CAD_CANDIDATE_ERRORS:
+        return False
+    return float(length) <= ISO_FIT
+
+
+def _bound_length(surf, bounds, side):
+    """How long one iso bound of the parameter rectangle is in space."""
+    fixed, at = divmod(side, 2)
+    curve, a, b = _iso(surf, bounds, 1 - fixed, at)
+    row = np.asarray(
+        [list(curve.Value(float(t)).Coord()) for t in _parameters(curve, 8, a, b)]
+    )
+    return float(np.linalg.norm(np.diff(row, axis=0), axis=1).sum())
+
+
 def _domain_sides(surf, face, bounds, loops, edges):
     """The four iso sides of a rectangular UV domain, or raise.
 
@@ -278,8 +305,14 @@ def _domain_sides(surf, face, bounds, loops, edges):
             )
             if fitted:
                 entry["fitted"] = True
-            if BRep_Tool.Degenerated_s(edge):
+            if BRep_Tool.Degenerated_s(edge) or _collapsed(edge):
                 # A cone apex or sphere pole: the whole side collapses to a point.
+                # CAD marks those edges Degenerated, but a triangular face built by
+                # intersecting two surfaces is not: Hull4's bow strips run their
+                # apex edge across the full u bound while every 3D point of it is
+                # the same location.  Meshing that as an ordinary side asked each
+                # of its corners for its own vertex and left two needle triangles
+                # at the tip that collapsed in float32.
                 entry["pole"] = True
                 entry["span"] = span
             else:
@@ -293,6 +326,21 @@ def _domain_sides(surf, face, bounds, loops, edges):
         # guess; keep it for the plain four-edge domain where the count is the
         # sample count, and leave the stitched sides to the trim path.
         raise UnsupportedSurface("fitted side is not one trim edge")
+    # A triangular face ends in a row a few hundredths of a millimetre wide, and
+    # CAD does not call that edge degenerate: Hull4's bow strips close on a
+    # 0.1 mm lip 452 mm from their base.  Dividing that lip into cells leaves a
+    # needle whose winding the surface normal cannot settle, and the whole part
+    # fell back to dense triangles over it.  A side a thousandth of its opposite
+    # is a collapsed end, not a bound worth paving.
+    lengths = {k: _bound_length(surf, bounds, k) for k in sides}
+    for k in (2, 3):
+        other = 5 - k
+        if sides[k]["pole"] or other not in sides:
+            continue
+        if lengths[k] <= 1e-3 * lengths[other]:
+            sides[k]["pole"] = True
+            sides[k]["segs"] = []
+            sides[k]["spans"] = []
     _order_sides(sides, bounds)
     return sides
 
@@ -455,24 +503,34 @@ def _curve_count(curve, a, b, angle, small, rough, budget):
         n = 1
         previous = float("inf")
         stalled = 0
-        while n <= budget:
+
+        def bend_at(n):
             params = _parameters(curve, 4 * n, a, b)
             point, tangent = gp_Pnt(), gp_Vec()
             vectors = []
             for t in params:
                 curve.D1(t, point, tangent)
                 vectors.append(tangent.Coord())
-            bend = _turn(vectors).reshape(n, 4).sum(axis=1)
-            peak = float(np.max(bend))
+            return _turn(vectors).reshape(n, 4).sum(axis=1)
+
+        def passes(n):
+            bend = bend_at(n)
             limit = math.radians(0.95 * angular_limit(angle, rough, small, length / n))
             # MoI's 12 deg is a budget for the line, not for its worst cell: on
             # Hull4's bow strip one 54 deg roll in the last 114 mm of a 913 mm row
             # is what pushes this count from 8 to 64, and MoI still paves 8.  The
             # mean keeps a true sweep (a cylinder spends its 360 deg evenly) while
             # letting one roll ride inside a cell.
-            judged = float(np.mean(bend)) if _TURN_MEAN else peak
-            if judged < limit:
-                return n
+            judged = float(np.mean(bend)) if _TURN_MEAN else float(np.max(bend))
+            return judged < limit, bend, limit
+
+        ruled = False
+        while n <= budget:
+            ok, bend, limit = passes(n)
+            peak = float(np.max(bend))
+            if ok:
+                ruled = True
+                break
             # Same one-crease rule as the surface rows: a single sub-span over
             # the angle pins the maximum and doubling only moves it along.
             if n >= 8 and int(np.sum(bend >= limit)) <= 1:
@@ -489,6 +547,23 @@ def _curve_count(curve, a, b, angle, small, rough, budget):
                 stalled = 0
             previous = peak
             n *= 2
+        if n <= budget and ruled and n > 1 and _TURN_MEAN:
+            # Doubling lands on 8 or 16 where MoI lands on 7 or 15.  Walk back to
+            # the smallest count the same rule accepts -- but only while the rule
+            # is the line's mean bend, which falls as n grows.  The peak rule does
+            # not: a crease passes by luck whenever the subdivision puts it
+            # between two samples, so bisecting on it answers 49 for a line that
+            # needs 32.
+            low, high = n // 2 + 1, n
+            while low < high:
+                mid = (low + high) // 2
+                if passes(mid)[0]:
+                    high = mid
+                else:
+                    low = mid + 1
+            n = low
+        if n <= budget:
+            return n
     raise UnsupportedSurface("curve exceeds the source mesh budget")
 
 
@@ -614,19 +689,33 @@ def _axis_count(surf, bounds, axis, policy, budget, tag=-1):
         float(np.median(_transverse(surf, bounds, axis, fraction)))
         for fraction in (0.0, 0.5, 1.0)
     ]
-    floor = 1e-2 * max(width)
+    floor = 1e-3 * max(width)
+    other = bounds[(1 - axis) * 2 : (1 - axis) * 2 + 2]
+    chord = float(os.environ.get("FB_CHORD_MM", "0")) / 1000.0
     for fraction in (0.0, 0.5, 1.0):
         curve, a, b = _iso(surf, bounds, axis, fraction)
         narrow = width[int(fraction * 2)]
-        n = _curve_count(curve, a, b, *policy, budget)
-        while n <= budget:
+        # A row that has collapsed to a point has no along-direction to divide.
+        # Hull4's bow strip is a triangle: its apex row is a single location, and
+        # walking it still hands back normals that swing 24 deg between samples
+        # because the derivative is a one-sided limit there.  That phantom was
+        # deciding the face -- it asked for six cells across the 452 mm base while
+        # the 1412 mm curve through the apex, which is where the surface actually
+        # turns, was left with one.  MoI spends its six the other way, and the
+        # facets come out 40 deg off the surface instead of 2.8.
+        row = np.asarray(
+            [list(curve.Value(float(t)).Coord()) for t in _parameters(curve, 4, a, b)]
+        )
+        if float(np.linalg.norm(np.diff(row, axis=0), axis=1).sum()) <= floor:
+            continue
+
+        def measure(n, fraction=fraction, curve=curve, a=a, b=b):
             ts = _parameters(curve, 2 * n, a, b)
             # A pole end has a zero-length tangent, so the surface normal there is
             # undefined; count from just inside it instead.
             span = b - a
             if span:
                 ts = np.clip(ts, a + span * 1e-7, b - span * 1e-7)
-            other = bounds[(1 - axis) * 2 : (1 - axis) * 2 + 2]
             across = other[0] + fraction * (other[1] - other[0])
             # The isoparametric line needed for counting may itself lie on a pole
             # latitude, where the surface normal vanishes; nudge it just inside.
@@ -638,61 +727,136 @@ def _axis_count(surf, bounds, axis, policy, budget, tag=-1):
                 report=True,
             )
             span = np.linalg.norm(np.diff(pts, axis=0), axis=1).reshape(n, 2).sum(1)
+            chord_len = np.linalg.norm(np.diff(pts, axis=0), axis=1)
             step = np.rad2deg(_turn(norm))
-            if guessed.any() or narrow <= floor:
-                # A guessed normal has no tangent plane behind it, so the jump
-                # into or out of it is not a bend of the surface -- and a row
-                # that lies in a sliver is all guess, whatever the formula
-                # returned.  Either way its turn is not a reason to subdivide.
-                thin = speed[:, 1 - axis] * (other[1] - other[0]) < floor
-                drop = guessed | thin if narrow > floor else np.ones(len(step) + 1, bool)
-                step = np.where(drop[:-1] | drop[1:], 0.0, step)
+            # A guessed normal has no tangent plane behind it, so the jump into
+            # or out of it is not a bend of the surface.  A narrow sample in a
+            # *tiny* step is a phantom for the same reason: Hull4's bow strip
+            # tapers to 0.09 mm and the normal spins 80 deg inside the last
+            # hundredth of the row, which is a one-sided limit, not a surface.
+            # The two have to be read together, though.  Masking every narrow
+            # sample also swallowed the genuine 80 deg the same strip turns over
+            # its last 176 mm, and that left one cell on a 1412 mm curve that
+            # MoI spends six on.  So a step is dropped when it is narrow *and*
+            # short -- a twentieth of the row.
+            narrow_at = speed[:, 1 - axis] * (other[1] - other[0]) <= floor
+            tiny = chord_len <= 0.05 * max(float(chord_len.sum()), 1e-12)
+            dead = (
+                np.ones(len(step), bool)
+                if narrow <= floor
+                else (guessed[:-1] | guessed[1:] | ((narrow_at[:-1] | narrow_at[1:]) & tiny))
+            )
+            if dead.all():
+                # Every sample of the row stands in a sliver -- a sphere asked for
+                # one cell has its only two samples on the two poles.  Judging that
+                # as "no bend" stopped the sphere at a single row from pole to
+                # pole; the row is merely the wrong resolution to read, so fall
+                # back to its own normals rather than call it flat.
+                dead = guessed[:-1] | guessed[1:]
+            step = np.where(dead, 0.0, step)
             turn = step.reshape(n, 2).sum(1)
+            # How many steps of this row still carry a reading.  A row asked for
+            # one cell has a single step, so masking either end of it wipes the
+            # whole row out: Hull4's strip 13 runs 1412 mm through 80 deg and,
+            # because its tip is a sliver, came back as one cell along that curve
+            # and left facets 24 deg off the surface.  One step is not a reading;
+            # the caller needs to know how much of the row survived.
+            alive = int((~dead).sum())
+            widths = speed[:, 1 - axis] * (other[1] - other[0])
+            cell_w = np.maximum(
+                widths[:-1].reshape(n, 2).max(axis=1),
+                widths[1:].reshape(n, 2).max(axis=1),
+            )
+            local = np.where(cell_w >= 0.10 * max(width), turn, 0.0)
             limit = np.where((small > 0) & (span < small), max(angle, rough), angle)
-            # MoI's mesher takes an angle and a distance: the step stops at
-            # whichever comes first.  Only the angle was implemented, so a 9.5 m
-            # hull at 12 deg came out at 9.5k triangles against the source's
-            # 232k -- a visibly faceted boat.
-            chord = float(os.environ.get("FB_CHORD_MM", "0")) / 1000.0
-            # MoI's 12 deg is a budget for the row, not for its worst cell.  Hull4's
-            # bow strip turns 86 deg in total over 913 mm and MoI spends 8 cells on
-            # it; judging the 54 deg roll alone spent 64, and every grid face on the
-            # part came out four to sixteen times MoI's cell count because of it.
-            # The mean keeps a true sweep honest (a cylinder spends its 360 deg
-            # evenly) while letting one rolled lip ride inside a cell -- which is
-            # exactly what MoI's own 1 x n strips do.
-            if float(np.mean(turn)) <= float(np.max(limit)) + 1e-9:
-                break
-            if chord > 0:
-                sag = 0.5 * span * np.tan(np.radians(turn) / 4.0)
-                if np.all(turn <= limit + 1e-9) and np.all(sag <= chord + 1e-12):
+            return turn, limit, span, local, alive
+
+        # Start from one cell, not from the boundary sampler's answer.  Its count
+        # is read with the peak rule, so on a strip whose turn rides in one cell
+        # it comes back at 32 and the row here never gets the chance to say 6.
+        def search(judged, escape):
+            n = 1
+            ruled = False
+            while n <= budget:
+                turn, limit, span, local_turn, alive = measure(n)
+                # A row read at one or two cells rests on a single step, so
+                # masking either of its ends reports "no bend" on a surface that
+                # turns 80 deg -- Hull4's strip 13 took one cell along the 1.4 m
+                # curve it runs through 80 deg and left facets 24 deg off the
+                # surface.  Believe a reading only once half the row survives.
+                readable = alive == 0 or n >= 4 or alive * 2 >= n
+                if judged == "mean":
+                    ok = readable and float(np.mean(turn)) <= float(np.max(limit)) + 1e-9
+                else:
+                    ok = readable and float(np.max(local_turn)) <= float(np.max(limit)) + 1e-9
+                if ok:
+                    ruled = True
                     break
-            # One cell over the angle is a crease or a rolled lip, not a reason
-            # to divide the whole face again: on Hull4's bow a single cell keeps
-            # 88 deg at every step, and chasing it took the patch to 32 by 32
-            # cells where MoI paves 7.  A face whose body is too coarse still has
-            # many cells over the angle and keeps refining.
-            if n >= 8 and int((turn > limit + 1e-9).sum()) <= 1:
-                break
-            # A crease crossing this iso line puts the whole tangent jump into one
-            # or two spans.  Subdividing only walks the jump down the range; on
-            # Hull4 (def 9) the peak fell from 70 deg to 22 deg in 131k spans and
-            # never reached the angle limit.  Judge the line by its body then.
-            if n >= 8 and turn.size >= 16 and np.percentile(turn, 95) <= np.max(limit) + 1e-9:
-                break
-            if os.environ.get("FB_DEBUG_AXIS"):
-                print("  face=%d axis=%d frac=%.1f n=%d peak=%.2f bad=%d/%d p95=%.2f span=%.5f"
-                      % (tag, axis, fraction, n, float(np.max(turn)),
-                         int((turn > limit + 1e-9).sum()), n,
-                         float(np.percentile(turn, 95)),
-                         float(np.mean(span))), file=__import__("sys").stderr)
-            n *= 2
-        if n > budget:
-            if os.environ.get("FB_DEBUG_AXIS"):
-                print("AXIS axis=%d frac=%.1f n=%d turn=%.2f limit=%.2f span=%.4f"
-                      % (axis, fraction, n, float(np.max(turn)), float(np.max(limit)),
-                         float(np.max(span))), file=__import__("sys").stderr)
-            raise UnsupportedSurface("normal variation exceeds mesh budget")
+                if chord > 0:
+                    sag = 0.5 * span * np.tan(np.radians(turn) / 4.0)
+                    if np.all(turn <= limit + 1e-9) and np.all(sag <= chord + 1e-12):
+                        break
+                # One cell over the angle is a crease or a rolled lip, not a
+                # reason to divide the whole face again: on Hull4's bow a single
+                # cell keeps 88 deg at every step, and chasing it took the patch
+                # to 32 by 32 cells where MoI paves 7.  A face whose body is too
+                # coarse still has many cells over the angle and keeps refining.
+                if n >= 8 and int((turn > limit + 1e-9).sum()) <= 1:
+                    break
+                # A crease crossing this iso line puts the whole tangent jump into
+                # one or two spans.  Subdividing only walks the jump down the
+                # range; on Hull4 (def 9) the peak fell from 70 deg to 22 deg in
+                # 131k spans and never reached the angle limit.  Judge the line by
+                # its body then.
+                if n >= 8 and turn.size >= 16 and np.percentile(turn, 95) <= np.max(limit) + 1e-9:
+                    break
+                if os.environ.get("FB_DEBUG_AXIS"):
+                    print("  face=%d axis=%d frac=%.1f %s n=%d peak=%.2f bad=%d/%d p95=%.2f span=%.5f"
+                          % (tag, axis, fraction, judged, n, float(np.max(turn)),
+                             int((turn > limit + 1e-9).sum()), n,
+                             float(np.percentile(turn, 95)),
+                             float(np.mean(span))), file=__import__("sys").stderr)
+                n *= 2
+            if n > budget:
+                if os.environ.get("FB_DEBUG_AXIS"):
+                    print("AXIS axis=%d frac=%.1f n=%d turn=%.2f limit=%.2f span=%.4f"
+                          % (axis, fraction, n, float(np.max(turn)), float(np.max(limit)),
+                             float(np.max(span))), file=__import__("sys").stderr)
+                raise UnsupportedSurface("normal variation exceeds mesh budget")
+            if ruled and escape and n > 1:
+                # Doubling lands on 8 or 16 where a count of 6 or 15 is enough.
+                # Walk back to the smallest count the mean still accepts: MoI's own
+                # numbers (6, 7, 8, 13, 14, 15, 17) are not powers of two.  Only the
+                # mean is bisected here -- the peak of a crease falls only when the
+                # subdivision happens to put it between two samples, so it is not
+                # monotone in n and a bisection on it answers at random.
+                low, high = n // 2 + 1, n
+                while low < high:
+                    mid = (low + high) // 2
+                    mid_turn, mid_limit, _, _, _ = measure(mid)
+                    if float(np.mean(mid_turn)) <= float(np.max(mid_limit)) + 1e-9:
+                        high = mid
+                    else:
+                        low = mid + 1
+                n = low
+            return n
+
+        # Two readings of "12 deg per cell", and MoI's count sits between them: it
+        # refines a face locally, so its curved stretch gets small cells and its
+        # straight stretch keeps big ones, while a tensor grid has to pick one
+        # count for the whole row.  Judging the row by its mean is the row budget
+        # (Hull4's bow strip: 86 deg over 913 mm -> 8 cells, and MoI spends 8);
+        # judging every cell is the local budget (the same strip -> 64).  Measured
+        # alone either one is wrong on the big panels -- 32 where MoI runs 15, or 7
+        # where MoI runs 17 -- so both are read and the geometric mean is taken: it
+        # reproduces MoI's 15, 13, 17 and 14 on faces 23, 26, 22 and 11.
+        row = search("mean", True)
+        local = search("peak", False)
+        n = int(round(math.sqrt(row * local))) if local > row else row
+        n = min(max(n, row), local)
+        if os.environ.get("FB_DEBUG_AXIS"):
+            print("  face=%d axis=%d frac=%.1f -> %d  (row %d, local %d)"
+                  % (tag, axis, fraction, n, row, local), file=__import__("sys").stderr)
         count = max(count, n)
     return count
 
@@ -3819,6 +3983,17 @@ def _side_cells(entry, n):
 def _grid_counts(faces, edges, policy, budget, extras=None):
     if extras is not None:
         extras.clear()
+    # The cell counts live on the face records, which outlive this call: the
+    # angle search asks for the same faces at several steps.  Settling ratchets a
+    # side up to the largest count any face sharing it asks for, so a leftover
+    # from a finer probe would hold the coarser one up -- a torus probed at 30 deg
+    # then asked for 90 kept 14 columns instead of 4, and the whole budget branch
+    # concluded the target was unreachable.
+    for _, _, _, _, sides in faces:
+        if not sides:
+            continue
+        for entry in sides.values():
+            entry["cells"] = 0
     counts = {}
     for key in range(1, edges.Size() + 1):
         edge = TopoDS.Edge_s(edges.FindKey(key))
@@ -3836,34 +4011,70 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
             print("EDGE key=%d type=%d len=%.3f count=%d closed=%s"
                   % (key, int(curve.GetType()), length, counts[key],
                      bool(curve.IsClosed())), file=__import__("sys").stderr)
-    # Opposite sides of a cell grid must agree. A split side also has to give each
-    # piece the same count on both faces that share it, so settle by repetition.
-    # Four rounds is enough while every face keeps the mesher it had; a face that
-    # moves between the grid and the trim path makes two sides hand each other
-    # their counts once more per round, so give it room to come round.
+    # A grid face's boundary is sampled at its own cell count, so the edge's
+    # independent reading must not hold it up.  Hull4's face 23 is paped by MoI as
+    # 15 cells along a 9.4 m edge that a peak reading puts at 32, and the grid
+    # face then has to carry all 32 columns.  Seed the edges a grid face owns at
+    # one and let the settle loop walk them up to what the grids actually ask
+    # for; edges that only trim faces touch keep their own reading.
+    grid_edges = set()
+    for _, _, _, _, sides in faces:
+        if not sides:
+            continue
+        for entry in sides.values():
+            for key, _ in entry["segs"]:
+                grid_edges.add(key)
+    for key in grid_edges:
+        counts[key] = 1
+    # Opposite sides of a cell grid must agree, and a split side has to give each
+    # piece the same count on both faces that share it.  Settle by repetition, but
+    # on the *largest* count any face asks for rather than on whichever face wrote
+    # last: an edge shared by two grids with 8 and 15 columns has to carry 15, and
+    # letting each face write its own need in turn made the pair oscillate until
+    # the round limit and left the value to chance.
     for _ in range(24):
         settled = True
+        want = {}
+        asked = {}
         for ti, (surf, bounds, _, _, sides) in enumerate(faces):
             if not sides:
                 continue
             for axis, pair in ((0, (2, 3)), (1, (0, 1))):
                 need = _axis_count(surf, bounds, axis, policy, budget, ti)
+                # A side never asks for fewer cells than it already carries: the
+                # ratchet keeps the settle monotone, so it converges.  Opposite
+                # sides share the larger of the two, or the grid has one row of
+                # cells on one side and another on the opposite side.
+                need = max(need, sides[pair[0]]["cells"], sides[pair[1]]["cells"])
                 for side in pair:
                     entry = sides[side]
-                    shared = sum(counts[key] for key, _ in entry["segs"])
-                    need = max(need, shared or 1)
-                for side in pair:
-                    entry = sides[side]
-                    cells, sizes = _side_cells(entry, need)
-                    if entry["cells"] != cells:
-                        entry["cells"] = cells
-                        settled = False
+                    asked[(ti, side)] = need
+                    _, sizes = _side_cells(entry, need)
                     for (key, _), size in zip(entry["segs"], sizes):
-                        if counts[key] != size:
-                            # The side's own count wins: the boundary samples must
-                            # line up one-to-one with the grid columns.
-                            counts[key] = size
-                            settled = False
+                        if size > want.get(key, 0):
+                            want[key] = size
+        for key, size in want.items():
+            if counts.get(key) != size:
+                # The side's own count wins: the boundary samples must line up
+                # one-to-one with the grid columns.
+                counts[key] = size
+                settled = False
+        for ti, (_, _, _, _, sides) in enumerate(faces):
+            if not sides:
+                continue
+            for side, entry in sides.items():
+                # A side with no CAD edge of its own (a degenerate or pole side)
+                # has nothing to sum; it takes the count the axis asked for.  That
+                # is not cosmetic: leaving it at zero made the grid read one row
+                # of one column and the part fell back to the source mesh.
+                cells = (
+                    sum(counts[key] for key, _ in entry["segs"])
+                    if entry["segs"]
+                    else max(1, asked.get((ti, side), 1))
+                )
+                if entry["cells"] != cells:
+                    entry["cells"] = cells
+                    settled = False
         if settled:
             break
 
