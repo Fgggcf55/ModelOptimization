@@ -69,7 +69,17 @@ MOI_DEFAULT_ANGLE = 12.0
 # space, while the 3D edge lies on the iso line to well under one.  Judging the
 # side by the pcurve alone hands such a face to the trim path, where a chord
 # across the tunnel (concave there) inflates its area seventyfold.
-ISO_FIT = 5e-3
+#
+# The bound is 10 um because a periodic BSpline carries its seam as one edge
+# lying on both u = 0 and u = 1, and the two branches disagree by the surface's
+# own healing tolerance: six faces of def 5 measure 6.05-6.28 um there and were
+# refused at 5 um, each then paved by the trim path into 10,908 mm2 of triangles
+# for a patch the source covers with 719.  Measured over def 5's 268 four-sided
+# trim faces the gap falls in three separated populations -- 4 faces under 5 um,
+# those 6 between 6.05 and 6.28 um, nothing at all between 6.3 and 20 um, then
+# 246 genuinely non-iso faces above it -- so 10 um admits exactly the seam cases
+# and no others.
+ISO_FIT = 1e-2
 
 
 # OCP registers these as independent Python exceptions, including OutOfRange.

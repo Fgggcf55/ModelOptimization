@@ -1,0 +1,31 @@
+diff --git a/app/forgebridge/cad_cells.py b/app/forgebridge/cad_cells.py
+index 870efe6..1e6ae44 100644
+--- a/app/forgebridge/cad_cells.py
++++ b/app/forgebridge/cad_cells.py
+@@ -567,8 +567,12 @@ def _axis_count(surf, bounds, axis, policy, budget, tag=-1):
+             # hull at 12 deg came out at 9.5k triangles against the source's
+             # 232k -- a visibly faceted boat.
+             chord = float(os.environ.get("FB_CHORD_MM", "0")) / 1000.0
++            # A crease is C0: subdividing it never flattens the step, so its
++            # turning angle cannot drive the chord test.  Clip it at the angle
++            # limit -- such a cell is already flagged for splitting by the angle
++            # rule, and only the smooth part of the row should size the grid.
++            sag = 0.5 * span * np.tan(np.radians(np.minimum(turn, limit)) / 4.0)
+             if chord > 0:
+-                sag = 0.5 * span * np.tan(np.radians(turn) / 4.0)
+                 if np.all(turn <= limit + 1e-9) and np.all(sag <= chord + 1e-12):
+                     break
+             elif np.all(turn <= limit + 1e-9):
+@@ -578,7 +582,11 @@ def _axis_count(surf, bounds, axis, policy, budget, tag=-1):
+             # Hull4 (def 9) the peak fell from 70 deg to 22 deg in 131k spans and
+             # never reached the angle limit.  Judge the line by its body then.
+             if n >= 8 and turn.size >= 16 and np.percentile(turn, 95) <= np.max(limit) + 1e-9:
+-                break
++                # The escape hatch must not walk around the distance limit: on
++                # Hull4 the angle alone was satisfied at n=16 over the whole
++                # hull, and only the chord keeps the count honest.
++                if chord <= 0 or np.percentile(sag, 95) <= chord + 1e-12:
++                    break
+             if os.environ.get("FB_DEBUG_AXIS"):
+                 print("  face=%d axis=%d frac=%.1f n=%d peak=%.2f bad=%d/%d p95=%.2f span=%.5f"
+                       % (tag, axis, fraction, n, float(np.max(turn)),

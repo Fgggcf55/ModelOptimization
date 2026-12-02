@@ -30,7 +30,7 @@ def main():
     from forgebridge import cad_cells
 
     ident = int(sys.argv[1]) if len(sys.argv) > 1 else 5
-    zone = [float(x) for x in sys.argv[2:8]] if len(sys.argv) >= 8 else None
+    zone = [float(x) for x in sys.argv[2:8]] if len(sys.argv) >= 8 and sys.argv[2] != "ratio" else None
     calls = []
     grab = {}
 
@@ -91,10 +91,24 @@ def main():
 
     s1, s2 = sum(c["area"] for c in calls), 0.0
     print("calls %d, emitted %.4f m2" % (len(calls), s1))
-    order = sorted(range(len(calls)), key=lambda i: -calls[i]["area"])
+    by_ratio = "ratio" in sys.argv
+    def diag2(c):
+        d = float(np.linalg.norm(c["hi"] - c["lo"]))
+        return max(d * d, 1e-12)
+    order = sorted(range(len(calls)),
+                   key=lambda i: -(calls[i]["area"] / diag2(calls[i]) if by_ratio
+                                   else calls[i]["area"]))
     print("%-5s %-14s %7s %8s %9s %8s  %-24s %s" %
           ("#", "kind", "tris", "area", "area/diag2", "loops", "centre", "type"))
-    for i in order[:14]:
+    kinds = {}
+    for c in calls:
+        e = kinds.setdefault(c["kind"], [0, 0.0])
+        e[0] += 1
+        e[1] += c["area"]
+    print("by kind: %s" % {k: (v[0], round(v[1] / 1e6, 4)) for k, v in kinds.items()})
+    bad = [c for c in calls if c["area"] / diag2(c) > 1.0]
+    print("ratio>1: %d calls, %.4f m2" % (len(bad), sum(c["area"] for c in bad) / 1e6))
+    for i in order[:20]:
         c = calls[i]
         diag = float(np.linalg.norm(c["hi"] - c["lo"]))
         print("%-5d %-14s %7d %8.4f %9.3f %8s  %-24s %s" % (
