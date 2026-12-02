@@ -796,12 +796,11 @@ def _transverse(surf, bounds, axis, fraction):
 
 def _axis_count(surf, bounds, axis, policy, budget, tag=-1):
     angle, small, rough = policy
-    # One row must not decide the whole face.  The three rows read here are the
-    # two bounds and the midline, and a bound is where a paving's cells meet the
-    # next face -- on Hull4's face 23 the v = 0 row turns 33 deg across the
-    # 1186 mm width while the midline and the far side turn under 12, so taking
-    # the largest asked for three cells across a band MoI leaves as one.  The
-    # median keeps a crease that two rows see and drops the one only a bound sees.
+    # The three rows read here are the two bounds and the midline; each one is
+    # measured on its own and the survivors are pooled at the end of the
+    # function.  A bound is where a paving's cells meet the next face, so its
+    # reading used to be distrusted by taking the median of the three -- which
+    # also threw away the one row that says a band rolls up (§102).
     picks = []
     # A row of the face that has collapsed to a sliver has no tangent plane worth
     # reading: on Hull4's bow the u direction narrows to 0.18 mm at the tip and
@@ -983,7 +982,26 @@ def _axis_count(surf, bounds, axis, policy, budget, tag=-1):
             print("  face=%d axis=%d frac=%.1f -> %d  (row %d, local %d)"
                   % (tag, axis, fraction, n, row, local), file=__import__("sys").stderr)
         picks.append(n)
-    return int(round(float(np.median(picks)))) if picks else 1
+    # A tensor grid has one count per direction, so it must satisfy every row
+    # that could be read.  The three rows are the two bounds and the midline, and
+    # only surviving readings are collected above: a collapsed row is skipped
+    # outright, a guessed normal or a tiny narrow step is masked out, and a row
+    # has to keep half its steps alive before it is believed.  What is left is
+    # evidence, so the count is the largest of them.
+    #
+    # This used to be the median, to stop one bound from deciding the face: on
+    # Hull4's face 23 the v = 0 row turns 33 deg over 900 mm while the midline
+    # and the far side turn under 12, and taking the largest asked for rows MoI
+    # never spends.  But that dropped row is where the band rolls up, and the
+    # band came out one cell across with a 31.6 mm chord across it -- half the
+    # part's whole max (§101.1 measured the sag, §101.5 asked for the row).  Two
+    # rows bring that chord to 16.6 mm, three to 10.8.
+    #
+    # The cost is real and unevenly spread: on faces 11/12/16/17 the same rule
+    # doubles a strip that is already 0.1 mm off the surface to buy 0.05 mm, and
+    # those four faces have no row that disagrees on def 8 or def 11 -- the rule
+    # only fires where a bound genuinely turns (§102.3).
+    return int(max(picks)) if picks else 1
 
 
 def _paving_axes(surf):
