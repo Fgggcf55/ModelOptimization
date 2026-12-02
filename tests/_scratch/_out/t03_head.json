@@ -1,0 +1,821 @@
+{
+  "suite": "t03",
+  "title": "几何路线与减面结果",
+  "checks": [
+    {
+      "check": "box.has_triangles",
+      "ok": true,
+      "detail": "12"
+    },
+    {
+      "check": "box.not_more_than_base",
+      "ok": true,
+      "detail": "12 > 12"
+    },
+    {
+      "check": "box.export_matches_variant",
+      "ok": true,
+      "detail": "got=12 want=12"
+    },
+    {
+      "check": "box.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "box.fbx_unit_100",
+      "ok": true,
+      "detail": "100.0"
+    },
+    {
+      "check": "cylinder.has_triangles",
+      "ok": true,
+      "detail": "24"
+    },
+    {
+      "check": "cylinder.not_more_than_base",
+      "ok": true,
+      "detail": "24 > 236"
+    },
+    {
+      "check": "cylinder.export_matches_variant",
+      "ok": true,
+      "detail": "got=24 want=24"
+    },
+    {
+      "check": "cylinder.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "cylinder.fbx_unit_100",
+      "ok": true,
+      "detail": "100.0"
+    },
+    {
+      "check": "cylinder.cad_faces_covered",
+      "ok": true,
+      "detail": "{'angle_deg': 54.146874999999994, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': 30.4, 'budget_adjusted': True, 'target_unreachable': False, 'grid_faces': 1, 'plane_faces': 2}"
+    },
+    {
+      "check": "cylinder.cad_angle_recorded",
+      "ok": true,
+      "detail": "{'angle_deg': 54.146874999999994, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': 30.4, 'budget_adjusted': True, 'target_unreachable': False, 'grid_faces': 1, 'plane_faces': 2}"
+    },
+    {
+      "check": "sphere.has_triangles",
+      "ok": true,
+      "detail": "156"
+    },
+    {
+      "check": "sphere.not_more_than_base",
+      "ok": true,
+      "detail": "156 > 1844"
+    },
+    {
+      "check": "sphere.export_matches_variant",
+      "ok": true,
+      "detail": "got=156 want=156"
+    },
+    {
+      "check": "sphere.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "sphere.fbx_unit_100",
+      "ok": true,
+      "detail": "100.0"
+    },
+    {
+      "check": "sphere.cad_faces_covered",
+      "ok": true,
+      "detail": "{'angle_deg': 30.4, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': 30.4, 'budget_adjusted': False, 'target_unreachable': False, 'grid_faces': 1, 'plane_faces': 0}"
+    },
+    {
+      "check": "sphere.cad_angle_recorded",
+      "ok": true,
+      "detail": "{'angle_deg': 30.4, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': 30.4, 'budget_adjusted': False, 'target_unreachable': False, 'grid_faces': 1, 'plane_faces': 0}"
+    },
+    {
+      "check": "sphere.budget_respected",
+      "ok": true,
+      "detail": "156 > 187"
+    },
+    {
+      "check": "cone.has_triangles",
+      "ok": true,
+      "detail": "30"
+    },
+    {
+      "check": "cone.not_more_than_base",
+      "ok": true,
+      "detail": "30 > 538"
+    },
+    {
+      "check": "cone.export_matches_variant",
+      "ok": true,
+      "detail": "got=30 want=30"
+    },
+    {
+      "check": "cone.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "cone.fbx_unit_100",
+      "ok": true,
+      "detail": "100.0"
+    },
+    {
+      "check": "cone.cad_faces_covered",
+      "ok": true,
+      "detail": "{'angle_deg': 30.4, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': 30.4, 'budget_adjusted': False, 'target_unreachable': False, 'grid_faces': 1, 'plane_faces': 1}"
+    },
+    {
+      "check": "cone.cad_angle_recorded",
+      "ok": true,
+      "detail": "{'angle_deg': 30.4, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': 30.4, 'budget_adjusted': False, 'target_unreachable': False, 'grid_faces': 1, 'plane_faces': 1}"
+    },
+    {
+      "check": "cone.budget_respected",
+      "ok": true,
+      "detail": "30 > 56"
+    },
+    {
+      "check": "torus.has_triangles",
+      "ok": true,
+      "detail": "722"
+    },
+    {
+      "check": "torus.not_more_than_base",
+      "ok": true,
+      "detail": "722 > 7440"
+    },
+    {
+      "check": "torus.export_matches_variant",
+      "ok": true,
+      "detail": "got=722 want=722"
+    },
+    {
+      "check": "torus.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "torus.fbx_unit_100",
+      "ok": true,
+      "detail": "100.0"
+    },
+    {
+      "check": "torus.cad_faces_covered",
+      "ok": true,
+      "detail": "{'angle_deg': 20.049999999999997, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': 30.4, 'budget_adjusted': True, 'target_unreachable': False, 'grid_faces': 1, 'plane_faces': 0}"
+    },
+    {
+      "check": "torus.cad_angle_recorded",
+      "ok": true,
+      "detail": "{'angle_deg': 20.049999999999997, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': 30.4, 'budget_adjusted': True, 'target_unreachable': False, 'grid_faces': 1, 'plane_faces': 0}"
+    },
+    {
+      "check": "slot.has_triangles",
+      "ok": true,
+      "detail": "28"
+    },
+    {
+      "check": "slot.not_more_than_base",
+      "ok": true,
+      "detail": "28 > 244"
+    },
+    {
+      "check": "slot.export_matches_variant",
+      "ok": true,
+      "detail": "got=28 want=28"
+    },
+    {
+      "check": "slot.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "slot.fbx_unit_100",
+      "ok": true,
+      "detail": "100.0"
+    },
+    {
+      "check": "slot.cad_faces_covered",
+      "ok": true,
+      "detail": "{'angle_deg': 90.0, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': 30.4, 'budget_adjusted': True, 'target_unreachable': True, 'grid_faces': 2, 'plane_faces': 4}"
+    },
+    {
+      "check": "slot.cad_angle_recorded",
+      "ok": true,
+      "detail": "{'angle_deg': 90.0, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': 30.4, 'budget_adjusted': True, 'target_unreachable': True, 'grid_faces': 2, 'plane_faces': 4}"
+    },
+    {
+      "check": "loft.has_triangles",
+      "ok": true,
+      "detail": "64"
+    },
+    {
+      "check": "loft.not_more_than_base",
+      "ok": true,
+      "detail": "64 > 1160"
+    },
+    {
+      "check": "loft.export_matches_variant",
+      "ok": true,
+      "detail": "got=64 want=64"
+    },
+    {
+      "check": "loft.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "loft.fbx_unit_100",
+      "ok": true,
+      "detail": "100.0"
+    },
+    {
+      "check": "loft.cad_faces_covered",
+      "ok": true,
+      "detail": "{'angle_deg': 23.7875, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': 30.4, 'budget_adjusted': True, 'target_unreachable': False, 'grid_faces': 5, 'plane_faces': 0}"
+    },
+    {
+      "check": "loft.cad_angle_recorded",
+      "ok": true,
+      "detail": "{'angle_deg': 23.7875, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': 30.4, 'budget_adjusted': True, 'target_unreachable': False, 'grid_faces': 5, 'plane_faces': 0}"
+    },
+    {
+      "check": "plate_holes.has_triangles",
+      "ok": true,
+      "detail": "128"
+    },
+    {
+      "check": "plate_holes.not_more_than_base",
+      "ok": true,
+      "detail": "128 > 1228"
+    },
+    {
+      "check": "plate_holes.export_matches_variant",
+      "ok": true,
+      "detail": "got=128 want=128"
+    },
+    {
+      "check": "plate_holes.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "plate_holes.fbx_unit_100",
+      "ok": true,
+      "detail": "100.0"
+    },
+    {
+      "check": "plate_holes.cad_faces_covered",
+      "ok": true,
+      "detail": "{'angle_deg': 90.0, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': 30.4, 'budget_adjusted': True, 'target_unreachable': True, 'grid_faces': 5, 'plane_faces': 7}"
+    },
+    {
+      "check": "plate_holes.cad_angle_recorded",
+      "ok": true,
+      "detail": "{'angle_deg': 90.0, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': 30.4, 'budget_adjusted': True, 'target_unreachable': True, 'grid_faces': 5, 'plane_faces': 7}"
+    },
+    {
+      "check": "shell_box.has_triangles",
+      "ok": true,
+      "detail": "28"
+    },
+    {
+      "check": "shell_box.not_more_than_base",
+      "ok": true,
+      "detail": "28 > 28"
+    },
+    {
+      "check": "shell_box.export_matches_variant",
+      "ok": true,
+      "detail": "got=28 want=28"
+    },
+    {
+      "check": "shell_box.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "shell_box.fbx_unit_100",
+      "ok": true,
+      "detail": "100.0"
+    },
+    {
+      "check": "fillet_box.has_triangles",
+      "ok": true,
+      "detail": "68"
+    },
+    {
+      "check": "fillet_box.not_more_than_base",
+      "ok": true,
+      "detail": "68 > 492"
+    },
+    {
+      "check": "fillet_box.export_matches_variant",
+      "ok": true,
+      "detail": "got=68 want=68"
+    },
+    {
+      "check": "fillet_box.fbx_structure",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "check": "fillet_box.fbx_unit_100",
+      "ok": true,
+      "detail": "100.0"
+    },
+    {
+      "check": "fillet_box.cad_faces_covered",
+      "ok": true,
+      "detail": "{'angle_deg': 90.0, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': 30.4, 'budget_adjusted': True, 'target_unreachable': True, 'grid_faces': 8, 'plane_faces': 10}"
+    },
+    {
+      "check": "fillet_box.cad_angle_recorded",
+      "ok": true,
+      "detail": "{'angle_deg': 90.0, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': 30.4, 'budget_adjusted': True, 'target_unreachable': True, 'grid_faces': 8, 'plane_faces': 10}"
+    },
+    {
+      "check": "route.cylinder_is_cad",
+      "ok": true,
+      "detail": "got='cad' want='cad'"
+    },
+    {
+      "check": "route.torus_is_cad",
+      "ok": true,
+      "detail": "got='cad' want='cad'"
+    },
+    {
+      "check": "route.sphere_is_cad",
+      "ok": true,
+      "detail": "got='cad' want='cad'"
+    },
+    {
+      "check": "route.box_is_mesh",
+      "ok": true,
+      "detail": "got='mesh' want='mesh'"
+    },
+    {
+      "check": "route.shell_is_mesh",
+      "ok": true,
+      "detail": "got='mesh' want='mesh'"
+    },
+    {
+      "check": "sweep.non_decreasing_with_ratio",
+      "ok": true,
+      "detail": "[128, 128, 128, 308, 608, 668]"
+    },
+    {
+      "check": "sweep.ratio1_keeps_wiring",
+      "ok": true,
+      "detail": "{'ratio': 1.0, 'base': 1228, 'triangles': 668, 'route': 'cad', 'angle': 12.0, 'budget_adjusted': False}"
+    },
+    {
+      "check": "sweep.1pct_capped_by_angle",
+      "ok": true,
+      "detail": "{'ratio': 0.01, 'base': 1228, 'triangles': 128, 'route': 'cad', 'angle': 90.0, 'budget_adjusted': True}"
+    },
+    {
+      "check": "manual.12_denser_than_auto",
+      "ok": true,
+      "detail": "(124, 24)"
+    },
+    {
+      "check": "manual.60_coarser_than_auto",
+      "ok": true,
+      "detail": "(24, 24)"
+    },
+    {
+      "check": "manual.angle_echoed",
+      "ok": true,
+      "detail": "got=60.0 want=60.0 +-0.001"
+    },
+    {
+      "check": "small_feature.coarser",
+      "ok": true,
+      "detail": "(48, 124)"
+    },
+    {
+      "check": "small_feature.rough_echoed",
+      "ok": true,
+      "detail": "{'angle_deg': 12.0, 'small_mm': 5.0, 'rough_angle_deg': 60.0, 'slider_angle_deg': None, 'budget_adjusted': False, 'target_unreachable': False, 'grid_faces': 1, 'plane_faces': 2}"
+    }
+  ],
+  "data": {
+    "box": {
+      "route": "mesh",
+      "cad_faces": 6,
+      "base": 12,
+      "triangles": 12,
+      "vertices": 24,
+      "ratio_actual": 1.0,
+      "surface_parameters": null,
+      "cad_fallback": null,
+      "scope": {
+        "selected": [
+          0
+        ],
+        "cad_definitions_read": [
+          0
+        ],
+        "computed": 1,
+        "reused": 0
+      },
+      "export_seconds": 0.92
+    },
+    "cylinder.budget": {
+      "budget": 26,
+      "got": 24,
+      "angle": 54.146874999999994
+    },
+    "cylinder": {
+      "route": "cad",
+      "cad_faces": 3,
+      "base": 236,
+      "triangles": 24,
+      "vertices": 28,
+      "ratio_actual": 0.1017,
+      "surface_parameters": {
+        "angle_deg": 54.146874999999994,
+        "small_mm": 0.0,
+        "rough_angle_deg": 35.0,
+        "slider_angle_deg": 30.4,
+        "budget_adjusted": true,
+        "target_unreachable": false,
+        "grid_faces": 1,
+        "plane_faces": 2
+      },
+      "cad_fallback": null,
+      "scope": {
+        "selected": [
+          0
+        ],
+        "cad_definitions_read": [
+          0
+        ],
+        "computed": 1,
+        "reused": 0
+      },
+      "export_seconds": 0.91
+    },
+    "sphere": {
+      "route": "cad",
+      "cad_faces": 1,
+      "base": 1844,
+      "triangles": 156,
+      "vertices": 80,
+      "ratio_actual": 0.0846,
+      "surface_parameters": {
+        "angle_deg": 30.4,
+        "small_mm": 0.0,
+        "rough_angle_deg": 35.0,
+        "slider_angle_deg": 30.4,
+        "budget_adjusted": false,
+        "target_unreachable": false,
+        "grid_faces": 1,
+        "plane_faces": 0
+      },
+      "cad_fallback": null,
+      "scope": {
+        "selected": [
+          0
+        ],
+        "cad_definitions_read": [
+          0
+        ],
+        "computed": 1,
+        "reused": 0
+      },
+      "export_seconds": 0.88
+    },
+    "cone": {
+      "route": "cad",
+      "cad_faces": 2,
+      "base": 538,
+      "triangles": 30,
+      "vertices": 33,
+      "ratio_actual": 0.0558,
+      "surface_parameters": {
+        "angle_deg": 30.4,
+        "small_mm": 0.0,
+        "rough_angle_deg": 35.0,
+        "slider_angle_deg": 30.4,
+        "budget_adjusted": false,
+        "target_unreachable": false,
+        "grid_faces": 1,
+        "plane_faces": 1
+      },
+      "cad_fallback": null,
+      "scope": {
+        "selected": [
+          0
+        ],
+        "cad_definitions_read": [
+          0
+        ],
+        "computed": 1,
+        "reused": 0
+      },
+      "export_seconds": 0.92
+    },
+    "torus.budget": {
+      "budget": 746,
+      "got": 722,
+      "angle": 20.049999999999997
+    },
+    "torus": {
+      "route": "cad",
+      "cad_faces": 1,
+      "base": 7440,
+      "triangles": 722,
+      "vertices": 361,
+      "ratio_actual": 0.097,
+      "surface_parameters": {
+        "angle_deg": 20.049999999999997,
+        "small_mm": 0.0,
+        "rough_angle_deg": 35.0,
+        "slider_angle_deg": 30.4,
+        "budget_adjusted": true,
+        "target_unreachable": false,
+        "grid_faces": 1,
+        "plane_faces": 0
+      },
+      "cad_fallback": null,
+      "scope": {
+        "selected": [
+          0
+        ],
+        "cad_definitions_read": [
+          0
+        ],
+        "computed": 1,
+        "reused": 0
+      },
+      "export_seconds": 0.88
+    },
+    "slot.budget": {
+      "budget": 27,
+      "got": 28,
+      "angle": 90.0
+    },
+    "slot": {
+      "route": "cad",
+      "cad_faces": 6,
+      "base": 244,
+      "triangles": 28,
+      "vertices": 32,
+      "ratio_actual": 0.1148,
+      "surface_parameters": {
+        "angle_deg": 90.0,
+        "small_mm": 0.0,
+        "rough_angle_deg": 35.0,
+        "slider_angle_deg": 30.4,
+        "budget_adjusted": true,
+        "target_unreachable": true,
+        "grid_faces": 2,
+        "plane_faces": 4
+      },
+      "cad_fallback": null,
+      "scope": {
+        "selected": [
+          0
+        ],
+        "cad_definitions_read": [
+          0
+        ],
+        "computed": 1,
+        "reused": 0
+      },
+      "export_seconds": 0.81
+    },
+    "loft.budget": {
+      "budget": 118,
+      "got": 64,
+      "angle": 23.7875
+    },
+    "loft": {
+      "route": "cad",
+      "cad_faces": 5,
+      "base": 1160,
+      "triangles": 64,
+      "vertices": 56,
+      "ratio_actual": 0.0552,
+      "surface_parameters": {
+        "angle_deg": 23.7875,
+        "small_mm": 0.0,
+        "rough_angle_deg": 35.0,
+        "slider_angle_deg": 30.4,
+        "budget_adjusted": true,
+        "target_unreachable": false,
+        "grid_faces": 5,
+        "plane_faces": 0
+      },
+      "cad_fallback": null,
+      "scope": {
+        "selected": [
+          0
+        ],
+        "cad_definitions_read": [
+          0
+        ],
+        "computed": 1,
+        "reused": 0
+      },
+      "export_seconds": 0.88
+    },
+    "plate_holes.budget": {
+      "budget": 125,
+      "got": 128,
+      "angle": 90.0
+    },
+    "plate_holes": {
+      "route": "cad",
+      "cad_faces": 12,
+      "base": 1228,
+      "triangles": 128,
+      "vertices": 124,
+      "ratio_actual": 0.1042,
+      "surface_parameters": {
+        "angle_deg": 90.0,
+        "small_mm": 0.0,
+        "rough_angle_deg": 35.0,
+        "slider_angle_deg": 30.4,
+        "budget_adjusted": true,
+        "target_unreachable": true,
+        "grid_faces": 5,
+        "plane_faces": 7
+      },
+      "cad_fallback": null,
+      "scope": {
+        "selected": [
+          0
+        ],
+        "cad_definitions_read": [
+          0
+        ],
+        "computed": 1,
+        "reused": 0
+      },
+      "export_seconds": 0.91
+    },
+    "shell_box": {
+      "route": "mesh",
+      "cad_faces": 11,
+      "base": 28,
+      "triangles": 28,
+      "vertices": 48,
+      "ratio_actual": 1.0,
+      "surface_parameters": null,
+      "cad_fallback": null,
+      "scope": {
+        "selected": [
+          0
+        ],
+        "cad_definitions_read": [
+          0
+        ],
+        "computed": 1,
+        "reused": 0
+      },
+      "export_seconds": 0.81
+    },
+    "fillet_box.budget": {
+      "budget": 52,
+      "got": 68,
+      "angle": 90.0
+    },
+    "fillet_box": {
+      "route": "cad",
+      "cad_faces": 18,
+      "base": 492,
+      "triangles": 68,
+      "vertices": 72,
+      "ratio_actual": 0.1382,
+      "surface_parameters": {
+        "angle_deg": 90.0,
+        "small_mm": 0.0,
+        "rough_angle_deg": 35.0,
+        "slider_angle_deg": 30.4,
+        "budget_adjusted": true,
+        "target_unreachable": true,
+        "grid_faces": 8,
+        "plane_faces": 10
+      },
+      "cad_fallback": null,
+      "scope": {
+        "selected": [
+          0
+        ],
+        "cad_definitions_read": [
+          0
+        ],
+        "computed": 1,
+        "reused": 0
+      },
+      "export_seconds": 0.84
+    },
+    "routes": {
+      "box": "mesh",
+      "cylinder": "cad",
+      "sphere": "cad",
+      "cone": "cad",
+      "torus": "cad",
+      "slot": "cad",
+      "loft": "cad",
+      "plate_holes": "cad",
+      "shell_box": "mesh",
+      "fillet_box": "cad"
+    },
+    "ratio_sweep": [
+      {
+        "ratio": 0.01,
+        "base": 1228,
+        "triangles": 128,
+        "route": "cad",
+        "angle": 90.0,
+        "budget_adjusted": true
+      },
+      {
+        "ratio": 0.05,
+        "base": 1228,
+        "triangles": 128,
+        "route": "cad",
+        "angle": 90.0,
+        "budget_adjusted": true
+      },
+      {
+        "ratio": 0.1,
+        "base": 1228,
+        "triangles": 128,
+        "route": "cad",
+        "angle": 90.0,
+        "budget_adjusted": true
+      },
+      {
+        "ratio": 0.25,
+        "base": 1228,
+        "triangles": 308,
+        "route": "cad",
+        "angle": 27.13671875,
+        "budget_adjusted": true
+      },
+      {
+        "ratio": 0.5,
+        "base": 1228,
+        "triangles": 608,
+        "route": "cad",
+        "angle": 13.21875,
+        "budget_adjusted": true
+      },
+      {
+        "ratio": 1.0,
+        "base": 1228,
+        "triangles": 668,
+        "route": "cad",
+        "angle": 12.0,
+        "budget_adjusted": false
+      }
+    ],
+    "angle_compare": {
+      "auto": {
+        "triangles": 24,
+        "angle": 54.146874999999994
+      },
+      "manual12": {
+        "triangles": 124,
+        "angle": 12.0
+      },
+      "manual60": {
+        "triangles": 24,
+        "angle": 60.0
+      }
+    },
+    "small_feature": {
+      "angle_deg": 12.0,
+      "small_mm": 5.0,
+      "rough_angle_deg": 60.0,
+      "slider_angle_deg": null,
+      "budget_adjusted": false,
+      "target_unreachable": false,
+      "grid_faces": 1,
+      "plane_faces": 2
+    }
+  },
+  "findings": [
+    {
+      "severity": "P3",
+      "title": "薄壁件请求 10% 却保留 100%，没有任何回退信号",
+      "detail": "shell_box 基础 28 三角面，ratio=0.10 结果仍为 28 面；variant 的 surface_parameters 与 cad_fallback 都是 null，与『本来就没减面』无法区分。文档 04 说候选被拒时保留上一步候选，但整件失败时没有可用信号，脚本与界面上都看不出减面失败。"
+    }
+  ],
+  "passed": 81,
+  "failed": 0,
+  "seconds": 203.8
+}

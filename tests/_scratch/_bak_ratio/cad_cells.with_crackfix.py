@@ -1,0 +1,4271 @@
+"""CAD iso-curve cells for the second-stage mesh. Distances here are in STEP mm."""
+
+import base64
+import collections
+import hashlib
+import io
+import math
+import os
+import tempfile
+import zlib
+from pathlib import Path
+
+import numpy as np
+from OCP.BinTools import BinTools, BinTools_FormatVersion_CURRENT
+from OCP.BRep import BRep_Tool
+from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Curve2d, BRepAdaptor_Surface
+from OCP.BRepTools import BRepTools, BRepTools_WireExplorer
+from OCP.GeomAbs import (
+    GeomAbs_Plane,
+    GeomAbs_Line,
+    GeomAbs_Circle,
+    GeomAbs_BSplineCurve,
+)
+from OCP.GeomAdaptor import GeomAdaptor_Curve
+from OCP.GCPnts import GCPnts_AbscissaPoint, GCPnts_UniformAbscissa
+from OCP.Standard import (
+    Standard_ConstructionError,
+    Standard_DomainError,
+    Standard_Failure,
+    Standard_NoSuchObject,
+    Standard_NullObject,
+    Standard_OutOfRange,
+    Standard_RangeError,
+    Standard_TypeMismatch,
+)
+from OCP.StdFail import StdFail_NotDone, StdFail_UndefinedDerivative, StdFail_UndefinedValue
+from OCP.TopAbs import (
+    TopAbs_FACE,
+    TopAbs_WIRE,
+    TopAbs_EDGE,
+    TopAbs_FORWARD,
+    TopAbs_REVERSED,
+)
+from OCP.TopExp import TopExp_Explorer
+from OCP.TopLoc import TopLoc_Location
+from OCP.TopoDS import TopoDS, TopoDS_Shape
+from OCP.TopTools import TopTools_IndexedMapOfShape
+from OCP.gp import gp_Pnt, gp_Vec
+
+from .surface_settings import angular_limit, slider_angle
+
+
+_ZERO_LENGTH = 1e-9  # mm; below this an edge is a point
+
+
+class UnsupportedSurface(ValueError):
+    """The existing triangle reducer handles this entire material primitive."""
+
+
+# MoI v5 MeshDialog opens on this angle and has no retention control: density is
+# the angle alone. A wiring request at full retention must therefore sample at
+# the MoI default instead of inheriting the slider's 3-degree dense endpoint.
+MOI_DEFAULT_ANGLE = 12.0
+
+
+# How far a trim edge may sit from the iso line it is supposed to be, in
+# millimetres.  A pcurve fitted to a BSpline surface is an approximation: on a
+# tunnel half it misses its own u bound by 1e-4 of the domain, which is 5 um in
+# space, while the 3D edge lies on the iso line to well under one.  Judging the
+# side by the pcurve alone hands such a face to the trim path, where a chord
+# across the tunnel (concave there) inflates its area seventyfold.
+#
+# The bound is 10 um because a periodic BSpline carries its seam as one edge
+# lying on both u = 0 and u = 1, and the two branches disagree by the surface's
+# own healing tolerance: six faces of def 5 measure 6.05-6.28 um there and were
+# refused at 5 um, each then paved by the trim path into 10,908 mm2 of triangles
+# for a patch the source covers with 719.  Measured over def 5's 268 four-sided
+# trim faces the gap falls in three separated populations -- 4 faces under 5 um,
+# those 6 between 6.05 and 6.28 um, nothing at all between 6.3 and 20 um, then
+# 246 genuinely non-iso faces above it -- so 10 um admits exactly the seam cases
+# and no others.
+ISO_FIT = 1e-2
+
+
+# OCP registers these as independent Python exceptions, including OutOfRange.
+# Limit recovery to optional CAD capture / resampling of one primitive.
+CAD_CANDIDATE_ERRORS = (
+    ValueError, RuntimeError, OverflowError, Standard_Failure, Standard_OutOfRange,
+    Standard_DomainError, Standard_ConstructionError, Standard_RangeError,
+    Standard_NullObject, Standard_NoSuchObject, Standard_TypeMismatch,
+    StdFail_NotDone, StdFail_UndefinedValue, StdFail_UndefinedDerivative,
+)
+
+
+def _children(shape, kind, cast):
+    it = TopExp_Explorer(shape, kind)
+    while it.More():
+        yield cast(it.Current())
+        it.Next()
+
+
+def _wire_edges(wire, face):
+    it = BRepTools_WireExplorer(wire, face)
+    while it.More():
+        yield it.Current()
+        it.Next()
+
+
+def _domain_side(edge, face, surf, bounds):
+    """Locate the UV domain side a trim edge runs along, with its moving span.
+
+    A side may be split into several collinear trim edges (a seam-opposite break
+    on a full revolution, a corner cut on a boss), so each edge only covers part
+    of the side. The caller stitches the pieces back into one full side.
+
+    The side is read off the edge's pcurve, which for a BSpline surface is a
+    fitted approximation: its poles wobble off the bound by the fit error, so a
+    face that is a perfect rectangle in UV can be refused here and sent to the
+    trim path.  When the poles miss, the 3D curve decides: an edge that lies on
+    the iso line to within ``ISO_FIT`` is that side, whatever the fit says.
+    """
+    curve = BRepAdaptor_Curve2d(edge, face)
+    kind = curve.GetType()
+    first, last = curve.FirstParameter(), curve.LastParameter()
+    ends = np.array([curve.Value(t).Coord() for t in (first, last)])
+    if kind == GeomAbs_Line:
+        control = ends
+    elif kind == GeomAbs_BSplineCurve:
+        spline = curve.BSpline()
+        control = np.array(
+            [spline.Pole(i).Coord() for i in range(1, spline.NbPoles() + 1)]
+        )
+    else:
+        raise UnsupportedSurface("non-isoparametric trim")
+    bounds = np.asarray(bounds).reshape(2, 2)
+    tol = np.maximum(1e-10, np.ptp(bounds, axis=1) * 1e-8)
+    for fixed in (0, 1):
+        moving = 1 - fixed
+        at = next(
+            (
+                a
+                for a in (0, 1)
+                if np.all(np.abs(control[:, fixed] - bounds[fixed, a]) <= tol[fixed])
+            ),
+            None,
+        )
+        if at is None:
+            continue
+        lo, hi = float(ends[:, moving].min()), float(ends[:, moving].max())
+        return 2 * fixed + at, (lo, hi), bool(ends[0, moving] > ends[1, moving]), False
+    fitted = _iso_side(edge, surf, bounds, curve, first, last, ends)
+    side, span, inverted = fitted
+    return side, span, inverted, True
+
+
+def _iso_side(edge, surf, bounds, curve, first, last, ends):
+    """Which bound the edge's 3D curve lies on, or raise if it lies on none."""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+
+    space = BRepAdaptor_Curve(edge)
+    ts = np.linspace(first, last, 17)
+    uv = np.asarray([curve.Value(t).Coord() for t in ts])
+    pts = np.asarray([space.Value(t).Coord() for t in ts])
+    best = None
+    for fixed in (0, 1):
+        for at in (0, 1):
+            value = float(bounds[fixed, at])
+            if fixed == 0:
+                line = np.asarray([surf.Value(value, float(v)).Coord() for v in uv[:, 1]])
+            else:
+                line = np.asarray([surf.Value(float(u), value).Coord() for u in uv[:, 0]])
+            worst = float(np.linalg.norm(line - pts, axis=1).max())
+            if best is None or worst < best[0]:
+                best = (worst, 2 * fixed + at, fixed)
+    if best is None or best[0] > ISO_FIT:
+        raise UnsupportedSurface("trim cuts the UV rectangle")
+    moving = 1 - best[2]
+    lo, hi = float(ends[:, moving].min()), float(ends[:, moving].max())
+    return best[1], (lo, hi), bool(ends[0, moving] > ends[1, moving])
+
+
+def _order_sides(sides, bounds):
+    """Sort each side's pieces along its moving axis and require full coverage."""
+    bounds = np.asarray(bounds).reshape(2, 2)
+    tol = np.maximum(1e-9, np.ptp(bounds, axis=1) * 1e-7)
+    for side, entry in sides.items():
+        fixed = side // 2
+        moving = 1 - fixed
+        if entry["pole"]:
+            lo, hi = entry["span"]
+            if (
+                abs(lo - bounds[moving, 0]) > tol[moving]
+                or abs(hi - bounds[moving, 1]) > tol[moving]
+            ):
+                raise UnsupportedSurface("pole does not span the domain side")
+            entry["segs"], entry["spans"] = [], []
+            continue
+        pieces = sorted(entry["segs"], key=lambda piece: piece[2][0])
+        cursor = bounds[moving, 0]
+        for _, _, (lo, hi) in pieces:
+            if abs(lo - cursor) > tol[moving]:
+                raise UnsupportedSurface("trim leaves a gap on a domain side")
+            cursor = hi
+        if abs(cursor - bounds[moving, 1]) > tol[moving]:
+            raise UnsupportedSurface("trim does not cover the domain side")
+        entry["segs"] = [(key, inverted) for key, inverted, _ in pieces]
+        entry["spans"] = [span for _, _, span in pieces]
+
+
+def _plane(surf, bounds):
+    if surf.GetType() == GeomAbs_Plane:
+        return surf.Plane()
+    from OCP.GeomAbs import GeomAbs_BSplineSurface, GeomAbs_BezierSurface
+
+    if surf.GetType() not in (GeomAbs_BSplineSurface, GeomAbs_BezierSurface):
+        return None
+    from OCP.GeomLib import GeomLib_IsPlanarSurface
+
+    check = GeomLib_IsPlanarSurface(surf.Surface().Surface(), 1e-8)
+    if not check.IsPlanar():
+        return None
+    plane = check.Plan().Transformed(surf.Trsf())
+    p, du, dv = gp_Pnt(), gp_Vec(), gp_Vec()
+    surf.D1((bounds[0] + bounds[1]) * 0.5, (bounds[2] + bounds[3]) * 0.5, p, du, dv)
+    if np.dot(du.Crossed(dv).Coord(), plane.Axis().Direction().Coord()) < 0:
+        plane.UReverse()
+    return plane
+
+
+def _face_loops(face, edges):
+    """Trim loops of one face, outer wire first, as ``(edge key, reversed)``."""
+    wires = list(_children(face, TopAbs_WIRE, TopoDS.Wire_s))
+    if not wires:
+        raise UnsupportedSurface("no trim wires")
+    outline = BRepTools.OuterWire_s(face)
+    wires.sort(key=lambda w: not w.IsSame(outline))
+    loops = []
+    for wire in wires:
+        loop = [
+            (edges.Add(edge), edge.Orientation() == TopAbs_REVERSED)
+            for edge in _wire_edges(wire, face)
+        ]
+        if not loop or len(loop) != sum(
+            1 for _ in _children(wire, TopAbs_EDGE, TopoDS.Edge_s)
+        ):
+            raise UnsupportedSurface("incomplete trim wire")
+        loops.append(loop)
+    return loops
+
+
+def _domain_sides(surf, face, bounds, loops, edges):
+    """The four iso sides of a rectangular UV domain, or raise.
+
+    ``sides`` maps a side index (``2 * fixed axis + which end``) to the trim
+    pieces running along it, so a curved face can be meshed as an iso grid.
+    """
+    sides = {}
+    for loop in loops:
+        for key, reversed_ in loop:
+            # The map keeps one orientation per edge TShape, and a periodic
+            # surface carries both sides of its seam as the same edge: without
+            # restoring the orientation the two pcurves collapse to one, the
+            # u = 0 side ends up empty and a perfectly rectangular domain is
+            # refused.
+            edge = TopoDS.Edge_s(
+                edges.FindKey(key).Oriented(
+                    TopAbs_REVERSED if reversed_ else TopAbs_FORWARD
+                )
+            )
+            side, span, inverted, fitted = _domain_side(edge, face, surf, bounds)
+            entry = sides.setdefault(
+                side, {"segs": [], "spans": [], "pole": False, "span": span, "cells": 0,
+                       "fitted": False}
+            )
+            if fitted:
+                entry["fitted"] = True
+            if BRep_Tool.Degenerated_s(edge):
+                # A cone apex or sphere pole: the whole side collapses to a point.
+                entry["pole"] = True
+                entry["span"] = span
+            else:
+                entry["segs"].append((key, inverted, span))
+    if len(sides) != 4:
+        raise UnsupportedSurface("incomplete rectangular domain")
+    if any(e["fitted"] for e in sides.values()) and len(loops[0]) != 4:
+        # A side built from several trim pieces splits its cell count between
+        # them, and the split has to land exactly on the samples the pieces
+        # already carry.  A bound found by fit rather than by the pcurve is a
+        # guess; keep it for the plain four-edge domain where the count is the
+        # sample count, and leave the stitched sides to the trim path.
+        raise UnsupportedSurface("fitted side is not one trim edge")
+    _order_sides(sides, bounds)
+    return sides
+
+
+def _faces(shape, tolerant=False):
+    """Split every face into its trim loops and, where possible, its iso sides.
+
+    A face that is neither a plane nor a rectangle in its own parameter space
+    cannot be paved, and used to take the whole part off the CAD path.  With
+    ``tolerant`` such a face keeps its loops and gets ``sides = None``: the
+    caller then triangulates it in parameter space instead, which still uses the
+    very boundary samples its neighbours do.  Planes carry ``sides = {}``, so the
+    two cases never collide.
+    """
+    edges = TopTools_IndexedMapOfShape()
+    faces = []
+    for f in _children(shape, TopAbs_FACE, TopoDS.Face_s):
+        surf = BRepAdaptor_Surface(f)
+        reverse = f.Orientation() == TopAbs_REVERSED
+        face = TopoDS.Face_s(f.Oriented(TopAbs_FORWARD))
+        bounds = BRepTools.UVBounds_s(face)
+        loops = _face_loops(face, edges)
+        plane, sides = None, None
+        try:
+            plane = _plane(surf, bounds)
+            if plane is not None:
+                sides = {}
+            else:
+                if len(loops) != 1:
+                    raise UnsupportedSurface("interior trim on curved face")
+                sides = _domain_sides(surf, face, bounds, loops, edges)
+        except UnsupportedSurface:
+            if not tolerant:
+                raise
+            plane, sides = None, None
+        faces.append((plane if plane is not None else surf, bounds, reverse, loops, sides))
+    return faces, edges
+
+
+def _signature(points):
+    # Compare CAD and glTF in the mesh definition's local frame; never join by name.
+    pts = np.round(np.asarray(points, dtype=np.float32).astype(float) * 1e7).astype(
+        "<i8"
+    )
+    return hashlib.sha256(np.unique(pts, axis=0).tobytes()).digest()
+
+
+def capture(shape, faces, candidates):
+    try:
+        if not any(BRepAdaptor_Surface(f).GetType() != GeomAbs_Plane for f in faces):
+            return
+        _faces(shape, tolerant=True)
+        points, count = [], 0
+        for face in faces:
+            loc = TopLoc_Location()
+            mesh = BRep_Tool.Triangulation_s(face, loc)
+            if mesh is None:
+                return
+            trsf = loc.Transformation()
+            points.extend(
+                mesh.Node(i).Transformed(trsf).Coord()
+                for i in range(1, mesh.NbNodes() + 1)
+            )
+            count += mesh.NbTriangles()
+        signature = _signature(np.asarray(points) * 0.001)
+        stream = io.BytesIO()
+        BinTools.Write_s(shape, stream, False, False, BinTools_FormatVersion_CURRENT)
+        data = base64.b64encode(zlib.compress(stream.getvalue())).decode("ascii")
+        group = candidates.setdefault(count, {})
+        if signature in group and group[signature] != data:
+            group[signature] = (
+                None  # Ambiguous overlapping definitions use the mesh fallback.
+            )
+        else:
+            group[signature] = data
+    except CAD_CANDIDATE_ERRORS:
+        return
+
+
+def bind(scene, candidates):
+    bindings = {}
+    for mi, mesh in enumerate(scene.data.get("meshes", [])):
+        # A separately remeshed material would need its neighbours' boundary samples.
+        if len(mesh["primitives"]) != 1:
+            continue
+        prim = mesh["primitives"][0]
+        if prim.get("mode", 4) != 4 or "indices" not in prim:
+            continue
+        pool = candidates.get(scene.data["accessors"][prim["indices"]]["count"] // 3)
+        if pool:
+            data = pool.get(_signature(scene.accessor(prim["attributes"]["POSITION"])))
+            if data:
+                bindings[str(mi)] = data
+    return bindings
+
+
+def _parameters(curve, n, a, b):
+    if curve.GetType() in (GeomAbs_Line, GeomAbs_Circle) or n == 1:
+        return np.linspace(a, b, n + 1)
+    length = GCPnts_AbscissaPoint.Length_s(curve, a, b)
+    if not math.isfinite(length) or length <= _ZERO_LENGTH:
+        # A seam edge can be collapsed to a point in the CAD part.  There is no
+        # arc length to divide, and asking for equal steps raises NotDone and
+        # used to drop the whole part onto the dense triangle reducer.
+        return np.linspace(a, b, n + 1)
+    for tolerance in (1e-7, 1e-5, 1e-3):
+        sampling = GCPnts_UniformAbscissa(curve, n + 1, a, b, tolerance)
+        if sampling.IsDone() and sampling.NbPoints() == n + 1:
+            return np.array([sampling.Parameter(i) for i in range(1, n + 2)])
+    # A nearly closed or wildly parameterised edge can refuse equal steps at any
+    # tolerance; quasi-uniform parameters still land on the curve.
+    from OCP.GCPnts import GCPnts_QuasiUniformAbscissa
+    sampling = GCPnts_QuasiUniformAbscissa(curve, n + 1, a, b)
+    if sampling.IsDone() and sampling.NbPoints() == n + 1:
+        return np.array([sampling.Parameter(i) for i in range(1, n + 2)])
+    raise UnsupportedSurface("arc-length sampling failed")
+
+
+def _turn(vectors):
+    vectors = np.asarray(vectors, dtype=float)
+    lengths = np.linalg.norm(vectors, axis=1)
+    if np.any(lengths <= 1e-15):
+        # A collapsed span (degenerate end or seam) has no tangent.  Reuse the
+        # nearest valid one instead of dropping the whole part; if the curve is
+        # a point there is no bend to count.
+        valid = lengths > 1e-15
+        if not valid.any():
+            return np.zeros(max(len(vectors) - 1, 0))
+        order = np.where(valid, np.arange(len(vectors)), -1)
+        last = np.maximum.accumulate(order)
+        # A stalled stretch before the first valid tangent borrows the first one.
+        last[last < 0] = int(np.argmax(valid))
+        vectors = vectors[last]
+        lengths = np.linalg.norm(vectors, axis=1)
+    unit = vectors / lengths[:, None]
+    return np.arccos(np.clip(np.sum(unit[1:] * unit[:-1], axis=1), -1.0, 1.0))
+
+
+def _curve_count(curve, a, b, angle, small, rough, budget):
+    kind = curve.GetType()
+    if kind == GeomAbs_Line:
+        return 1
+    length = GCPnts_AbscissaPoint.Length_s(curve, a, b)
+    if not math.isfinite(length) or length <= _ZERO_LENGTH:
+        # A collapsed edge has no arc to divide; sampling it only reads the
+        # noise in its derivative, which never settles on a bend count.
+        return 1
+    if kind == GeomAbs_Circle:
+        # For a true circular arc, tangent change is exactly its parameter span.
+        sweep = abs(b - a)
+        for n in range(
+            max(1, math.ceil(sweep / math.radians(0.95 * max(angle, rough)))),
+            budget + 1,
+        ):
+            if sweep / n < math.radians(
+                0.95 * angular_limit(angle, rough, small, length / n)
+            ):
+                return n
+    else:
+        n = 1
+        previous = float("inf")
+        stalled = 0
+        while n <= budget:
+            params = _parameters(curve, 4 * n, a, b)
+            point, tangent = gp_Pnt(), gp_Vec()
+            vectors = []
+            for t in params:
+                curve.D1(t, point, tangent)
+                vectors.append(tangent.Coord())
+            bend = _turn(vectors).reshape(n, 4).sum(axis=1)
+            peak = float(np.max(bend))
+            limit = math.radians(0.95 * angular_limit(angle, rough, small, length / n))
+            if peak < limit:
+                return n
+            # Same one-crease rule as the surface rows: a single sub-span over
+            # the angle pins the maximum and doubling only moves it along.
+            if n >= 8 and int(np.sum(bend >= limit)) <= 1:
+                return n
+            # A crease is a C0 kink: the tangent jumps by a fixed angle, so
+            # halving the span never reduces the peak bend.  Without this the
+            # loop doubled down to the whole mesh budget and threw the part away
+            # (Hull4 / def 9).  A real curve still halves the bend every step.
+            if peak > previous * 0.995:
+                stalled += 1
+                if stalled >= 2 and n >= 4:
+                    return n
+            else:
+                stalled = 0
+            previous = peak
+            n *= 2
+    raise UnsupportedSurface("curve exceeds the source mesh budget")
+
+
+def _iso(surf, bounds, axis, cross_fraction):
+    (u0, u1), (v0, v1) = np.reshape(bounds, (2, 2))
+    geometry = surf.Surface().Surface()
+    line = (
+        geometry.VIso(v0 + (v1 - v0) * cross_fraction)
+        if axis == 0
+        else geometry.UIso(u0 + (u1 - u0) * cross_fraction)
+    )
+    a, b = (u0, u1) if axis == 0 else (v0, v1)
+    return GeomAdaptor_Curve(line, a, b), a, b
+
+
+def _surface_points(surf, us, vs, reverse, report=False):
+    """Points and unit normals; ``report`` also returns the guessed normals.
+
+    A sample that sits on a degenerate row of the surface has no tangent plane.
+    The value written there comes from the one-sided limit, and across a fold that
+    limit points the other way: on Hull4's bow the last sample of an iso line
+    reads 119 deg away from its neighbour on a surface that is otherwise smooth.
+    Callers that count how many cells a direction needs have to know which
+    samples are guesses, or they refine the whole face chasing that phantom.
+    ``report`` adds that mask and the derivative magnitudes, from which the
+    caller reads how wide the face is at each sample.
+    """
+    p, du, dv = gp_Pnt(), gp_Vec(), gp_Vec()
+    pts, normals, speeds = [], [], []
+    for u, v in zip(us, vs):
+        surf.D1(float(u), float(v), p, du, dv)
+        pts.append(p.Coord())
+        normals.append(du.Crossed(dv).Coord())
+        speeds.append((du.Magnitude(), dv.Magnitude()))
+    lengths = np.asarray(speeds)
+    normals = np.asarray(normals)
+    guessed = np.zeros(len(normals), dtype=bool)
+    magnitudes = np.linalg.norm(normals, axis=1)
+    if np.any(magnitudes < 1e-14):
+        # A trimmed face can touch a degenerate row of its surface at a single
+        # sample -- u = 1.0 on a BSpline whose last row collapses.  The tangent
+        # plane is undefined at that one point, the face is not: failing here
+        # used to sink the whole part, and because the retry halves the angular
+        # step the estimate then quadrupled until the part fell back to dense
+        # triangles.
+        #
+        # Take the one-sided limit instead of failing: step a little way into
+        # the parameter domain and ask for the derivative there.  Borrowing the
+        # nearest sample's normal is not good enough -- across a fold it points
+        # the other way, and the 17 triangles that touch it then get flipped by
+        # the trim mesh and fail the winding guard.
+        valid = magnitudes >= 1e-14
+        if valid.sum() < 1 or valid.sum() * 4 < len(magnitudes):
+            raise UnsupportedSurface("singular surface normal")
+        uu, vv = np.asarray(us, float), np.asarray(vs, float)
+        span_u = max(float(np.ptp(uu)), 1e-12)
+        span_v = max(float(np.ptp(vv)), 1e-12)
+        good = np.flatnonzero(valid)
+        for i in np.flatnonzero(~valid):
+            u, v = float(uu[i]), float(vv[i])
+            found = None
+            for step in (1e-4, 1e-3, 1e-2):
+                for du_, dv_ in (
+                    (-span_u * step, 0.0), (span_u * step, 0.0),
+                    (0.0, -span_v * step), (0.0, span_v * step),
+                ):
+                    surf.D1(u + du_, v + dv_, p, du, dv)
+                    side = du.Crossed(dv).Coord()
+                    if np.linalg.norm(side) >= 1e-14:
+                        found = side
+                        break
+                if found is not None:
+                    break
+            if found is None:
+                near = int(
+                    np.argmin(((uu[good] - u) / span_u) ** 2
+                              + ((vv[good] - v) / span_v) ** 2)
+                )
+                found = normals[good[near]]
+            normals[i] = found
+            guessed[i] = True
+        magnitudes = np.linalg.norm(normals, axis=1)
+    unit = normals * ((-1 if reverse else 1) / magnitudes[:, None])
+    if report:
+        return np.asarray(pts), unit, guessed, lengths
+    return np.asarray(pts), unit
+
+
+def _transverse(surf, bounds, axis, fraction):
+    """Width of the face across ``axis`` at the samples of one iso line.
+
+    ``axis`` is the direction being walked, so the width comes from the
+    derivative of the other one, scaled by that direction's parameter span.
+    """
+    other = bounds[(1 - axis) * 2 : (1 - axis) * 2 + 2]
+    curve, a, b = _iso(surf, bounds, axis, fraction)
+    ts = _parameters(curve, 8, a, b)
+    across = other[0] + fraction * (other[1] - other[0])
+    fixed = np.full_like(ts, across)
+    try:
+        _, _, _, speed = _surface_points(
+            surf, ts if axis == 0 else fixed, fixed if axis == 0 else ts, False,
+            report=True,
+        )
+    except UnsupportedSurface:
+        # A row with no tangent plane anywhere along it is the sliver case taken
+        # to its limit: report it as zero wide so it cannot vote.
+        return np.zeros(len(ts))
+    return speed[:, 1 - axis] * (other[1] - other[0])
+
+
+def _axis_count(surf, bounds, axis, policy, budget, tag=-1):
+    angle, small, rough = policy
+    count = 1
+    # A row of the face that has collapsed to a sliver has no tangent plane worth
+    # reading: on Hull4's bow the u direction narrows to 0.18 mm at the tip and
+    # its normal spins 119 deg in the last hundredth of the row.  Counting that
+    # as a bend refined the whole face to 64 columns by 64 rows, which is what
+    # flattened the bow and turned the deck edge into a staircase.  Samples
+    # narrower than a hundredth of the face's own width say nothing about how
+    # many cells the direction needs.
+    width = [
+        float(np.median(_transverse(surf, bounds, axis, fraction)))
+        for fraction in (0.0, 0.5, 1.0)
+    ]
+    floor = 1e-2 * max(width)
+    for fraction in (0.0, 0.5, 1.0):
+        curve, a, b = _iso(surf, bounds, axis, fraction)
+        narrow = width[int(fraction * 2)]
+        n = _curve_count(curve, a, b, *policy, budget)
+        while n <= budget:
+            ts = _parameters(curve, 2 * n, a, b)
+            # A pole end has a zero-length tangent, so the surface normal there is
+            # undefined; count from just inside it instead.
+            span = b - a
+            if span:
+                ts = np.clip(ts, a + span * 1e-7, b - span * 1e-7)
+            other = bounds[(1 - axis) * 2 : (1 - axis) * 2 + 2]
+            across = other[0] + fraction * (other[1] - other[0])
+            # The isoparametric line needed for counting may itself lie on a pole
+            # latitude, where the surface normal vanishes; nudge it just inside.
+            if fraction in (0.0, 1.0) and other[1] != other[0]:
+                across += (other[1] - other[0]) * 1e-7 * (1 if fraction == 0.0 else -1)
+            fixed = np.full_like(ts, across)
+            pts, norm, guessed, speed = _surface_points(
+                surf, ts if axis == 0 else fixed, fixed if axis == 0 else ts, False,
+                report=True,
+            )
+            span = np.linalg.norm(np.diff(pts, axis=0), axis=1).reshape(n, 2).sum(1)
+            step = np.rad2deg(_turn(norm))
+            if guessed.any() or narrow <= floor:
+                # A guessed normal has no tangent plane behind it, so the jump
+                # into or out of it is not a bend of the surface -- and a row
+                # that lies in a sliver is all guess, whatever the formula
+                # returned.  Either way its turn is not a reason to subdivide.
+                thin = speed[:, 1 - axis] * (other[1] - other[0]) < floor
+                drop = guessed | thin if narrow > floor else np.ones(len(step) + 1, bool)
+                step = np.where(drop[:-1] | drop[1:], 0.0, step)
+            turn = step.reshape(n, 2).sum(1)
+            limit = np.where((small > 0) & (span < small), max(angle, rough), angle)
+            # MoI's mesher takes an angle and a distance: the step stops at
+            # whichever comes first.  Only the angle was implemented, so a 9.5 m
+            # hull at 12 deg came out at 9.5k triangles against the source's
+            # 232k -- a visibly faceted boat.
+            chord = float(os.environ.get("FB_CHORD_MM", "0")) / 1000.0
+            if chord > 0:
+                sag = 0.5 * span * np.tan(np.radians(turn) / 4.0)
+                if np.all(turn <= limit + 1e-9) and np.all(sag <= chord + 1e-12):
+                    break
+            elif np.all(turn <= limit + 1e-9):
+                break
+            # One cell over the angle is a crease or a rolled lip, not a reason
+            # to divide the whole face again: on Hull4's bow a single cell keeps
+            # 88 deg at every step, and chasing it took the patch to 32 by 32
+            # cells where MoI paves 7.  A face whose body is too coarse still has
+            # many cells over the angle and keeps refining.
+            if n >= 8 and int((turn > limit + 1e-9).sum()) <= 1:
+                break
+            # A crease crossing this iso line puts the whole tangent jump into one
+            # or two spans.  Subdividing only walks the jump down the range; on
+            # Hull4 (def 9) the peak fell from 70 deg to 22 deg in 131k spans and
+            # never reached the angle limit.  Judge the line by its body then.
+            if n >= 8 and turn.size >= 16 and np.percentile(turn, 95) <= np.max(limit) + 1e-9:
+                break
+            if os.environ.get("FB_DEBUG_AXIS"):
+                print("  face=%d axis=%d frac=%.1f n=%d peak=%.2f bad=%d/%d p95=%.2f span=%.5f"
+                      % (tag, axis, fraction, n, float(np.max(turn)),
+                         int((turn > limit + 1e-9).sum()), n,
+                         float(np.percentile(turn, 95)),
+                         float(np.mean(span))), file=__import__("sys").stderr)
+            n *= 2
+        if n > budget:
+            if os.environ.get("FB_DEBUG_AXIS"):
+                print("AXIS axis=%d frac=%.1f n=%d turn=%.2f limit=%.2f span=%.4f"
+                      % (axis, fraction, n, float(np.max(turn)), float(np.max(limit)),
+                         float(np.max(span))), file=__import__("sys").stderr)
+            raise UnsupportedSurface("normal variation exceeds mesh budget")
+        count = max(count, n)
+    return count
+
+
+def _paving_axes(surf):
+    """In-plane frame the paving is expressed in.
+
+    MoI paves each face in that face's own parameter frame, and the two sides of
+    a plate carry opposite normals, so their supercell phases really are
+    different — the export shows it (cells at 65.57..75.18 on one side and at
+    70.18..80.18 on the other).  The frame therefore has to come from the surface
+    itself, not from a world-canonical choice.
+    """
+    frame = surf.Position()
+    origin = np.asarray(frame.Location().Coord(), dtype=float)
+    xu = np.asarray(frame.XDirection().Coord(), dtype=float)
+    yv = np.asarray(frame.YDirection().Coord(), dtype=float)
+    return xu, yv, origin
+
+
+def _plane_uv(surf, points):
+    """Project points onto the paving frame of the plane."""
+    u, v, origin = _paving_axes(surf)
+    rel = np.asarray(points, dtype=float) - origin
+    return np.column_stack([rel @ u, rel @ v])
+
+
+def _paving_shift(reverse):
+    """Lattice phase offset of one face, relative to its own parameter frame.
+
+    MoI paves each face in that face's frame, and the two sides of a plate are
+    oriented oppositely, so their paving comes out half a cell apart.  The offset
+    is read from the environment while that reading is being verified.
+    """
+    if reverse:
+        return ""
+    return os.environ.get("FB_BACK_SHIFT", "")
+
+
+def _raise_paving_edges(faces, counts, edges, extras):
+    """Cut the CAD edges of a trimmed plane exactly where a paving line meets it.
+
+    The cell outline and the walls around it share their samples, so a paving
+    line that runs into an edge needs a vertex on that edge: the cell ring enters
+    there, and a wall face that keeps its own single segment would leave a
+    T-junction.  The crossing is written as an explicit curve parameter, solved on
+    the curve itself so an opening's rounded corner is handled too — a chord
+    intersection would land where the arc never goes.
+    """
+    for surf, bounds, reverse, loops, sides in faces:
+        if sides is None:
+            # A face meshed in its own parameter space has no paving lines and no
+            # plane frame to express them in.
+            continue
+        if sides or len(loops) < 2:
+            continue
+        rings, ends = [], []
+        for loop in loops:
+            ring, spans = [], []
+            for key, _ in loop:
+                curve = BRepAdaptor_Curve(TopoDS.Edge_s(edges.FindKey(key)))
+                pair = _plane_uv(
+                    surf,
+                    [
+                        curve.Value(curve.FirstParameter()).Coord(),
+                        curve.Value(curve.LastParameter()).Coord(),
+                    ],
+                )
+                ring.append(pair[0])
+                spans.append((key, pair))
+            rings.append(np.vstack(ring))
+            ends.append(spans)
+        areas = [
+            abs(float(np.cross(r - r.mean(0), np.roll(r - r.mean(0), -1, axis=0)).sum()))
+            for r in rings
+        ]
+        outer = int(np.argmax(areas))
+        holes = [r for i, r in enumerate(rings) if i != outer]
+        lattice = _opening_lattice(holes, _paving_shift(reverse))
+        if lattice is not None:
+            lines = _lattice_lines(
+                lattice, rings[outer].min(axis=0), rings[outer].max(axis=0)
+            )
+        elif os.environ.get("FB_CENTRE_LINES"):
+            lines = _centre_lines(holes)
+        elif os.environ.get("FB_RIM_LINES"):
+            # The cell rings are built on the openings' extents, so the outline
+            # needs a sample wherever one of those lines meets it — otherwise the
+            # cell edge has a vertex the wall face never sees.
+            lines = _rim_lines(holes, rings[outer].min(axis=0), rings[outer].max(axis=0))
+        else:
+            continue
+        if lines is None:
+            continue
+        flat = np.vstack(rings)
+        spread = float(np.ptp(np.ptp(flat, axis=0)))
+        # Same margin the cutter uses: a line closer than this to an outline
+        # vertex counts as passing through it and must not add a sample either.
+        margin = 1e-4 * max(spread, 1.0)
+        for spans in ends:
+            for key, _ in spans:
+                curve = BRepAdaptor_Curve(TopoDS.Edge_s(edges.FindKey(key)))
+                # A supercell line normally runs through the opening slots, which
+                # are straight, so an arc sees no crossing and nothing is added.
+                # Where a line does clip a rounded corner or a rounded opening the
+                # sample has to be written: without it the cutter refuses the whole
+                # line (a cut point on the trim has no counterpart on the wall) and
+                # the partition loses that line silently.  The crossing is solved on
+                # the curve, so it lands on the arc and not on its chord.
+                wanted = _edge_crossings(curve, lines, surf, margin)
+                if not wanted:
+                    continue
+                unique = []
+                for t in sorted({round(v, 12) for v in wanted}):
+                    point = curve.Value(t).Coord()
+                    if all(
+                        np.linalg.norm(np.subtract(point, curve.Value(u).Coord()))
+                        > 0.02
+                        for u in unique
+                    ):
+                        unique.append(t)
+                if unique and counts.get(key, 0) < len(unique) + 1:
+                    extras[key] = unique
+                    counts[key] = len(unique) + 1
+
+
+def _edge_crossings(curve, lines, surf, margin=0.0, samples=33, rounds=40):
+    """Curve parameters where the edge passes through a paving line.
+
+    The parameter is solved on the curve itself, not on its chord: an opening's
+    corner is an arc, and the chord meets the line where the arc never goes.  A
+    coarse sweep brackets each crossing and bisection refines it, so the point is
+    a genuine CAD parameter both the plane and the wall face can share.
+    """
+    first, last = curve.FirstParameter(), curve.LastParameter()
+    ts = np.linspace(first, last, samples)
+    uv = _plane_uv(surf, [curve.Value(float(t)).Coord() for t in ts])
+    out = []
+    for axis in (0, 1):
+        low, high = float(uv[:, axis].min()), float(uv[:, axis].max())
+        if high - low <= 0:
+            continue
+        for value in lines[axis]:
+            if not low + margin < value < high - margin:
+                continue
+            side = uv[:, axis] - value
+            for k in range(samples - 1):
+                if side[k] == 0.0:
+                    continue
+                if (side[k] < 0.0) == (side[k + 1] < 0.0):
+                    continue
+                lo, hi = float(ts[k]), float(ts[k + 1])
+                low_side = side[k] < 0.0
+                for _ in range(rounds):
+                    mid = 0.5 * (lo + hi)
+                    probe = _plane_uv(surf, [curve.Value(mid).Coord()])[0, axis]
+                    if (probe < value) == low_side:
+                        lo = mid
+                    else:
+                        hi = mid
+                out.append(0.5 * (lo + hi))
+    return out
+
+
+def _edge_samples(edge, n, params=None):
+    curve = BRepAdaptor_Curve(TopoDS.Edge_s(edge))
+    if params is None:
+        ts = _parameters(curve, n, curve.FirstParameter(), curve.LastParameter())
+    else:
+        ts = [curve.FirstParameter(), *params, curve.LastParameter()]
+    pts = np.array([curve.Value(float(t)).Coord() for t in ts])
+    # Repeated faces and distinct edges meeting a corner use the same CAD vertex.
+    from OCP.TopExp import TopExp
+
+    forward = TopoDS.Edge_s(edge.Oriented(TopAbs_FORWARD))
+    for i, vertex in (
+        (0, TopExp.FirstVertex_s(forward)),
+        (-1, TopExp.LastVertex_s(forward)),
+    ):
+        if not vertex.IsNull():
+            pts[i] = BRep_Tool.Pnt_s(vertex).Coord()
+    return pts
+
+
+_PLANE_CELL_TRIANGLES = 100
+
+# Scratch counter for FB_DUMP_TRIS; one file per planar face so the largest can
+# be recognised without guessing which face was dumped last.
+_DUMP_COUNT = [0]
+
+
+def _merge_sides(labels, neighbours, limit):
+    """Join neighbouring cells that lie on the same side of their openings.
+
+    MoI's planar faces run along a row of openings instead of wrapping a single
+    one, so cells on the same side are welded until the piece reaches a face
+    size comparable to MoI's.  Cells on opposite sides never meet, which keeps
+    every opening outline intact.
+    """
+    parent = list(range(int(labels.max()) + 1))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    size = collections.Counter(labels.tolist())
+    shared = {}
+    for row, group in enumerate(labels.tolist()):
+        for near in neighbours[row]:
+            if near > row and labels[near] != group:
+                key = (min(group, int(labels[near])), max(group, int(labels[near])))
+                shared[key] = shared.get(key, 0) + 1
+    for (a, b), _ in sorted(shared.items(), key=lambda kv: -kv[1]):
+        ra, rb = find(a), find(b)
+        if ra == rb or (ra % 2) != (rb % 2):
+            continue
+        if size[ra] + size[rb] > limit:
+            continue
+        parent[rb] = ra
+        size[ra] += size[rb]
+    roots = np.array([find(i) for i in range(len(parent))], dtype=np.int64)
+    return roots[labels]
+
+
+def _repair_islands(labels, neighbours):
+    """Fold disconnected fragments onto the neighbouring cell that borders them most.
+
+    The nearest-opening split is purely geometric, so it can leave a cell split in
+    two by a pinch in the trim.  A cell has to close as one ring, so every stray
+    fragment is handed to the neighbour sharing most of its border.
+    """
+    labels = labels.copy()
+    for _ in range(6):
+        moved = 0
+        for group in np.unique(labels).tolist():
+            rows = np.flatnonzero(labels == group).tolist()
+            if len(rows) < 2:
+                continue
+            index = {row: i for i, row in enumerate(rows)}
+            parent = list(range(len(rows)))
+
+            def find(x):
+                while parent[x] != x:
+                    parent[x] = parent[parent[x]]
+                    x = parent[x]
+                return x
+
+            for row in rows:
+                for near in neighbours[row].tolist():
+                    if near >= 0 and int(labels[near]) == group:
+                        left, right = find(index[row]), find(index[int(near)])
+                        if left != right:
+                            parent[right] = left
+            roots = collections.Counter(find(i) for i in range(len(rows)))
+            if len(roots) == 1:
+                continue
+            keep = roots.most_common(1)[0][0]
+            for i, row in enumerate(rows):
+                if find(i) == keep:
+                    continue
+                votes = collections.Counter()
+                for near in neighbours[row].tolist():
+                    if near >= 0 and int(labels[near]) != group:
+                        votes[int(labels[near])] += 1
+                if votes:
+                    labels[row] = votes.most_common(1)[0][0]
+                    moved += 1
+        if not moved:
+            break
+    return labels
+
+
+def _merge_pockets(labels, neighbours, limit):
+    """Weld neighbouring half-opening cells into one pocket.
+
+    A cell here is one opening's upper or lower half.  MoI's planar faces are the
+    pockets *between* two rows of openings, so a face normally holds the lower
+    half of one opening plus the upper half of its neighbour: opposite halves have
+    to be allowed to meet.  ``limit`` caps how many halves one face may collect,
+    which keeps a weld from swallowing a whole row.
+    """
+    parent = list(range(int(labels.max()) + 1))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    size = collections.Counter(labels.tolist())
+    halves = {i: 1 for i in range(len(parent))}
+    shared = {}
+    for row, group in enumerate(labels.tolist()):
+        for near in neighbours[row]:
+            if near > row and labels[near] != group:
+                key = (min(group, int(labels[near])), max(group, int(labels[near])))
+                shared[key] = shared.get(key, 0) + 1
+    for (a, b), _ in sorted(shared.items(), key=lambda kv: -kv[1]):
+        ra, rb = find(a), find(b)
+        if ra == rb:
+            continue
+        if halves[ra] + halves[rb] > limit:
+            continue
+        if size[ra] + size[rb] > 12 * limit:
+            continue
+        parent[rb] = ra
+        size[ra] += size[rb]
+        halves[ra] += halves[rb]
+    roots = np.array([find(i) for i in range(len(parent))], dtype=np.int64)
+    return roots[labels]
+
+
+def _ring_closes(corners):
+    """True when one triangle group has a single closed boundary ring."""
+    directed = collections.Counter()
+    for a, b in np.vstack(
+        (corners[:, [0, 1]], corners[:, [1, 2]], corners[:, [2, 0]])
+    ).tolist():
+        directed[(a, b)] += 1
+    border = {}
+    for (a, b), uses in directed.items():
+        if uses == 1 and (b, a) not in directed:
+            border[a] = b
+    if len(border) < 3:
+        return False
+    start = next(iter(border))
+    vertex = border.pop(start)
+    steps = 1
+    while vertex != start:
+        if vertex not in border:
+            return False
+        vertex = border.pop(vertex)
+        steps += 1
+    return not border and steps >= 3
+
+
+def _triangle_neighbours(tri):
+    """Adjacent triangle per side, -1 when the side lies on the trim boundary."""
+    out = np.full(tri.shape, -1, dtype=np.int64)
+    seen = {}
+    for index, corners in enumerate(tri.tolist()):
+        for side in range(3):
+            a, b = corners[side], corners[(side + 1) % 3]
+            key = (a, b) if a < b else (b, a)
+            other = seen.pop(key, None)
+            if other is None:
+                seen[key] = (index, side)
+            else:
+                out[index, side] = other[0]
+                out[other[0], other[1]] = index
+    return out
+
+
+_LATTICE_MIN_OPENINGS = 6
+
+
+def _cluster(values, tol):
+    """Split values into runs wherever the sorted gap exceeds ``tol``."""
+    order = np.argsort(values)
+    ordered = values[order]
+    breaks = np.flatnonzero(np.diff(ordered) > tol) + 1
+    return [chunk for chunk in np.split(order, breaks) if len(chunk)]
+
+
+def _nearest_multiple(values, step, origin):
+    """Distance from each value to the nearest ``origin + k * step``."""
+    residual = (values - origin) / float(step) + 0.5
+    return np.abs(residual - np.floor(residual) - 0.5) * abs(float(step))
+
+
+def _ring_centre(ring):
+    """Area centroid of a closed polygon, independent of how it was sampled.
+
+    The mean of the ring's points is not the centre of an opening: the same
+    hexagon divided into 7 points on one face and 8 on the other moves that mean
+    by 0.23 mm.  The paving lines are then derived from a shifted centre and no
+    longer touch the openings, so ``_line_spans`` drops every one of them and
+    half the cells merge — exactly the 13-versus-26 ring count on the two sides
+    of the back honeycomb plate.  The shoelace centroid is exact for the polygon
+    however its edges are split into points.
+    """
+    points = np.asarray(ring, dtype=float)
+    nxt = np.roll(points, -1, axis=0)
+    cross = points[:, 0] * nxt[:, 1] - nxt[:, 0] * points[:, 1]
+    area = float(cross.sum())
+    if abs(area) < 1e-12:
+        return points.mean(0)
+    return np.array(
+        [
+            float(((points[:, 0] + nxt[:, 0]) * cross).sum()),
+            float(((points[:, 1] + nxt[:, 1]) * cross).sum()),
+        ]
+    ) / (3.0 * area)
+
+
+def _opening_lattice(holes, shift=""):
+    """Orthorhombic supercell of a regular opening field.
+
+    MoI does not give every opening a face of its own; it paves the trimmed
+    plane with the fundamental cell of the opening array.  On a staggered
+    field that supercell is one column pitch wide and two row pitches tall, its
+    X lines run through the centres of one row parity and its Z lines through
+    the equators of the other.  Every opening then lands on exactly two cell
+    lines, so it is cut in half once and its two halves belong to two different
+    faces — the count ``faces per opening = 2`` the export shows, together with
+    the equator vertices MoI adds on the untouched sides.
+
+    Returns ``(width, height, x0, z0)`` in plane UV, or ``None`` when the field
+    is too sparse or too irregular for that reading to be safe.
+    """
+    centres = np.array([_ring_centre(h) for h in holes])
+    if len(centres) < _LATTICE_MIN_OPENINGS:
+        return None
+    spread = float(np.ptp(centres[:, 1]))
+    groups = _cluster(centres[:, 1], max(1e-3, 0.02 * spread)) if spread > 0 else [np.arange(len(centres))]
+    if len(groups) < 2:
+        return None
+    row_z = np.array([float(centres[g, 1].mean()) for g in groups])
+    row_gap = np.diff(row_z)
+    pitch_z = float(np.median(row_gap))
+    if pitch_z <= 0 or float(np.abs(row_gap - pitch_z).max()) > 0.25 * pitch_z:
+        return None
+
+    pitches = []
+    for group in groups:
+        xs = np.sort(centres[group, 0])
+        if len(xs) < 2:
+            continue
+        pitches.append(float(np.median(np.diff(xs))))
+    if not pitches:
+        return None
+    pitch_x = float(np.median(pitches))
+    if pitch_x <= 0 or max(abs(p - pitch_x) for p in pitches) > 0.25 * pitch_x:
+        return None
+
+    # Columns of one row parity sit on the X lines, the other parity straddles
+    # them; rows of one parity carry the Z lines through their equators.  The
+    # export fixes X lines on the parity of the lowest row, Z lines on the next.
+    if len(groups) < 2:
+        return None
+    x0 = float(centres[groups[0], 0].min())
+    z0 = float(row_z[1])
+    half = 0.5 * pitch_x
+    if float(_nearest_multiple(centres[:, 0], half, x0).max()) > 0.15 * pitch_x:
+        return None
+    if float(_nearest_multiple(centres[:, 1], pitch_z, z0).max()) > 0.15 * pitch_z:
+        return None
+    phase = shift + os.environ.get("FB_PHASE", "")
+    if "x" in phase or "f" in phase:
+        x0 += 0.5 * pitch_x
+    if "z" in phase or "f" in phase:
+        z0 -= pitch_z
+    return (pitch_x, 2.0 * pitch_z, x0, z0)
+
+
+def _line_spans(lattice, holes, low, high):
+    """Where each paving line actually exists.
+
+    A paving line separates openings, so it only runs over the stretch where some
+    opening reaches it; past the last opening there is nothing to separate and
+    the line stops.  Its end has to land on a crossing line, otherwise the cell on
+    the other side would keep a T-junction, so the span is rounded outward to the
+    neighbouring line.  The honeycomb plate shows why this matters: its right-hand
+    strip has no opening, so the horizontal lines stop at the last vertical line
+    and the strip becomes one tall cell.
+    """
+    width, height, x0, z0 = lattice
+    xs = []
+    first = math.ceil((low[0] - width - x0) / width - 1e-9)
+    last = math.floor((high[0] + width - x0) / width + 1e-9)
+    xs = [x0 + k * width for k in range(first, last + 1)]
+    first = math.ceil((low[1] - height - z0) / height - 1e-9)
+    last = math.floor((high[1] + height - z0) / height + 1e-9)
+    zs = [z0 + k * height for k in range(first, last + 1)]
+
+    def touches(value, holes, axis):
+        return any(h[:, axis].min() - 1e-9 <= value <= h[:, axis].max() + 1e-9 for h in holes)
+
+    # Only the lines that separate something exist at all; a span end has to land
+    # on one of those, never on a line that itself was dropped, or the region leaks
+    # around the corner and two cells become one.
+    live_x = [v for v in xs if touches(v, holes, 0)]
+    live_z = [v for v in zs if touches(v, holes, 1)]
+
+    def reach(values, span, holes, axis, other):
+        out = []
+        for value in values:
+            if not touches(value, holes, axis):
+                continue
+            touch = [h for h in holes if h[:, axis].min() - 1e-9 <= value <= h[:, axis].max() + 1e-9]
+            lo = min(float(h[:, other].min()) for h in touch)
+            hi = max(float(h[:, other].max()) for h in touch)
+            below = [v for v in span if v <= lo + 1e-9]
+            above = [v for v in span if v >= hi - 1e-9]
+            # No line outside the openings means the span runs to the face edge:
+            # the strip between the last opening and the outline is still material
+            # the line has to divide.
+            lo = max(below) if below else low[other]
+            hi = min(above) if above else high[other]
+            if axis == 0 and os.environ.get("FB_FULL_VERTICAL"):
+                lo, hi = low[other], high[other]
+            out.append((float(value), float(lo), float(hi)))
+        return out
+
+    spans = list(reach(xs, live_z, holes, 0, 1))      # vertical lines
+    spans = [(0, v, lo, hi) for v, lo, hi in spans]
+    spans += [(1, v, lo, hi) for v, lo, hi in reach(zs, live_x, holes, 1, 0)]
+
+    # A line ends on a crossing line, so that line has to reach the same point;
+    # otherwise the region leaks around the corner and two cells become one.  One
+    # pass of "extend the partner to cover me" is enough for a lattice, and it is
+    # repeated a couple of times in case an extension makes a new end.
+    for _ in range(12):
+        index = {(axis, round(value, 6)): k for k, (axis, value, _, _) in enumerate(spans)}
+        changed = False
+        for axis, value, lo, hi in list(spans):
+            for end in (lo, hi):
+                partner = index.get((1 - axis, round(float(end), 6)))
+                if partner is None:
+                    continue
+                pa, pv, plo, phi = spans[partner]
+                if value < plo - 1e-9:
+                    plo, changed = value, True
+                elif value > phi + 1e-9:
+                    phi, changed = value, True
+                spans[partner] = (pa, pv, plo, phi)
+        if not changed:
+            break
+    return [sp for sp in spans if sp[0] == 0], [sp for sp in spans if sp[0] == 1]
+
+
+def _cut_spans(plane, pos, tri, spans, bounds=()):
+    """Cut the triangulation along the segments of the paving lines."""
+    uv = _plane_uv(plane, pos)
+    spread = float(np.ptp(uv.max(axis=0) - uv.min(axis=0)))
+    tol = 1e-7 * max(spread, 1.0)
+    points = [np.array(p, dtype=float) for p in uv]
+    index = {}
+    for i, p in enumerate(points):
+        index.setdefault(_coordinate_key(p), i)
+    tris = [tuple(int(v) for v in row) for row in tri]
+    # A cut point on the face boundary has no counterpart on the wall face, so the
+    # spans are kept a hair inside it; the ring already carries those points as
+    # CAD samples written into the edge.
+    guard = None
+    snapper = None
+    if bounds:
+        rings = [_plane_uv(plane, ring) for ring in bounds]
+        seg_a = np.vstack([r for r in rings])
+        seg_b = np.vstack([np.roll(r, -1, axis=0) for r in rings])
+        reach = 1e-4 * max(spread, 1.0)
+        ring_pts = np.asarray(seg_a, dtype=float)
+
+        def snapper(point):
+            gap = np.linalg.norm(ring_pts - point, axis=1)
+            best = int(gap.argmin())
+            if gap[best] > reach:
+                return None
+            return index.get(_coordinate_key(ring_pts[best]))
+
+        def guard(point):
+            span_v = seg_b - seg_a
+            t = np.clip(
+                ((point - seg_a) * span_v).sum(1) / np.maximum((span_v * span_v).sum(1), 1e-30),
+                0.0, 1.0,
+            )
+            offset = point - (seg_a + t[:, None] * span_v)
+            return bool(np.linalg.norm(offset, axis=1).min() < reach)
+
+    for axis, value, lo, hi in spans:
+        other = 1 - axis
+        keep, drop = [], []
+        for row in tris:
+            centre = float(np.mean([points[v][other] for v in row]))
+            (keep if lo - 1e-9 <= centre <= hi + 1e-9 else drop).append(row)
+        if not keep:
+            continue
+        points, split, refused = _cut_line(
+            points, index, keep, axis, value, tol, guard, snapper
+        )
+        if refused:
+            continue
+        tris = drop + list(split)
+    plane_uv = np.asarray(points, dtype=float)
+    xu, yv, origin = _paving_axes(plane)
+    added = origin + plane_uv[len(pos):, :1] * xu + plane_uv[len(pos):, 1:] * yv
+    flat = np.vstack([pos, added]) if len(added) else np.asarray(pos, dtype=float)
+    return flat, np.asarray(tris, dtype=np.int64)
+
+
+def _lattice_labels(middle, lattice):
+    """Cell index of every triangle centre under the opening-field supercell."""
+    width, height, x0, z0 = lattice
+    ix = np.floor((middle[:, 0] - x0) / width + 1e-9).astype(np.int64)
+    iz = np.floor((middle[:, 1] - z0) / height + 1e-9).astype(np.int64)
+    key = (ix - ix.min()) * (int(iz.max() - iz.min()) + 1) + (iz - iz.min())
+    return np.unique(key, return_inverse=True)[1].astype(np.int64)
+
+
+def _lattice_lines(lattice, low, high):
+    """Absolute paving lines of a supercell around the domain extent.
+
+    The range is widened by one pitch on each side so that two callers reading
+    the extent from slightly different point sets still produce the same list.
+    Lines outside the domain are dropped later, so the surplus costs nothing —
+    while a list that differs by one line leaves a cut point without a matching
+    sample on the wall and opens an edge in export.
+    """
+    width, height, x0, z0 = lattice
+    out = []
+    for axis, step, phase in ((0, width, x0), (1, height, z0)):
+        first = math.ceil((low[axis] - step - phase) / step - 1e-9)
+        last = math.floor((high[axis] + step - phase) / step + 1e-9)
+        out.append([phase + k * step for k in range(first, last + 1)])
+    return out
+
+
+def _centre_lines(holes):
+    """Paving lines through the centres of the openings, as MoI's fill uses.
+
+    On an irregular field MoI does not use a lattice, yet its planar cells are
+    still bounded by lines that run through opening centres: on the front panel
+    every vertical boundary sits on an opening's centre and five of six
+    horizontal ones do too.  An opening much larger than its neighbours — a
+    window in a perforated panel — does not contribute a line, the fill crosses
+    it instead of splitting it.
+    """
+    if len(holes) < 4:
+        return None
+    boxes = np.array(
+        [[h[:, 0].min(), h[:, 0].max(), h[:, 1].min(), h[:, 1].max()] for h in holes]
+    )
+    width = boxes[:, 1] - boxes[:, 0]
+    height = boxes[:, 3] - boxes[:, 2]
+    lines = []
+    for axis, size in ((0, width), (1, height)):
+        typical = float(np.median(size))
+        if typical <= 0:
+            return None
+        centres = 0.5 * (boxes[:, 2 * axis] + boxes[:, 2 * axis + 1])
+        # Screw holes ride the tangent lines of the openings beside them: they are
+        # an order of magnitude smaller, the fill crosses them, and one line each
+        # would shatter the field into one cell per screw.
+        small = float(os.environ.get("FB_CENTRE_SMALL", "0"))
+        if small > 0:
+            centres = centres[size >= small * typical]
+            if len(centres) < 2:
+                return None
+        # Every opening contributes its centre line: an opening the fill crosses
+        # would sit whole inside one cell and leave that cell with a hole, which
+        # a single-ring face cannot express.
+        keep = np.sort(centres)
+        if len(keep) < 2:
+            return None
+        gap = float(os.environ.get("FB_CENTRE_GAP", "0.25")) * typical
+        merged = [float(keep[0])]
+        for value in keep[1:]:
+            if value - merged[-1] > gap:
+                merged.append(float(value))
+            else:
+                merged[-1] = 0.5 * (merged[-1] + float(value))
+        lines.append(merged)
+    return lines
+
+
+def _rim_lines(holes, low, high):
+    """Paving lines on every opening's bounding-box edges.
+
+    An irregular field has no lattice, but MoI still paves it: every opening's
+    left/right and top/bottom extents become global lines, so a round opening
+    ends up tangent to four lines and the four corners left between the circle
+    and its box are their own small faces.  This is what the back panel shows —
+    vertical lines duplicated on both sides of every hole, running the full
+    height — and it needs no pitch to be regular.
+    """
+    if len(holes) < 2:
+        return None
+    boxes = np.array(
+        [[h[:, 0].min(), h[:, 0].max(), h[:, 1].min(), h[:, 1].max()] for h in holes],
+        dtype=float,
+    )
+    tol = 1e-6 * max(float(np.ptp(np.asarray(high) - np.asarray(low))), 1.0)
+
+    def unique(values):
+        values = np.sort(np.asarray(values, dtype=float))
+        out = [float(values[0])]
+        for value in values[1:]:
+            if value - out[-1] > tol:
+                out.append(float(value))
+            else:
+                out[-1] = 0.5 * (out[-1] + float(value))
+        return out
+
+    xs = unique(np.r_[boxes[:, 0], boxes[:, 1]])
+    zs = unique(np.r_[boxes[:, 2], boxes[:, 3]])
+    return xs, zs
+
+
+def _line_labels(middle, lines):
+    """Cell index of every triangle centre under a set of paving lines."""
+    ix = np.searchsorted(np.asarray(lines[0], dtype=float), middle[:, 0], side="right")
+    iz = np.searchsorted(np.asarray(lines[1], dtype=float), middle[:, 1], side="right")
+    key = ix * (int(iz.max()) + 1) + iz
+    return np.unique(key, return_inverse=True)[1].astype(np.int64)
+
+
+def _cut_line(points, index, tris, axis, value, tol, blocked=None, snap=None):
+    """Split every triangle crossing ``axis = value``, sharing the cut points.
+
+    A cell boundary is a straight line, but the source triangulation has no edge
+    along it, so a cell grown from triangle adjacency can only zig-zag around it.
+    Cutting on the line first makes each triangle belong to exactly one cell and
+    the cell outline becomes the straight boundary the export shows.  Cut points
+    are keyed by their edge so both triangles sharing that edge get the identical
+    vertex, and a cut point that lands on an existing vertex is snapped to it
+    instead of becoming a sliver.  A cut point that would land on the face
+    boundary is refused (``blocked``): the neighbouring face has no such vertex,
+    so it would open an edge in the export.
+    """
+    cuts = {}
+
+    def split(i, j, di, dj):
+        key = (i, j) if i < j else (j, i)
+        got = cuts.get(key)
+        if got is not None:
+            return got
+        a, b = points[i], points[j]
+        t = (value - a[axis]) / (b[axis] - a[axis])
+        p = a + t * (b - a)
+        near = index.get(_coordinate_key(p))
+        if near is not None and abs(points[near][axis] - value) <= tol:
+            cuts[key] = near
+            return near
+        if snap is not None:
+            # A crossing a hair away from a sample on the face boundary is that
+            # sample: the wall face only has the sample, so inventing a near
+            # duplicate here would open an edge.
+            got = snap(p)
+            if got is not None:
+                cuts[key] = got
+                return got
+        if blocked is not None and blocked(p):
+            cuts[key] = None
+            return None
+        points.append(p)
+        index[_coordinate_key(p)] = len(points) - 1
+        cuts[key] = len(points) - 1
+        return len(points) - 1
+
+    out = []
+    refused = False
+    for corners in tris:
+        heights = [points[v][axis] - value for v in corners]
+        if min(heights) >= -tol or max(heights) <= tol:
+            out.append(corners)
+            continue
+        pieces = []
+        for low in (True, False):
+            poly = []
+            for k in range(3):
+                i, j = corners[k], corners[(k + 1) % 3]
+                di, dj = heights[k], heights[(k + 1) % 3]
+                if di <= tol if low else di >= -tol:
+                    poly.append(i)
+                if (di < -tol and dj > tol) or (di > tol and dj < -tol):
+                    got = split(i, j, di, dj)
+                    if got is None:
+                        refused = True
+                        break
+                    poly.append(got)
+            if refused:
+                break
+            clean = []
+            for v in poly:
+                if not clean or clean[-1] != v:
+                    clean.append(v)
+            if len(clean) > 2 and clean[0] == clean[-1]:
+                clean.pop()
+            pieces.append(clean)
+        if refused:
+            out.append(corners)
+            continue
+        for clean in pieces:
+            for k in range(1, len(clean) - 1):
+                out.append((clean[0], clean[k], clean[k + 1]))
+    return points, out, refused
+
+
+def _cut_lattice_cells(plane, pos, tri, lines, bounds=()):
+    """Cut a planar triangulation along the paving lines.
+
+    ``lines`` is ``(xs, zs)``: the absolute positions of the perpendicular paving
+    lines, or ``(None, None)`` plus a ``lattice`` tuple through ``_lattice_lines``.
+    """
+    uv = _plane_uv(plane, pos)
+    low, high = uv.min(axis=0), uv.max(axis=0)
+    spread = float(np.ptp(high - low))
+    tol = 1e-7 * max(spread, 1.0)
+    points = [np.array(p, dtype=float) for p in uv]
+    index = {}
+    for i, p in enumerate(points):
+        index.setdefault(_coordinate_key(p), i)
+    tris = [tuple(int(v) for v in row) for row in tri]
+    guard = None
+    snapper = None
+    if bounds:
+        rings = [_plane_uv(plane, ring) for ring in bounds]
+        seg_a = np.vstack([r for r in rings])
+        seg_b = np.vstack([np.roll(r, -1, axis=0) for r in rings])
+        reach = 1e-4 * max(spread, 1.0)
+        ring_pts = np.asarray(seg_a, dtype=float)
+
+        def snapper(point):
+            gap = np.linalg.norm(ring_pts - point, axis=1)
+            best = int(gap.argmin())
+            if gap[best] > reach:
+                return None
+            return index.get(_coordinate_key(ring_pts[best]))
+
+        def guard(point):
+            span = seg_b - seg_a
+            t = np.clip(
+                ((point - seg_a) * span).sum(1)
+                / np.maximum((span * span).sum(1), 1e-30),
+                0.0,
+                1.0,
+            )
+            offset = point - (seg_a + t[:, None] * span)
+            return bool(np.linalg.norm(offset, axis=1).min() < reach)
+
+    for axis, values in enumerate(lines):
+        for value in values:
+            if value <= low[axis] + tol or value >= high[axis] - tol:
+                continue
+            keep = len(points)
+            points, split, refused = _cut_line(points, index, tris, axis, value, tol, guard)
+            if refused:
+                # A cut point on the boundary cannot be shared with the face on
+                # the other side of it, and refusing it per triangle would leave
+                # a T-junction at the other crossing.  A line that runs into the
+                # boundary is a line MoI leaves to the outline, so drop it whole.
+                del points[keep:]
+                index = {_coordinate_key(p): i for i, p in enumerate(points)}
+                if os.environ.get("FB_WIRE_DEBUG"):
+                    print("[cut] refused axis %d at %.3f" % (axis, value))
+            else:
+                tris = split
+    if not tris:
+        return pos, tri
+    plane_uv = np.asarray(points, dtype=float)
+    xu, yv, origin = _paving_axes(plane)
+    added = origin + plane_uv[len(pos):, :1] * xu + plane_uv[len(pos):, 1:] * yv
+    flat = np.vstack([pos, added]) if len(added) else pos
+    cut = np.asarray(tris, dtype=np.int64)
+    keep = _uv_area(plane_uv, cut) > tol * spread
+    return flat, cut[keep] if not keep.all() else cut
+
+
+def _boundary_edges(tri):
+    """Edges of a triangulation that belong to a single triangle."""
+    rows = np.asarray(tri, dtype=np.int64)
+    edges = np.vstack((rows[:, [0, 1]], rows[:, [1, 2]], rows[:, [2, 0]]))
+    edges = np.sort(edges, axis=1)
+    keys, uses = np.unique(edges, axis=0, return_counts=True)
+    return {tuple(int(v) for v in row) for row in keys[uses == 1]}
+
+
+def _cut_lattice_edges(plane, pos, tri, lines, bounds=(), spans=None):
+    """Insert the paving lines into a planar triangulation, edge by edge.
+
+    Splitting one triangle at a time cannot stay consistent when a line passes
+    near a vertex: one side gets a cut point a hair away from the vertex and the
+    piece collapses in single precision, flipping its winding.  Working from the
+    edges instead removes that case by construction — every edge decides once
+    which points sit on it, both triangles sharing the edge read the same list,
+    and the ring built from a triangle's three subdivided sides is convex, so the
+    fan can only produce real triangles.
+    """
+    uv = _plane_uv(plane, pos)
+    low, high = uv.min(axis=0), uv.max(axis=0)
+    spread = float(np.ptp(high - low))
+    # A line passing closer than this to a vertex counts as passing through it:
+    # the sliver it would leave is thinner than the export can resolve, and a cut
+    # point that close to a sample is a sliver the wall cannot follow.
+    tol = 1e-4 * max(spread, 1.0)
+    active = [
+        [float(v) for v in lines[axis] if low[axis] + tol < v < high[axis] - tol]
+        for axis in (0, 1)
+    ]
+    if not active[0] and not active[1]:
+        return pos, tri
+
+    # An edge on the face boundary must not be subdivided here: its crossings are
+    # already vertices, written into the CAD edge so the wall face has them too.
+    # Adding a point on the chord of an arc would put the plane somewhere the wall
+    # never goes and open an edge in export.  The boundary is found from the
+    # triangulation itself — an edge used by a single triangle — because matching
+    # mesh nodes back to the ring by coordinate is exact only as long as the mesher
+    # leaves them untouched, and a node off by a nanometre would silently let the
+    # cut through.
+    outline = _boundary_edges(tri)
+
+    corners = [tuple(int(v) for v in row) for row in tri]
+    cuts = {}
+    for a, b, c in corners:
+        for i, j in ((a, b), (b, c), (c, a)):
+            key = (i, j) if i < j else (j, i)
+            if key in cuts:
+                continue
+            if key in outline:
+                cuts[key] = []
+                continue
+            start, end = uv[key[0]], uv[key[1]]
+            span = end - start
+            found = []
+            for axis in (0, 1):
+                if abs(span[axis]) < 1e-12:
+                    continue
+                lo, hi = sorted((start[axis], end[axis]))
+                if hi - lo <= tol:
+                    continue
+                for value in active[axis]:
+                    if not lo + tol < value < hi - tol:
+                        continue
+                    t = (value - start[axis]) / span[axis]
+                    if not 0.0 < t < 1.0:
+                        continue
+                    if spans is not None:
+                        # The line only exists over the stretch where some opening
+                        # reaches it: past that there is nothing to separate, so a
+                        # crossing outside the span must not be inserted at all.
+                        limits = spans.get((axis, round(float(value), 6)))
+                        if limits is None:
+                            continue
+                        other = start[1 - axis] + t * span[1 - axis]
+                        if not limits[0] - tol <= other <= limits[1] + tol:
+                            continue
+                    found.append(t)
+            cuts[key] = found
+
+    points = [np.array(p, dtype=float) for p in uv]
+    index = {}
+    for i, point in enumerate(points):
+        index.setdefault(_coordinate_key(point), i)
+    for key, found in cuts.items():
+        if not found:
+            continue
+        start, end = uv[key[0]], uv[key[1]]
+        span = end - start
+        made = []
+        for t in found:
+            point = start + t * span
+            known = index.get(_coordinate_key(point))
+            if known is None:
+                points.append(point)
+                known = len(points) - 1
+                index[_coordinate_key(point)] = known
+            if not made or made[-1] != known:
+                made.append(known)
+        cuts[key] = made
+
+    out = []
+    for a, b, c in corners:
+        _fan_triangle(a, b, c, cuts, out)
+    if not out:
+        return pos, tri
+    plane_uv = np.asarray(points, dtype=float)
+    xu, yv, origin = _paving_axes(plane)
+    added = origin + plane_uv[len(pos):, :1] * xu + plane_uv[len(pos):, 1:] * yv
+    flat = np.vstack([pos, added]) if len(added) else pos
+    cut = np.asarray(out, dtype=np.int64)
+    # A degenerate triangle carries no surface and cannot be oriented; the source
+    # triangulation occasionally emits one where the trim has a hair-thin sliver.
+    keep = _uv_area(plane_uv, cut) > 1e-7 * spread * spread
+    return flat, cut[keep] if not keep.all() else cut
+
+
+def _fan_triangle(a, b, c, cuts, out):
+    """Triangulate one triangle whose sides carry extra points.
+
+    A plain fan from one corner fails here: that corner lies on a subdivided
+    side, so its first two neighbours are collinear with it and the piece has no
+    area.  Connecting the opposite corner to every point of the longest
+    subdivided side instead always spans the triangle, and recursing on the
+    pieces handles the remaining sides.
+    """
+    sides = []
+    for u, v in ((a, b), (b, c), (c, a)):
+        chain = cuts.get((u, v) if u < v else (v, u))
+        if chain:
+            sides.append((u, v, chain if u < v else chain[::-1]))
+    if not sides:
+        out.append((a, b, c))
+        return
+    u, v, chain = max(sides, key=lambda item: len(item[2]))
+    w = a if (a != u and a != v) else (b if (b != u and b != v) else c)
+    ring = [u, *chain, v]
+    for p, q in zip(ring, ring[1:]):
+        _fan_triangle(w, p, q, cuts, out)
+
+
+def _uv_area(uv, tri):
+    a, b, c = uv[tri[:, 0]], uv[tri[:, 1]], uv[tri[:, 2]]
+    return np.abs(np.cross(b - a, c - a))
+
+
+def _opening_marks(pos, holes, scale=1e6):
+    """Flag the vertices that sit on an opening outline."""
+    points = np.asarray(pos, dtype=float)
+    lookup = {}
+    for index, key in enumerate(np.rint(points * scale).astype(np.int64).tolist()):
+        lookup.setdefault(tuple(key), index)
+    marks = np.zeros(len(points), dtype=bool)
+    for hole in holes:
+        for key in np.rint(np.asarray(hole, dtype=float) * scale).astype(np.int64).tolist():
+            index = lookup.get(tuple(key))
+            if index is not None:
+                marks[index] = True
+    return marks
+
+
+def _merge_open_cells(labels, neighbours, tri, marks):
+    """Weld neighbouring cells when the opening field does not reach both.
+
+    The supercell lines only exist where the opening array exists: past the last
+    column or row of openings there is nothing to separate, so MoI leaves those
+    strips whole instead of continuing the lattice.  Two cells are welded unless
+    both of them carry an opening outline.
+    """
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    parent = list(range(int(labels.max()) + 1))
+    carries = np.zeros(len(parent), dtype=bool)
+    for row, group in enumerate(labels.tolist()):
+        if not carries[group] and marks[tri[row]].any():
+            carries[group] = True
+
+    shared = {}
+    for row, group in enumerate(labels.tolist()):
+        for near in neighbours[row].tolist():
+            if near < 0 or int(labels[near]) == group:
+                continue
+            key = (min(group, int(labels[near])), max(group, int(labels[near])))
+            shared[key] = shared.get(key, 0) + 1
+
+    for (a, b), _ in sorted(shared.items(), key=lambda kv: -kv[1]):
+        if carries[a] and carries[b]:
+            continue
+        ra, rb = find(a), find(b)
+        if ra == rb:
+            continue
+        parent[rb] = ra
+        carries[ra] = carries[ra] or carries[rb]
+    roots = np.array([find(i) for i in range(len(parent))], dtype=np.int64)
+    return np.unique(roots[labels], return_inverse=True)[1].astype(np.int64)
+
+
+def _merge_rings(labels, neighbours, tri):
+    """Weld neighbouring cells for as long as their union is still one ring."""
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    count = int(labels.max()) + 1
+    parent = list(range(count))
+    rows = {g: np.flatnonzero(labels == g) for g in range(count)}
+    for _pass in range(8):
+        shared = {}
+        for row, group in enumerate(labels.tolist()):
+            for near in neighbours[row].tolist():
+                if near < 0:
+                    continue
+                other = int(labels[near])
+                if other == group:
+                    continue
+                a, b = find(group), find(other)
+                if a == b:
+                    continue
+                key = (min(a, b), max(a, b))
+                shared[key] = shared.get(key, 0) + 1
+        merged = False
+        for (a, b), _uses in sorted(shared.items(), key=lambda kv: -kv[1]):
+            left, right = find(a), find(b)
+            if left == right:
+                continue
+            union = np.concatenate([rows[left], rows[right]])
+            if not _ring_closes(tri[union]):
+                continue
+            parent[right] = left
+            rows[left] = union
+            del rows[right]
+            merged = True
+        if not merged:
+            break
+    roots = np.array([find(i) for i in range(count)], dtype=np.int64)
+    return np.unique(roots[labels], return_inverse=True)[1].astype(np.int64)
+
+
+def _plane_loops(plane, bounds):
+    """Plane-plane rings and the supercell of the openings, in plane UV."""
+    xu, yv, origin = _paving_axes(plane)
+    rings = []
+    for ring in bounds:
+        span = np.asarray(ring, dtype=float) - origin
+        rings.append(np.column_stack([span @ xu, span @ yv]))
+    areas = [
+        abs(float(np.cross(r - r.mean(0), np.roll(r - r.mean(0), -1, axis=0)).sum()))
+        for r in rings
+    ]
+    outer = int(np.argmax(areas))
+    holes = [r for i, r in enumerate(rings) if i != outer]
+    return rings[outer], holes, (xu, yv, origin)
+
+
+def _components(neighbours, count):
+    """Connected regions of triangles, i.e. the cells the segments enclose.
+
+    With the lines cut as segments there is no global formula to label a cell by:
+    two triangles belong together exactly when no cut separates them.
+    """
+    parent = list(range(count))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for row in range(count):
+        for near in neighbours[row].tolist():
+            if near < 0:
+                continue
+            a, b = find(row), find(int(near))
+            if a != b:
+                parent[b] = a
+    return np.unique(
+        np.array([find(i) for i in range(count)], dtype=np.int64), return_inverse=True
+    )[1].astype(np.int64)
+
+
+def _span_tol(uv):
+    """Coordinate slack for deciding whether an edge sits on a paving line."""
+    spread = float(np.ptp(np.asarray(uv, dtype=float).max(axis=0) - np.min(uv, axis=0)))
+    return 1e-6 * max(spread, 1.0)
+
+
+def _cut_components(neighbours, tri, uv, spans, tol, holes=()):
+    """Cells when the paving lines are segments instead of full lines.
+
+    Cutting the full lattice leaves a cut edge everywhere a line was drawn, and
+    on a plate that is wider than its opening field some of those segments do not
+    exist in the export: a line only divides material where an opening reaches
+    it.  Walking triangle adjacency keeps two cells apart exactly when the edge
+    they share is one of those cuts, so a stretch of line that the export never
+    draws simply welds the two cells back together.
+
+    A line can also be gated in the other direction — a segment may be present
+    only over one stretch — and then the weld has a second condition: welding
+    across an edge that an opening straddles would put that opening inside the
+    merged cell, and a single ring cannot enclose a hole.  So an edge that sits
+    on a line and touches an opening stays a cut even outside the span.
+    """
+    rows = []
+    for axis, value, lo, hi in spans:
+        rows.append((int(axis), float(value), float(lo), float(hi)))
+    boxes = np.array(
+        [[h[:, 0].min(), h[:, 0].max(), h[:, 1].min(), h[:, 1].max()] for h in holes],
+        dtype=float,
+    ).reshape(-1, 4)
+    count = len(tri)
+    parent = list(range(count))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def encloses(axis, value, lo, hi):
+        """Would welding across this segment put an opening inside the cell?"""
+        if not len(boxes):
+            return False
+        span = boxes[:, 0:2] if axis == 0 else boxes[:, 2:4]
+        reach = boxes[:, 2:4] if axis == 0 else boxes[:, 0:2]
+        straddle = (span[:, 0] < value - tol) & (span[:, 1] > value + tol)
+        # Strictly overlapping the open edge, not merely touching its ends: an
+        # opening that only reaches a vertex stays open to the neighbouring cut.
+        touch = (reach[:, 1] > lo + tol) & (reach[:, 0] < hi - tol)
+        return bool((straddle & touch).any())
+
+    def separated(a, b):
+        for axis, value, lo, hi in rows:
+            other = 1 - axis
+            if abs(uv[a, axis] - value) > tol or abs(uv[b, axis] - value) > tol:
+                continue
+            low, high = sorted((float(uv[a, other]), float(uv[b, other])))
+            middle = 0.5 * (low + high)
+            if lo - tol <= middle <= hi + tol:
+                return True
+            if encloses(axis, value, low, high):
+                return True
+        return False
+
+    for row in range(count):
+        for side in range(3):
+            near = int(neighbours[row, side])
+            if near <= row:
+                continue
+            a = int(tri[row, side])
+            b = int(tri[row, (side + 1) % 3])
+            if separated(a, b):
+                continue
+            ra, rb = find(row), find(near)
+            if ra != rb:
+                parent[rb] = ra
+    result = np.unique(
+        np.array([find(i) for i in range(count)], dtype=np.int64), return_inverse=True
+    )[1].astype(np.int64)
+    return result
+
+
+def _edge_components(rows, neighbours):
+    """Edge-connected pieces of one cell, as local labels.
+
+    Vertex contact does not join two pieces of a face: a cell that meets itself
+    at one corner is two rings, one per side of the pinch.
+    """
+    position = {int(global_index): local for local, global_index in enumerate(rows)}
+    parent = list(range(len(rows)))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for local, global_index in enumerate(rows.tolist()):
+        for other in neighbours[global_index].tolist():
+            if other < 0:
+                continue
+            near = position.get(int(other))
+            if near is None:
+                continue
+            a, b = find(local), find(near)
+            if a != b:
+                parent[b] = a
+    roots = {}
+    return np.array(
+        [roots.setdefault(find(i), len(roots)) for i in range(len(rows))],
+        dtype=np.int64,
+    )
+
+
+def _halve_cell(cell, tri, middle, uv, holes):
+    """Cut a cell that surrounds an opening at that opening's own mid-height.
+
+    A cell whose boundary is two rings grew around an opening.  MoI never lets a
+    face carry an opening, so it splits the ring at the opening's mid-height and
+    both halves close; the same cut here turns the annulus into two faces.
+    Returns the two triangle sets, or ``None`` when no cut is available.
+    """
+    if not len(holes):
+        return None
+    centre = uv[tri[cell]].reshape(-1, 2).mean(axis=0)
+    nearest = min(
+        range(len(holes)),
+        key=lambda i: float(np.linalg.norm(_ring_centre(holes[i]) - centre)),
+    )
+    hole = holes[nearest]
+    level = float(hole[:, 1].min() + 0.4 * float(np.ptp(hole[:, 1])))
+    above = middle[cell, 1] >= level
+    if above.all() or not above.any():
+        return None
+    return cell[~above], cell[above]
+
+
+def _plane_groups(plane, pos, tri, bounds, lattice=None, lines=None, spans=None,
+                  weld=True):
+    """Group planar triangles into one cell per opening, split above/below it.
+
+    MoI never lets an editable face carry an opening and never cuts a ring in
+    half.  Growing a cell from the opening outline keeps every ring whole by
+    construction, and the split turns the wrap into the two pieces MoI exports.
+    Growth follows triangle adjacency, so each cell boundary closes along mesh
+    edges instead of crossing triangle interiors.
+    """
+    outer, holes, frame = _plane_loops(plane, bounds)
+    xu, yv, origin = frame
+    if not holes:
+        return None
+    rel = np.asarray(pos, dtype=float) - origin
+    uv = np.column_stack([rel @ xu, rel @ yv])
+
+    # MoI splits a ring at the opening's own mid-height, so the two halves meet on
+    # the mid-line of the web between neighbouring openings.
+    fraction = float(os.environ.get("FB_LEVEL_FRAC", "0.4"))
+    levels = np.array([h[:, 1].min() + fraction * float(np.ptp(h[:, 1])) for h in holes])
+    middle = uv[tri].mean(axis=1)
+    neighbours = _triangle_neighbours(tri)
+
+    # A regular opening field is paved with its own supercell; an irregular one
+    # with lines through the opening centres.  Both are just a set of paving
+    # lines, and the triangles have already been cut along them.
+    labels = None
+    if not os.environ.get("FB_NO_LATTICE"):
+        if spans is not None:
+            labels = _cut_components(neighbours, tri, uv, spans, _span_tol(uv), holes)
+        elif lattice is not None and os.environ.get("FB_SPAN_MERGE"):
+            labels = _components(neighbours, len(tri))
+        elif lattice is not None:
+            labels = _lattice_labels(middle, lattice)
+        elif lines is not None:
+            labels = _line_labels(middle, lines)
+        if labels is not None:
+            labels = _repair_islands(labels, neighbours)
+            # With the segments known, the weld rule is already exact; the coarse
+            # "no opening on one side" test only stands in for it.
+            if spans is None and weld:
+                labels = _merge_open_cells(labels, neighbours, tri, _opening_marks(uv, holes))
+            # The supercell already is the partition MoI exports; only the
+            # opening-centre decomposition needs the weld pass.
+            if (lattice is None and lines is not None
+                    and os.environ.get("FB_MERGE_RINGS", "1") != "0"):
+                labels = _merge_rings(labels, neighbours, tri)
+
+    if labels is None:
+        # Distance to the opening outline itself, not to its centroid: on a honeycomb
+        # field the two agree, but on a stretched trim the outline keeps the split on
+        # the real mid-line between neighbouring openings.
+        reach = np.full(len(tri), np.inf)
+        nearest = np.zeros(len(tri), dtype=np.int64)
+        for index, hole in enumerate(holes):
+            span = ((middle[:, None, :] - hole[None, :, :]) ** 2).sum(-1).min(axis=1)
+            closer = span < reach
+            nearest[closer] = index
+            reach[closer] = span[closer]
+        side = (middle[:, 1] >= levels[nearest]).astype(np.int64)
+        labels = 2 * nearest + side
+
+        if not os.environ.get("FB_NO_ISLANDS"):
+            labels = _repair_islands(labels, neighbours)
+        pockets = os.environ.get("FB_CELL_HALVES")
+        if pockets:
+            labels = _merge_pockets(labels, neighbours, int(pockets))
+        else:
+            labels = _merge_sides(labels, neighbours, _PLANE_CELL_TRIANGLES)
+    order = np.argsort(labels, kind="stable")
+    sorted_labels = labels[order]
+    # This layout only pays off when the openings form a regular field: an
+    # irregular trim leaves cells too thin to close, and the caller is better
+    # served by the plain coplanar merge.
+    #
+    # A cell can also touch itself at a single vertex, where four cuts meet: the
+    # triangles are one label but the boundary is two rings, and a ring is one
+    # face.  Splitting such a cell by shared edges (not shared vertices) is the
+    # whole fix — on the back honeycomb plate two of forty-six cells were pinched
+    # and that sank the other forty-four onto the dense reducer.
+    edges = np.flatnonzero(np.r_[True, sorted_labels[1:] != sorted_labels[:-1]])
+    edges = np.r_[edges, len(order)]
+    kept, counts, failed = [], [], []
+    for start, stop in zip(edges[:-1], edges[1:]):
+        rows = order[start:stop]
+        local = _edge_components(rows, neighbours)
+        for piece in np.unique(local):
+            cell = rows[local == piece]
+            if _ring_closes(tri[cell]):
+                kept.append(cell)
+                counts.append(len(cell))
+                continue
+            # The boundary is more than one ring: the cell grew around an
+            # opening instead of stopping at it.  MoI never lets a face carry an
+            # opening, so cut the cell at that opening's mid-height and keep the
+            # two halves — each of them closes.
+            halves = _halve_cell(cell, tri, middle, uv, holes)
+            if halves is not None:
+                left, right = halves
+                a = _ring_closes(tri[left])
+                b = _ring_closes(tri[right])
+                if a and b:
+                    kept.extend((left, right))
+                    counts.extend((len(left), len(right)))
+                    continue
+                for piece_rows, closes in ((left, a), (right, b)):
+                    if closes:
+                        kept.append(piece_rows)
+                        counts.append(len(piece_rows))
+                    else:
+                        failed.append(len(piece_rows))
+                continue
+            failed.append(len(cell))
+            if os.environ.get("FB_WIRE_DEBUG"):
+                pts = uv[tri[cell]].reshape(-1, 2)
+                span = np.ptp(pts, axis=0)
+                print("[closes] cell %d tris %.1fx%.1f at (%.1f,%.1f)"
+                      % (len(cell), span[0], span[1], pts[:, 0].mean(), pts[:, 1].mean()))
+    if os.environ.get("FB_WIRE_DEBUG"):
+        print("[closes] %d cells, %d tris, dropped %d cells %s"
+              % (len(counts), sum(counts), len(failed), failed[:6]))
+    if not kept or sum(failed) > 0.10 * len(tri):
+        return None
+    return tri[np.concatenate(kept)], [int(c) for c in counts]
+
+
+def _walk_arc(ring, start, stop, corner):
+    """The stretch of a ring between two extents that hugs one cell corner."""
+    count = len(ring)
+    paths = []
+    for step in (1, -1):
+        path = [ring[start]]
+        index = start
+        while index != stop:
+            index = (index + step) % count
+            path.append(ring[index])
+            if len(path) > count + 1:
+                return None
+        paths.append(np.asarray(path, dtype=float))
+
+    def near(path):
+        if len(path) <= 2:
+            return np.inf
+        return float(np.linalg.norm(path[1:-1] - np.asarray(corner, dtype=float), axis=1).min())
+
+    return paths[0] if near(paths[0]) <= near(paths[1]) else paths[1]
+
+
+def _corner_rings(hole, box, tol):
+    """The four small faces between an opening and its bounding box.
+
+    A round opening sits tangent to the box on all four sides, so what is left
+    inside the box is four corner faces: two straight sides along the box and one
+    arc of the opening.  A square opening touches the box along whole sides and
+    those corners have no area, so they are dropped.
+    """
+    x0, x1, z0, z1 = box
+    ring = np.asarray(hole, dtype=float)
+    top = np.flatnonzero(np.abs(ring[:, 1] - ring[:, 1].max()) <= tol)
+    bottom = np.flatnonzero(np.abs(ring[:, 1] - ring[:, 1].min()) <= tol)
+    left = np.flatnonzero(np.abs(ring[:, 0] - ring[:, 0].min()) <= tol)
+    right = np.flatnonzero(np.abs(ring[:, 0] - ring[:, 0].max()) <= tol)
+    if not (len(top) and len(bottom) and len(left) and len(right)):
+        return None
+
+    def pick(candidates, axis, low):
+        values = ring[candidates, axis]
+        return int(candidates[np.argmin(values) if low else np.argmax(values)])
+
+    corners = (
+        ((x0, z1), pick(top, 0, True), pick(left, 1, False)),
+        ((x1, z1), pick(top, 0, False), pick(right, 1, False)),
+        ((x1, z0), pick(bottom, 0, False), pick(right, 1, True)),
+        ((x0, z0), pick(bottom, 0, True), pick(left, 1, True)),
+    )
+    out = []
+    for corner, first, second in corners:
+        if first == second:
+            continue
+        arc = _walk_arc(ring, first, second, corner)
+        if arc is None or len(arc) < 2:
+            continue
+        loop = np.vstack([np.asarray(corner, dtype=float)[None, :], arc])
+        area = 0.5 * float(
+            np.dot(loop[:, 0], np.roll(loop[:, 1], -1))
+            - np.dot(loop[:, 1], np.roll(loop[:, 0], -1))
+        )
+        if abs(area) <= tol * tol:
+            continue
+        out.append(loop)
+    return out
+
+
+def _clip_ring(ring, box):
+    """Sutherland–Hodgman clip of one ring to an axis-aligned box."""
+    x0, x1, z0, z1 = box
+    pts = [(float(p[0]), float(p[1])) for p in ring]
+    for axis, value, greater in ((0, x0, True), (0, x1, False),
+                                 (1, z0, True), (1, z1, False)):
+        if not pts:
+            return []
+        out = []
+        for i, cur in enumerate(pts):
+            prev = pts[i - 1]
+            cin = cur[axis] >= value if greater else cur[axis] <= value
+            pin = prev[axis] >= value if greater else prev[axis] <= value
+            if cin != pin:
+                span = cur[axis] - prev[axis]
+                if abs(span) > 1e-15:
+                    t = (value - prev[axis]) / span
+                    out.append((prev[0] + t * (cur[0] - prev[0]),
+                                prev[1] + t * (cur[1] - prev[1])))
+            if cin:
+                out.append(cur)
+        pts = out
+    return pts
+
+
+def _cut_cell(rect, hole, tol):
+    """The ring of a cell after an opening pokes into part of it.
+
+    Both rings are walked as directed edges and the shared stretch cancels, which
+    is exact because every crossing lands on the rectangle's own side and the
+    rectangle is split at those points.  No inside/outside test is needed, so a
+    curved or rounded opening is handled the same way as a square one.
+    """
+    part = _clip_ring(hole, (rect[:, 0].min(), rect[:, 0].max(),
+                             rect[:, 1].min(), rect[:, 1].max()))
+    cleaned = []
+    for point in part:
+        if not cleaned or abs(point[0] - cleaned[-1][0]) > 1e-9 or abs(point[1] - cleaned[-1][1]) > 1e-9:
+            cleaned.append(point)
+    part = cleaned
+    if len(part) < 3:
+        return rect
+    x0, x1 = float(rect[:, 0].min()), float(rect[:, 0].max())
+    z0, z1 = float(rect[:, 1].min()), float(rect[:, 1].max())
+    on_edge = sum(
+        1 for p in part
+        if abs(p[0] - x0) <= tol or abs(p[0] - x1) <= tol
+        or abs(p[1] - z0) <= tol or abs(p[1] - z1) <= tol
+    )
+    if on_edge < 2:
+        # The opening sits wholly inside the cell; the cell would then carry a
+        # hole, which a single ring cannot express.  The caller has to split it
+        # into corners first.
+        return None
+    area = 0.0
+    for i, cur in enumerate(part):
+        nxt = part[(i + 1) % len(part)]
+        area += cur[0] * nxt[1] - nxt[0] * cur[1]
+    if area < 0:
+        part.reverse()
+    edges = []
+    for i in range(len(rect)):
+        a, b = rect[i], rect[(i + 1) % len(rect)]
+        edges.append(((round(float(a[0]), 9), round(float(a[1]), 9)),
+                      (round(float(b[0]), 9), round(float(b[1]), 9))))
+    for i in range(len(part)):
+        a, b = part[i], part[(i + 1) % len(part)]
+        edges.append(((round(b[0], 9), round(b[1], 9)),
+                      (round(a[0], 9), round(a[1], 9))))
+
+    corners = {end for edge in edges for end in edge}
+    split = []
+    for a, b in edges:
+        span = (b[0] - a[0], b[1] - a[1])
+        length2 = span[0] ** 2 + span[1] ** 2
+        cuts = []
+        for c in corners:
+            if c == a or c == b or length2 <= 0:
+                continue
+            t = ((c[0] - a[0]) * span[0] + (c[1] - a[1]) * span[1]) / length2
+            if not 1e-9 < t < 1 - 1e-9:
+                continue
+            off = abs((c[0] - a[0]) * span[1] - (c[1] - a[1]) * span[0]) / math.sqrt(length2)
+            if off <= tol:
+                cuts.append((t, c))
+        node = a
+        for _, c in sorted(cuts):
+            split.append((node, c))
+            node = c
+        split.append((node, b))
+
+    remaining = collections.Counter(split)
+    keep = []
+    for edge in split:
+        if remaining[edge] <= 0:
+            continue
+        back = (edge[1], edge[0])
+        if remaining[back] > 0:
+            remaining[back] -= 1
+            remaining[edge] -= 1
+            continue
+        remaining[edge] -= 1
+        keep.append(edge)
+    if not keep:
+        return None
+    following = collections.defaultdict(list)
+    for a, b in keep:
+        following[a].append(b)
+    start = keep[0][0]
+    ring = [start]
+    node = start
+    previous = None
+    used = 0
+    for _ in range(len(keep) + 1):
+        options = following.get(node)
+        if not options:
+            return None
+        if len(options) == 1 or previous is None:
+            nxt = options.pop()
+        else:
+            # A crossing where four cell edges meet leaves two outgoing edges.
+            # Taking the leftmost keeps the cell on the left, which is the only
+            # choice that closes the ring without jumping across itself.
+            span = (node[0] - previous[0], node[1] - previous[1])
+            best, best_angle = None, -1e9
+            for candidate in options:
+                step = (candidate[0] - node[0], candidate[1] - node[1])
+                angle = math.atan2(span[0] * step[1] - span[1] * step[0],
+                                   span[0] * step[0] + span[1] * step[1])
+                if angle > best_angle:
+                    best, best_angle = candidate, angle
+            options.remove(best)
+            nxt = best
+        used += 1
+        if nxt == start:
+            break
+        ring.append(nxt)
+        previous, node = node, nxt
+    if len(ring) < 3 or used != len(keep):
+        return None
+    return np.asarray(ring, dtype=float)
+
+
+_RING_QUANTUM = 1e-7
+
+
+def _ring_key(point):
+    """Integer key of a uv point, so two rings built apart still share vertices."""
+    return (int(round(float(point[0]) / _RING_QUANTUM)),
+            int(round(float(point[1]) / _RING_QUANTUM)))
+
+
+def _ring_area(ring):
+    q = np.asarray(ring, dtype=float)
+    return 0.5 * float(np.dot(q[:, 0], np.roll(q[:, 1], -1))
+                       - np.dot(q[:, 1], np.roll(q[:, 0], -1)))
+
+
+def _split_edges(ring, nodes, tol):
+    """Directed edges of a ring, split wherever another ring's vertex lands on it."""
+    points = [(float(p[0]), float(p[1])) for p in ring]
+    out = []
+    for index, a in enumerate(points):
+        b = points[(index + 1) % len(points)]
+        span = (b[0] - a[0], b[1] - a[1])
+        length2 = span[0] ** 2 + span[1] ** 2
+        cuts = []
+        if length2 > 0.0:
+            low = (min(a[0], b[0]) - tol, min(a[1], b[1]) - tol)
+            high = (max(a[0], b[0]) + tol, max(a[1], b[1]) + tol)
+            for c in nodes:
+                if c[0] < low[0] or c[0] > high[0] or c[1] < low[1] or c[1] > high[1]:
+                    continue
+                t = ((c[0] - a[0]) * span[0] + (c[1] - a[1]) * span[1]) / length2
+                if not 1e-9 < t < 1.0 - 1e-9:
+                    continue
+                off = abs((c[0] - a[0]) * span[1] - (c[1] - a[1]) * span[0]) / math.sqrt(length2)
+                if off <= tol:
+                    cuts.append((t, c))
+        node = a
+        for _, c in sorted(cuts):
+            out.append((node, c, index))
+            node = c
+        out.append((node, b, index))
+    return out
+
+
+def _ring_union(one, two, tol=1e-6):
+    """The two rings' union when it is still a single closed ring, else ``None``.
+
+    Cells are built edge by edge on a shared grid, so their union is exactly
+    "cancel the boundary stretch they have in common, then chain what is left".
+    If the chain needs more than one loop the union has a hole (an opening the
+    pair would swallow), which one face cannot express — and that is precisely
+    where the export keeps a line instead of merging across it.
+    """
+    a = [(float(p[0]), float(p[1])) for p in one]
+    b = [(float(p[0]), float(p[1])) for p in two]
+    if _ring_area(a) < 0.0:
+        a.reverse()
+    if _ring_area(b) < 0.0:
+        b.reverse()
+    nodes = {}
+    for points in (a, b):
+        for point in points:
+            nodes.setdefault(_ring_key(point), point)
+    plain = list(nodes.values())
+    edges = _split_edges(a, plain, tol)
+    # Both rings run counter-clockwise, so the stretch they share already comes
+    # along one in each direction and cancels when the edges are counted.
+    edges += _split_edges(b, plain, tol)
+    where = {}
+    for x, y, owner in edges:
+        where.setdefault(_ring_key(x), nodes.get(_ring_key(x), x))
+        where.setdefault(_ring_key(y), nodes.get(_ring_key(y), y))
+    count = collections.Counter()
+    for x, y, _ in edges:
+        count[(_ring_key(x), _ring_key(y))] += 1
+    keep = []
+    for x, y, _ in edges:
+        key = (_ring_key(x), _ring_key(y))
+        back = (key[1], key[0])
+        if count[back] > 0:
+            count[back] -= 1
+            count[key] -= 1
+            continue
+        if count[key] <= 0:
+            continue
+        count[key] -= 1
+        keep.append(key)
+    if not keep:
+        return None
+    following = collections.defaultdict(list)
+    for key in keep:
+        following[key[0]].append(key[1])
+    if any(len(step) > 1 for step in following.values()):
+        # Two ways out of one vertex: the union would pinch itself, which is the
+        # signature of an opening touching the boundary the pair just removed.
+        return None
+    start = keep[0][0]
+    order = [start]
+    node = start
+    for _ in range(len(keep)):
+        step = following.get(node)
+        if not step:
+            return None
+        node = step[0]
+        if node == start:
+            break
+        order.append(node)
+    if len(order) != len(keep) or node != start:
+        return None
+    return np.array([where[key] for key in order], dtype=float)
+
+
+def _shared_length(one, two, tol=1e-6):
+    """Boundary length the two rings have in common."""
+    plain = [(float(p[0]), float(p[1])) for p in np.vstack([one, two])]
+    mine = _split_edges([(float(p[0]), float(p[1])) for p in one], plain, tol)
+    theirs = {(_ring_key(x), _ring_key(y)) for x, y, _ in
+              _split_edges([(float(p[0]), float(p[1])) for p in two], plain, tol)}
+    total = 0.0
+    for x, y, _ in mine:
+        if (_ring_key(y), _ring_key(x)) in theirs:
+            total += math.hypot(y[0] - x[0], y[1] - x[1])
+    return total
+
+
+def _merge_cell_rings(rings, tol=1e-6, limit=4000):
+    """Weld neighbouring cells while their union is still one ring.
+
+    The export does not keep every paving line: on the panel's main face the
+    openings give 13 x 3 fine cells and the export ships 18, because a line
+    disappears wherever the material on both sides of it is still a single
+    outline.  Longest shared boundary first, so a wide web closes before a
+    narrow one is considered, and one attempt per pair — a union that fails is
+    final, its hole never goes away.
+    """
+    live = [np.asarray(ring, dtype=float) for ring in rings]
+    if len(live) < 2:
+        return live
+    trial = {"ok": 0, "no": 0}
+
+    def edges_of(ring):
+        q = [(float(p[0]), float(p[1])) for p in ring]
+        keys = []
+        for index in range(len(q)):
+            here = _ring_key(q[index])
+            there = _ring_key(q[(index + 1) % len(q)])
+            keys.append((here, there) if here <= there else (there, here))
+        return set(keys)
+
+    while True:
+        owner = collections.defaultdict(list)
+        for index, ring in enumerate(live):
+            for key in edges_of(ring):
+                owner[key].append(index)
+        candidates = []
+        for key, ids in owner.items():
+            if len(ids) == 2:
+                candidates.append((ids[0], ids[1]))
+        if not candidates:
+            break
+        pairs = {}
+        for i, j in candidates:
+            pairs[(min(i, j), max(i, j))] = None
+        scored = []
+        for i, j in pairs:
+            length = _shared_length(live[i], live[j], tol)
+            if length > 0.0:
+                scored.append((length, i, j))
+        scored.sort(key=lambda row: -row[0])
+        merged = 0
+        dead = set()
+        for length, i, j in scored[:limit]:
+            if i in dead or j in dead:
+                continue
+            union = _ring_union(live[i], live[j], tol)
+            if union is None:
+                trial["no"] += 1
+                continue
+            trial["ok"] += 1
+            live[i] = union
+            live[j] = None
+            dead.add(j)
+            merged += 1
+        live = [ring for ring in live if ring is not None]
+        if not merged:
+            break
+    if os.environ.get("FB_WIRE_DEBUG"):
+        print("[weld] %d rings -> %d (union ok %d, refused %d)"
+              % (len(rings), len(live), trial["ok"], trial["no"]))
+    return live
+
+
+def _rim_cells(holes, low, high, tol=1e-7, lines=None):
+    """Pave an irregular opening field on the openings' own extents.
+
+    Every opening contributes its u and v extents as global lines, exactly like
+    the export does, so a cell is either a plain rectangle between openings or
+    one opening's box cut into its four corners.  Building those rings directly
+    is what keeps the wiring orthogonal: triangulating the trim and then cutting
+    it leaves slivers and star-shaped fans around every hole.
+    """
+    if len(holes) < 2:
+        return None
+    boxes = np.array(
+        [[h[:, 0].min(), h[:, 0].max(), h[:, 1].min(), h[:, 1].max()] for h in holes],
+        dtype=float,
+    )
+    target = os.environ.get("FB_DUMP_HOLES")
+    if target and len(holes) > 20:
+        with open("%s_%d.csv" % (target, len(holes)), "w", encoding="utf-8") as handle:
+            for row in boxes:
+                handle.write("%.3f,%.3f,%.3f,%.3f\n" % tuple(row))
+    if lines is None:
+        xs = np.unique(np.r_[boxes[:, 0], boxes[:, 1], low[0], high[0]])
+        zs = np.unique(np.r_[boxes[:, 2], boxes[:, 3], low[1], high[1]])
+    else:
+        # Opening centre lines instead of tangents: every opening is crossed by
+        # its own line, so no cell can enclose one and every cell closes.
+        xs = np.unique(np.r_[np.asarray(lines[0], dtype=float), low[0], high[0]])
+        zs = np.unique(np.r_[np.asarray(lines[1], dtype=float), low[1], high[1]])
+    rings = []
+    for j in range(len(zs) - 1):
+        for i in range(len(xs) - 1):
+            box = (xs[i], xs[i + 1], zs[j], zs[j + 1])
+            inside = [
+                k for k in range(len(boxes))
+                if boxes[k, 0] >= box[0] - tol and boxes[k, 1] <= box[1] + tol
+                and boxes[k, 2] >= box[2] - tol and boxes[k, 3] <= box[3] + tol
+            ]
+            overlap = [
+                k for k in range(len(boxes))
+                if boxes[k, 0] < box[1] - tol and boxes[k, 1] > box[0] + tol
+                and boxes[k, 2] < box[3] - tol and boxes[k, 3] > box[2] + tol
+            ]
+            if inside:
+                for k in inside:
+                    corners = _corner_rings(holes[k], box, tol)
+                    if corners is None:
+                        if os.environ.get("FB_WIRE_DEBUG"):
+                            print("[rim] box u %.2f..%.2f v %.2f..%.2f: corner failed"
+                                  % (box[0], box[1], box[2], box[3]))
+                        return None
+                    for corner in corners:
+                        piece = corner
+                        for other in overlap:
+                            cut = _cut_cell(piece, holes[other], tol)
+                            if cut is not None:
+                                piece = cut
+                        rings.append(piece)
+                continue
+            ring = np.array([[box[0], box[2]], [box[1], box[2]],
+                             [box[1], box[3]], [box[0], box[3]]], dtype=float)
+            for k in overlap:
+                cut = _cut_cell(ring, holes[k], tol)
+                if cut is not None:
+                    ring = cut
+            rings.append(ring)
+    return rings, xs, zs
+
+
+def _point_in_triangle(point, a, b, c, eps=1e-12):
+    def side(p, q):
+        return (q[0] - p[0]) * (point[1] - p[1]) - (q[1] - p[1]) * (point[0] - p[0])
+
+    one, two, three = side(a, b), side(b, c), side(c, a)
+    return (one >= -eps and two >= -eps and three >= -eps) or (
+        one <= eps and two <= eps and three <= eps)
+
+
+def _ear_clip(ring):
+    """Triangulate a simple polygon, concave corners included.
+
+    A fan from one corner is only valid on a convex ring; a cell bounded by two
+    grid lines and an arc is concave at the arc, and the fan would put triangles
+    outside it.  The cell rings then do not read back as one loop, and every cell
+    falls apart into its triangles.
+    """
+    pts = [(float(x), float(y)) for x, y in ring]
+    count = len(pts)
+    if count < 3:
+        return []
+    if count == 3:
+        return [(0, 1, 2)]
+    area = 0.0
+    for i in range(count):
+        x, y = pts[i]
+        nx, ny = pts[(i + 1) % count]
+        area += x * ny - nx * y
+    order = list(range(count))
+    if area < 0:
+        order.reverse()
+    tris = []
+    guard = 0
+    while len(order) > 3 and guard < 4 * count * count:
+        guard += 1
+        clipped = False
+        for k in range(len(order)):
+            i0 = order[k - 1]
+            i1 = order[k]
+            i2 = order[(k + 1) % len(order)]
+            a, b, c = pts[i0], pts[i1], pts[i2]
+            cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+            if cross <= 1e-12:
+                continue
+            blocked = False
+            for j in order:
+                if j in (i0, i1, i2):
+                    continue
+                if _point_in_triangle(pts[j], a, b, c):
+                    blocked = True
+                    break
+            if blocked:
+                continue
+            tris.append((i0, i1, i2))
+            order.pop(k)
+            clipped = True
+            break
+        if not clipped:
+            break
+    if len(order) == 3:
+        tris.append((order[0], order[1], order[2]))
+    elif len(order) > 3:
+        # A ring the ear clipper could not finish is either self-intersecting or
+        # has a spike; fanning it would emit triangles that face the other way and
+        # the whole part would drop to the raw mesh.  Give the cell up instead.
+        if os.environ.get("FB_WIRE_DEBUG"):
+            print("[ear] gave up on a %d-point ring" % count)
+        return []
+    return tris
+
+
+def _drop_collinear(ring, exact, limit, eps=1e-6):
+    """Remove points that sit on the straight line between their neighbours.
+
+    A cell edge is a grid line that may carry several crossings; keeping them all
+    makes slivers that collapse to zero area once the export rounds to float32,
+    and the whole part then falls back to the raw mesh.  Points on the trim
+    outline are kept — the wall face needs them.
+    """
+    points = [(float(u), float(v)) for u, v in ring]
+    for _ in range(3):
+        if len(points) <= 3:
+            break
+        keep = []
+        count = len(points)
+        for i in range(count):
+            a, b, c = points[i - 1], points[i], points[(i + 1) % count]
+            gap = np.hypot(exact[:, 0] - b[0], exact[:, 1] - b[1]).min()
+            base = np.hypot(c[0] - a[0], c[1] - a[1])
+            off = abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]))
+            if gap > limit and base > 0 and off / base <= eps:
+                continue
+            keep.append(b)
+        if len(keep) == len(points):
+            break
+        points = keep
+    return points
+
+
+def _prune_counts(counts, dropped):
+    """Cell sizes after some triangles were removed by index."""
+    gone = {int(i) for i in dropped}
+    out = []
+    start = 0
+    for size in counts:
+        left = sum(1 for i in range(start, start + size) if i not in gone)
+        if left:
+            out.append(left)
+        start += size
+    return out
+
+
+def _subdivide_ring(ring, xs, zs, tol):
+    """Put every grid crossing on the cell's straight sides.
+
+    Two neighbouring cells share a side; if one of them spans several grid steps
+    while the other stops at each crossing, the export has a T-junction and the
+    whole part reports open edges.  Splitting every horizontal side at the x
+    lines and every vertical side at the z lines makes both sides agree.
+    """
+    points = [(float(u), float(v)) for u, v in ring]
+    count = len(points)
+    out = []
+    for i in range(count):
+        a, b = points[i], points[(i + 1) % count]
+        out.append(a)
+        if abs(a[1] - b[1]) <= tol:
+            low, high = sorted((a[0], b[0]))
+            inner = [(float(v), a[1]) for v in xs if low + tol < v < high - tol]
+            inner.sort(key=lambda p: p[0], reverse=a[0] > b[0])
+            out.extend(inner)
+        elif abs(a[0] - b[0]) <= tol:
+            low, high = sorted((a[1], b[1]))
+            inner = [(a[0], float(v)) for v in zs if low + tol < v < high - tol]
+            inner.sort(key=lambda p: p[1], reverse=a[1] > b[1])
+            out.extend(inner)
+    return out
+
+
+def _rim_face(plane, reverse, rings, bounds, xs, zs):
+    """Turn cell rings into a triangle list grouped one cell per face."""
+    xu, yv, origin = _paving_axes(plane)
+    exact = np.vstack(bounds)
+    exact_uv = _plane_uv(plane, exact)
+    limit = 1e-7 * max(float(np.ptp(exact, axis=0).max()), 1.0)
+    points, index, tris, counts = [], {}, [], []
+    for ring in rings:
+        ids, kept = [], []
+        for u, v in _subdivide_ring(ring, xs, zs, limit * 1e3):
+            point = origin + float(u) * xu + float(v) * yv
+            gap = np.linalg.norm(exact - point, axis=1)
+            near = int(np.argmin(gap))
+            if gap[near] <= limit:
+                point = exact[near]
+            key = _coordinate_key(point)
+            got = index.get(key)
+            if got is None:
+                got = len(points)
+                points.append(point)
+                index[key] = got
+            if not ids or ids[-1] != got:
+                ids.append(got)
+                kept.append((float(u), float(v)))
+        if len(ids) > 1 and ids[0] == ids[-1]:
+            ids.pop()
+            kept.pop()
+        if len(ids) < 3:
+            continue
+        start = len(tris)
+        polygon = np.asarray(kept, dtype=float)
+        local = _ear_clip(polygon)
+        if not local:
+            from .polygon_merge import _triangulate as _planar_triangulate
+
+            built = _planar_triangulate(np.asarray(points, dtype=float)[ids])
+            if built is None:
+                if os.environ.get("FB_WIRE_DEBUG"):
+                    print("[rim] cell of %d points dropped" % len(ids))
+                continue
+            local = [tuple(int(v) for v in row) for row in built]
+        for a, b, c in local:
+            tris.append((ids[a], ids[b], ids[c]))
+        if len(tris) == start:
+            continue
+        counts.append(len(tris) - start)
+    if not tris:
+        return None
+    pos = np.asarray(points, dtype=float)
+    tri = np.asarray(tris, dtype=np.int64)
+    normal = np.array(plane.Axis().Direction().Coord(), dtype=float)
+    if reverse:
+        normal = -normal
+    cross = np.cross(pos[tri[:, 1]] - pos[tri[:, 0]], pos[tri[:, 2]] - pos[tri[:, 0]])
+    sign = np.einsum("ij,ij->i", cross, np.tile(normal, (len(tri), 1)))
+    if (sign <= 0).any():
+        # A ring that self-touches can come out of either traversal direction, and
+        # a flipped triangle there fails the export's winding check for the whole
+        # part.  Turning each triangle to face the plane keeps the edge set intact.
+        flip = sign < 0
+        tri[flip] = tri[flip][:, [0, 2, 1]]
+        cross = np.cross(pos[tri[:, 1]] - pos[tri[:, 0]], pos[tri[:, 2]] - pos[tri[:, 0]])
+    flat = np.einsum("ij,ij->i", cross, cross) <= 1e-18
+    if flat.any():
+        tri = tri[~flat]
+        counts = _prune_counts(counts, np.flatnonzero(flat))
+    return pos, tri, np.tile(normal, (len(pos), 1)), counts
+
+
+def _flat_has_area(pos):
+    """Is there a polygon here at all?
+
+    A crack face -- one whose two boundary edges are the two sides of the same
+    gap -- samples into a single segment: two points, both on one line, no
+    interior.  ``_triangulate`` refuses it, correctly.  The refusal used to be
+    raised as a part-wide failure, which dropped a 480,066-triangle definition
+    onto the triangle reducer for the sake of a face that covers nothing; so ask
+    first and skip it.  A ring whose samples are all collinear bounds no area
+    either, whatever its point count.
+    """
+    if len(pos) < 3:
+        return False
+    from .polygon_merge import _plane_coordinates, _corners_of
+
+    xy = _plane_coordinates(pos)
+    if xy is None:
+        return False
+    return _corners_of(xy)[0] is not None
+
+
+def _plane_mesh(plane, reverse, loops, samples):
+    from .polygon_merge import _triangulate
+
+    bounds = []
+    for loop in loops:
+        pieces = [samples[k][::-1] if rev else samples[k] for k, rev in loop]
+        if any(
+            np.linalg.norm(p[-1] - q[0]) > 1e-6
+            for p, q in zip(pieces, pieces[1:] + pieces[:1])
+        ):
+            raise UnsupportedSurface("disconnected planar trim")
+        bounds.append(np.vstack([p[:-1] for p in pieces]))
+    normal = np.array(plane.Axis().Direction().Coord()) * (-1 if reverse else 1)
+    if len(bounds) == 1:
+        pos = bounds[0]
+        tri = _triangulate(pos)
+        if tri is None:
+            if not _flat_has_area(pos):
+                if os.environ.get("FB_WIRE_DEBUG"):
+                    print(
+                        "[plane] %d samples bound no area; face skipped" % len(pos),
+                        flush=True,
+                    )
+                return (
+                    np.zeros((0, 3), dtype=float),
+                    np.zeros((0, 3), dtype=np.int64),
+                    np.zeros((0, 3), dtype=float),
+                    [],
+                )
+            raise UnsupportedSurface("planar boundary triangulation failed")
+        tri = np.asarray(tri, dtype=np.int64)
+    else:
+        from OCP.BRepBuilderAPI import (
+            BRepBuilderAPI_MakePolygon,
+            BRepBuilderAPI_MakeFace,
+        )
+        from OCP.BRepMesh import BRepMesh_IncrementalMesh
+
+        maker = None
+        for ring in bounds:
+            wire = BRepBuilderAPI_MakePolygon()
+            for v in ring:
+                wire.Add(gp_Pnt(*v))
+            wire.Close()
+            if not wire.IsDone():
+                raise UnsupportedSurface("invalid planar wire")
+            if maker is None:
+                maker = BRepBuilderAPI_MakeFace(plane, wire.Wire(), True)
+            else:
+                maker.Add(wire.Wire())
+        face = maker.Face()
+        # The wires already carry the CAD boundary points, so this must not add an
+        # interior grid: a fine deflection would tessellate the face into thousands
+        # of triangles and every one of them then merges into a single n-gon.
+        # A very coarse deflection is what keeps this triangulation free of
+        # interior vertices, but a plane with dozens of openings can defeat it and
+        # return no mesh at all — which used to drop the whole face onto the plain
+        # coplanar merge, so the partition never ran.  Step down until the mesher
+        # produces something; the extra interior nodes are harmless because the
+        # cell grouping merges them away.
+        loc = TopLoc_Location()
+        mesh = None
+        for deflection in (1e4, 1e3, 1e2, 10.0, 1.0):
+            BRepMesh_IncrementalMesh(face, deflection, False, 1.0, False)
+            mesh = BRep_Tool.Triangulation_s(face, loc)
+            if mesh is not None and mesh.NbTriangles():
+                break
+        if mesh is None or not mesh.NbTriangles():
+            raise UnsupportedSurface("trimmed plane did not triangulate")
+        pos = np.array(
+            [
+                mesh.Node(i).Transformed(loc.Transformation()).Coord()
+                for i in range(1, mesh.NbNodes() + 1)
+            ]
+        )
+        tri = (
+            np.array([mesh.Triangle(i).Get() for i in range(1, mesh.NbTriangles() + 1)])
+            - 1
+        )
+    # A trim whose wire revisits a point makes BRepMesh emit two nodes at the same
+    # place, and the triangle between them has no area and no orientation.  Weld
+    # the duplicates away before anything downstream reads the mesh.
+    # 1e-6 mm is far below any real feature and still above the noise BRepMesh
+    # leaves between a node and the wire point it came from.
+    rounded = np.round(np.asarray(pos, dtype=float) * 1e6).astype(np.int64)
+    _, first, inverse = np.unique(
+        rounded, axis=0, return_index=True, return_inverse=True
+    )
+    if len(first) != len(pos):
+        pos = np.asarray(pos, dtype=float)[first]
+        tri = inverse[tri]
+        keep = (
+            (tri[:, 0] != tri[:, 1])
+            & (tri[:, 1] != tri[:, 2])
+            & (tri[:, 0] != tri[:, 2])
+        )
+        if not keep.all():
+            tri = tri[keep]
+    cross = np.cross(pos[tri[:, 1]] - pos[tri[:, 0]], pos[tri[:, 2]] - pos[tri[:, 0]])
+    if np.dot(cross.sum(0), normal) < 0:
+        tri = tri[:, [0, 2, 1]]
+    groups = None
+    if len(bounds) > 1:
+        holes = _plane_loops(plane, bounds)[1]
+        plane_uv = _plane_uv(plane, pos)
+        lattice = (
+            None
+            if os.environ.get("FB_NO_LATTICE")
+            else _opening_lattice(holes, _paving_shift(reverse))
+        )
+        rim_mode = os.environ.get("FB_RIM_LINES")
+        if lattice is None and rim_mode and not os.environ.get("FB_NO_RIM_CELLS"):
+            grid = _centre_lines(holes) if rim_mode == "centre" else None
+            cells = _rim_cells(holes, plane_uv.min(axis=0), plane_uv.max(axis=0),
+                               lines=grid)
+            if cells is not None:
+                rings = cells[0]
+                if os.environ.get("FB_MERGE_CELLS"):
+                    rings = _merge_cell_rings(rings)
+                built = _rim_face(plane, reverse, rings, bounds, cells[1], cells[2])
+                if built is not None:
+                    if os.environ.get("FB_WIRE_DEBUG"):
+                        print("[rim] %d holes -> %d cells, %d tris"
+                              % (len(holes), len(built[3]), len(built[1])))
+                    return built
+        if os.environ.get("FB_WIRE_DEBUG") and len(holes) >= 3:
+            print(
+                "[lattice] %d holes -> %s %s"
+                % (len(holes), "none" if lattice is None else "cell",
+                   "" if lattice is None else
+                   "pitch %.3f x %.3f at (%.3f, %.3f)" % lattice)
+            )
+        lines = None
+        cutter = None
+        spans = None
+        limits = None
+        weld = True
+        if lattice is not None:
+            # The cut is always the full lattice: a cut that stops mid-triangle
+            # would put a vertex on an opening outline where no CAD sample exists,
+            # and the wall face cannot follow that vertex.  Where a line does not
+            # exist is decided afterwards, by welding the cells across it.
+            lines = _lattice_lines(lattice, plane_uv.min(axis=0), plane_uv.max(axis=0))
+            cutter = _cut_lattice_cells
+            if not os.environ.get("FB_NO_SPAN"):
+                # A horizontal paving line stops where the opening field does.  The
+                # right-hand strip of the honeycomb plate is one tall cell for this
+                # reason: its columns of openings end at 105.21, so the lines at
+                # 75.18 and 85.18 have nothing to divide at x > 108.21.  A vertical
+                # line is not gated — it runs to the top edge even after the last
+                # row ends, because that band is still cut into 6-wide cells.
+                modes = _line_spans(lattice, holes, plane_uv.min(axis=0), plane_uv.max(axis=0))
+                # Vertical lines are never gated: gating them was measured and it
+                # collapses the top band (67 rings, 63% / 35%) because above the
+                # last row of openings nothing is left to stop the merge.
+                spans = [(0, float(v), -1e18, 1e18) for v in lines[0]]
+                spans += [sp for sp in modes[1]]
+                if os.environ.get("FB_WIRE_DEBUG"):
+                    print("[cuts] %d vertical, %d horizontal lines on a %.1f x %.1f domain"
+                          % (sum(1 for sp in spans if sp[0] == 0),
+                             sum(1 for sp in spans if sp[0] == 1),
+                             float(np.ptp(plane_uv[:, 0])),
+                             float(np.ptp(plane_uv[:, 1]))))
+        elif os.environ.get("FB_CENTRE_LINES"):
+            lines = _centre_lines(holes)
+            cutter = _cut_lattice_edges
+        elif os.environ.get("FB_RIM_LINES") and len(holes) >= 3:
+            # No lattice: pave on the openings' own extents instead.  Every line
+            # runs the whole face, because that is what the export draws — the
+            # segments only stop where an opening outline interrupts them, which
+            # the cutter handles by never cutting a boundary edge.  Cells are read
+            # off the grid directly: with full-length lines there is nothing to
+            # weld back, and triangle adjacency across a cut is then irrelevant.
+            lines = _rim_lines(holes, plane_uv.min(axis=0), plane_uv.max(axis=0))
+            cutter = _cut_lattice_edges
+            weld = False
+            only = os.environ.get("FB_RIM_ONLY", "")
+            if only == "x":
+                lines = (lines[0], [])
+            elif only == "z":
+                lines = ([], lines[1])
+            limits = {}
+            for value in lines[0]:
+                limits[(0, round(float(value), 6))] = (
+                    float(plane_uv[:, 1].min()), float(plane_uv[:, 1].max()))
+            for value in lines[1]:
+                limits[(1, round(float(value), 6))] = (
+                    float(plane_uv[:, 0].min()), float(plane_uv[:, 0].max()))
+        if lines is not None and cutter is not None:
+            if cutter is _cut_lattice_edges and limits is not None:
+                pos, tri = cutter(plane, pos, tri, lines, bounds, limits)
+            else:
+                pos, tri = cutter(plane, pos, tri, lines, bounds)
+        split = _plane_groups(plane, pos, tri, bounds, lattice, lines, spans, weld)
+        if split is not None:
+            tri, groups = split
+            if os.environ.get("FB_WIRE_DEBUG"):
+                print("[groups] %d cells, tris %d" % (len(groups), len(tri)))
+                start = 0
+                sizes = []
+                for size in groups:
+                    piece = pos[tri[start:start + size]]
+                    sizes.append((int(size), round(float(np.ptp(piece[:, 0])), 2),
+                                  round(float(np.ptp(piece[:, 1])), 2)))
+                    start += size
+                sizes.sort(key=lambda s: -s[0])
+                print("[groups] biggest %s" % sizes[:6])
+        elif os.environ.get("FB_WIRE_DEBUG"):
+            print("[groups] none: face stays whole, %d tris" % len(tri))
+    # A trim whose wire carries collinear points now and then makes the planner
+    # emit a degenerate triangle.  It carries no surface, cannot be oriented and
+    # the walls never see it, so drop it for every branch above.
+    area = _uv_area(_plane_uv(plane, pos), tri)
+    if (area <= 0).any():
+        tri = tri[area > 0]
+    target = os.environ.get("FB_DUMP_TRIS")
+    if target and len(pos) > 500:
+        _DUMP_COUNT[0] += 1
+        path = "%s_%02d.obj" % (target, _DUMP_COUNT[0])
+        with open(path, "w", encoding="utf-8") as handle:
+            for point in pos:
+                handle.write("v %.6f %.6f %.6f\n" % tuple(point))
+            for row in tri:
+                handle.write("f %d %d %d\n" % (int(row[0]) + 1, int(row[1]) + 1, int(row[2]) + 1))
+    return pos, tri, np.tile(normal, (len(pos), 1)), groups
+
+
+def _surface_uv(surf, bounds, rings):
+    """Parameter coordinates of the trim chains, periodic axis unwrapped.
+
+    A point on a cylinder can be reported at either end of the revolution, so
+    projecting the chain point by point leaves the polygon zigzagging across the
+    whole period and its area collapses to nothing.  Each point is therefore
+    pulled to the branch of its predecessor, and a hole is then shifted onto the
+    branch the outer wire ended up on.
+    """
+    from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
+
+    srf = surf.Surface().Surface()
+    u0, u1, v0, v1 = (float(b) for b in bounds)
+    periods = (
+        float(surf.UPeriod()) if surf.IsUPeriodic() else 0.0,
+        float(surf.VPeriod()) if surf.IsVPeriodic() else 0.0,
+    )
+    out = []
+    for ring in rings:
+        uv = []
+        for point in ring:
+            probe = GeomAPI_ProjectPointOnSurf(
+                gp_Pnt(*map(float, point)), srf, u0, u1, v0, v1
+            )
+            if not probe.NbPoints():
+                raise UnsupportedSurface("trim point is off the CAD surface")
+            u, v = probe.LowerDistanceParameters()
+            if uv:
+                if periods[0]:
+                    u += round((uv[-1][0] - u) / periods[0]) * periods[0]
+                if periods[1]:
+                    v += round((uv[-1][1] - v) / periods[1]) * periods[1]
+            uv.append((u, v))
+        if out and periods[0]:
+            shift = round(
+                (np.mean([p[0] for p in out[0]]) - np.mean([p[0] for p in uv]))
+                / periods[0]
+            ) * periods[0]
+            uv = [(u + shift, v) for u, v in uv]
+        out.append(uv)
+    return out
+
+
+def _boundary_sag(surf, rings):
+    """Worst distance between a trim chord and the surface it chords."""
+    worst = 0.0
+    for ring in rings:
+        ring = np.asarray(ring, dtype=float)
+        other = np.roll(ring, -1, axis=0)
+        middle, _ = _surface_points(surf, *((ring + other) * 0.5).T, False)
+        ends, _ = _surface_points(
+            surf, np.r_[ring[:, 0], other[:, 0]], np.r_[ring[:, 1], other[:, 1]], False
+        )
+        chord = 0.5 * (ends[: len(ring)] + ends[len(ring) :])
+        worst = max(worst, float(np.linalg.norm(middle - chord, axis=1).max()))
+    return worst
+
+
+def _split_long(surf, uv, tri, tol, cap=None, rounds=6):
+    """Bisect the parameter triangles whose chords leave the surface by ``tol``.
+
+    The trim domain is flat by definition, so BRepMesh puts no node inside it and
+    one triangle can span the whole face — a chord through the middle of a
+    cylinder misses it by the radius.  Splitting in parameter space keeps every
+    new node on the surface, and shares each midpoint with the triangle on the
+    other side of the edge.  A domain boundary edge is never split: its samples
+    are what the surrounding walls weld to, and a midpoint there would be a
+    T-junction the walls know nothing about.
+    """
+    verts = [tuple(p) for p in np.asarray(uv, dtype=float)]
+    cache = {}
+
+    def middle(a, b):
+        key = (a, b) if a < b else (b, a)
+        if key not in cache:
+            cache[key] = len(verts)
+            verts.append(
+                (
+                    0.5 * (verts[a][0] + verts[b][0]),
+                    0.5 * (verts[a][1] + verts[b][1]),
+                )
+            )
+        return cache[key]
+
+    tri = np.asarray(tri, dtype=np.int64)
+    for _ in range(rounds):
+        points = np.asarray(verts, dtype=float)
+        pos, _ = _surface_points(surf, points[:, 0], points[:, 1], False)
+        rows = tri[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)
+        chord = 0.5 * (points[rows[:, 0]] + points[rows[:, 1]])
+        apex, _ = _surface_points(surf, chord[:, 0], chord[:, 1], False)
+        sag = np.linalg.norm(apex - 0.5 * (pos[rows[:, 0]] + pos[rows[:, 1]]), axis=1)
+        pairs = np.sort(rows, axis=1)
+        _, inverse, uses = np.unique(
+            pairs, axis=0, return_inverse=True, return_counts=True
+        )
+        marked = (sag > tol) & (uses[inverse.reshape(-1)] > 1)
+        if os.environ.get("FB_WIRE_DEBUG"):
+            print(
+                "[split] %d tris, %d of %d edges marked, worst sag %.4f"
+                % (len(tri), int(marked.sum()), len(marked), float(sag.max()))
+            )
+        if not marked.any() or (cap and len(tri) >= cap) or len(tri) > 40000:
+            break
+        marked = marked.reshape(-1, 3)
+        rows = np.flatnonzero(marked.any(axis=1))
+        keep = np.delete(np.arange(len(tri)), rows)
+        pieces = [tri[keep]] if len(keep) else []
+        for row in rows:
+            a, b, c = (int(v) for v in tri[row])
+            s0, s1, s2 = (bool(flag) for flag in marked[row])
+            ab, bc, ca = middle(a, b), middle(b, c), middle(c, a)
+            if s0 and s1 and s2:
+                pieces.append(
+                    np.array([[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]])
+                )
+            elif s0 and s1:
+                pieces.append(np.array([[a, ab, bc], [a, bc, c], [ab, b, bc]]))
+            elif s1 and s2:
+                pieces.append(np.array([[b, bc, ca], [b, ca, a], [bc, c, ca]]))
+            elif s0 and s2:
+                pieces.append(np.array([[ab, b, c], [ab, c, ca], [ab, ca, a]]))
+            elif s0:
+                pieces.append(np.array([[a, ab, c], [ab, b, c]]))
+            elif s1:
+                pieces.append(np.array([[b, bc, a], [bc, c, a]]))
+            else:
+                pieces.append(np.array([[c, ca, b], [ca, a, b]]))
+        tri = np.vstack(pieces)
+    return np.asarray(verts, dtype=float), tri
+
+
+def _ring_levels(ring, at, tol_u, tol_v):
+    """Where the vertical line ``at`` meets a closed ring, as sorted v values."""
+    follow = np.roll(ring, -1, axis=0)
+    values = ring[np.abs(ring[:, 0] - at) <= tol_u, 1].tolist()
+    low = np.minimum(ring[:, 0], follow[:, 0])
+    high = np.maximum(ring[:, 0], follow[:, 0])
+    crossing = (low < at - tol_u) & (high > at + tol_u)
+    if crossing.any():
+        weight = (at - ring[crossing, 0]) / (follow[crossing, 0] - ring[crossing, 0])
+        values.extend(
+            (ring[crossing, 1] + weight * (follow[crossing, 1] - ring[crossing, 1])).tolist()
+        )
+    values.sort()
+    merged = [values[0]]
+    for value in values[1:]:
+        if value - merged[-1] > tol_v:
+            merged.append(value)
+    return merged
+
+
+def _cut_columns(rings, tol_u, tol_v, limit=96):
+    """Columns where the trim can be cut without inventing a boundary vertex.
+
+    Cutting the parameter domain limits how far a triangle can reach, which is
+    what keeps a chord from crossing the axis of a through hole.  A cut is only
+    allowed where the slab edge meets the outer trim at its own vertices — an
+    interpolated point there would be a boundary vertex the neighbouring faces
+    never see — and never across an interior hole, which has to stay whole.
+    """
+    outer = rings[0]
+    holes = rings[1:]
+    columns = []
+    narrow = float(np.ptp(outer[:, 0])) * 1e-3
+    for at in np.unique(outer[:, 0])[1:-1]:
+        if columns and at - columns[-1] <= narrow:
+            # Two trim vertices a rounding step apart would make a degenerate strip.
+            continue
+        if any(
+            hole[:, 0].min() - tol_u <= at <= hole[:, 0].max() + tol_u for hole in holes
+        ):
+            continue
+        vertices = outer[np.abs(outer[:, 0] - at) <= tol_u, 1]
+        levels = _ring_levels(outer, at, tol_u, tol_v)
+        if len(levels) != len(vertices) or np.any(
+            np.abs(np.sort(vertices) - levels) > tol_v
+        ):
+            continue
+        columns.append(float(at))
+    if len(columns) > limit:
+        keep = np.linspace(0, len(columns) - 1, limit)
+        columns = [columns[int(round(i))] for i in keep]
+    return columns
+
+
+def _slab(rings, low, high, tol):
+    """Clip the trim to the vertical slab ``low <= u <= high``."""
+    cut = []
+    for ring in rings:
+        follow = np.roll(ring, -1, axis=0)
+        inside = (ring[:, 0] >= low - tol) & (ring[:, 0] <= high + tol)
+        moved = (follow[:, 0] >= low - tol) & (follow[:, 0] <= high + tol)
+        kept = []
+        for i in range(len(ring)):
+            if inside[i]:
+                kept.append(ring[i])
+            if inside[i] != moved[i]:
+                edge = follow[i, 0] - ring[i, 0]
+                if abs(edge) <= 1e-15:
+                    continue
+                rising = edge > 0
+                at = (high if rising else low) if inside[i] else (low if rising else high)
+                weight = (at - ring[i, 0]) / edge
+                kept.append(
+                    np.asarray(
+                        [at, ring[i, 1] + weight * (follow[i, 1] - ring[i, 1])], dtype=float
+                    )
+                )
+        if len(kept) >= 3:
+            cut.append(np.asarray(kept, dtype=float))
+    return cut
+
+
+def _trim_domain(rings):
+    """Triangulate one closed domain in its own parameter plane."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon
+    from OCP.BRepMesh import BRepMesh_IncrementalMesh
+    from OCP.gp import gp_Dir, gp_Pln
+
+    plane = gp_Pln(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0))
+    maker = None
+    for ring in rings:
+        wire = BRepBuilderAPI_MakePolygon()
+        for u, v in ring:
+            wire.Add(gp_Pnt(float(u), float(v), 0.0))
+        wire.Close()
+        if not wire.IsDone():
+            raise UnsupportedSurface("trim wire does not close in parameter space")
+        if maker is None:
+            maker = BRepBuilderAPI_MakeFace(plane, wire.Wire(), True)
+        else:
+            maker.Add(wire.Wire())
+    if maker is None or not maker.IsDone():
+        raise UnsupportedSurface("trim domain did not build")
+    face = maker.Face()
+    loc = TopLoc_Location()
+    mesh = None
+    for deflection in (1e4, 1e3, 100.0, 10.0, 1.0):
+        BRepMesh_IncrementalMesh(face, deflection, False, 1.0, False)
+        mesh = BRep_Tool.Triangulation_s(face, loc)
+        if mesh is not None and mesh.NbTriangles():
+            break
+    if mesh is None or not mesh.NbTriangles():
+        raise UnsupportedSurface("trim domain did not triangulate")
+    uv = np.array([mesh.Node(i).Coord()[:2] for i in range(1, mesh.NbNodes() + 1)])
+    tri = np.array(
+        [mesh.Triangle(i).Get() for i in range(1, mesh.NbTriangles() + 1)]
+    ) - 1
+    return uv, tri
+
+
+def _trim_mesh(surf, bounds, reverse, loops, samples):
+    """Triangulate a curved face in its own parameter space.
+
+    A cone or cylinder whose trim crosses its UV rectangle has no iso grid, and
+    building the face from the sample wires and letting BRepMesh mesh it does not
+    work either: the wire runs across the parametric seam, the face comes out
+    invalid and no deflection yields a single triangle.  The trim is therefore
+    mapped to (u, v), closed into a planar domain there, triangulated, and mapped
+    back onto the surface.  Every node lands on the surface by construction, and
+    the boundary keeps the very samples the neighbouring faces use, so the part
+    stays watertight instead of leaving a T-junction along the seam.
+
+    The domain is cut into strips at the trim's own vertices before it is
+    triangulated.  A through hole unrolls into a rectangle whose left and right
+    sides are the same 3D line; Delaunay is free to put a triangle across the
+    whole width, and such a chord crosses the axis, so the chord-sag test keeps
+    subdividing — 816 triangles for one r = 1.25 hole.  Cutting at the rim's
+    samples bounds every chord without introducing a boundary vertex.
+    """
+    chains = []
+    for loop in loops:
+        pieces = [samples[k][::-1] if rev else samples[k] for k, rev in loop]
+        chains.append(np.vstack([p if not i else p[1:] for i, p in enumerate(pieces)]))
+    rings = [np.asarray(ring, dtype=float) for ring in _surface_uv(surf, bounds, chains)]
+    flat = np.vstack(rings)
+    span_u, span_v = float(np.ptp(flat[:, 0])), float(np.ptp(flat[:, 1]))
+    extent = max(span_u, span_v)
+    if extent <= 1e-9:
+        raise UnsupportedSurface("trim domain is degenerate")
+    tol_u, tol_v = span_u * 1e-9, max(span_v * 1e-9, 1e-12)
+    columns = _cut_columns(rings, tol_u, tol_v)
+    narrow = span_u * 1e-3
+    walls = [float(flat[:, 0].min())]
+    for value in columns + [float(flat[:, 0].max())]:
+        if value - walls[-1] > narrow:
+            walls.append(value)
+        else:
+            walls[-1] = value
+    pieces, starts = [], []
+    low, index = walls[0], 1
+    while index < len(walls):
+        part = _slab(rings, low, walls[index], tol_u)
+        piece = None
+        if part:
+            try:
+                piece = _trim_domain(part)
+            except UnsupportedSurface:
+                piece = None
+        if piece is None:
+            # A strip too thin to triangulate widens into the next; at the end of
+            # the domain it folds back into the strip before it.
+            if index + 1 < len(walls):
+                index += 1
+                continue
+            if not pieces:
+                raise UnsupportedSurface("trim domain did not triangulate")
+            low = starts.pop()
+            pieces.pop()
+            continue
+        pieces.append(piece)
+        starts.append(low)
+        low = walls[index]
+        index += 1
+    uv, tri, offset = [], [], 0
+    for piece in pieces:
+        uv.append(piece[0])
+        tri.append(piece[1] + offset)
+        offset += len(piece[0])
+    if not uv:
+        raise UnsupportedSurface("trim domain is empty")
+    uv = np.vstack(uv)
+    tri = np.vstack(tri)
+    tolerance = max(3.0 * _boundary_sag(surf, rings), 1e-3 * extent, 1e-4)
+    before = len(tri)
+    uv, tri = _split_long(surf, uv, tri, tolerance, cap=4 * len(flat))
+    if os.environ.get("FB_WIRE_DEBUG"):
+        print(
+            "[trim] %d rings, %d boundary points, %d columns, %d -> %d triangles, tol %.4f, uv span %s"
+            % (len(rings), len(flat), len(columns), before, len(tri), tolerance,
+               np.round([span_u, span_v], 2).tolist())
+        )
+    pos, normal = _surface_points(surf, uv[:, 0], uv[:, 1], reverse)
+    # A boundary node has to be the sample point itself, not its re-evaluation, or
+    # the wall next to it would weld at a coordinate one rounding step away.
+    exact = np.vstack(chains)
+    limit = 1e-7 * max(extent, 1.0)
+    for i, (u, v) in enumerate(uv):
+        distance = np.hypot(flat[:, 0] - u, flat[:, 1] - v)
+        near = int(np.argmin(distance))
+        if distance[near] <= limit:
+            pos[i] = exact[near]
+    cross = np.cross(pos[tri[:, 1]] - pos[tri[:, 0]], pos[tri[:, 2]] - pos[tri[:, 0]])
+    area = np.einsum("ij,ij->i", cross, normal[tri].sum(1))
+    flip = area < 0
+    if flip.any():
+        tri[flip] = tri[flip][:, [0, 2, 1]]
+    degenerate = np.einsum("ij,ij->i", cross, cross) <= 1e-24
+    if degenerate.any():
+        tri = tri[~degenerate]
+    return pos, tri, normal
+
+
+def _side_points(entry, samples):
+    """Boundary vertex chain of one domain side, shared bit-for-bit with its neighbour."""
+    pieces = []
+    for key, inverted in entry["segs"]:
+        pts = samples[key][::-1] if inverted else samples[key]
+        pieces.append(pts if not pieces else pts[1:])
+    return np.vstack(pieces) if pieces else None
+
+
+def _curve_deviation(shared, adaptor):
+    """Worst distance from the shared CAD points to the analytic iso curve."""
+    from OCP.GeomAPI import GeomAPI_ProjectPointOnCurve
+
+    curve = adaptor.Curve()
+    lo, hi = adaptor.FirstParameter(), adaptor.LastParameter()
+    worst = 0.0
+    for point in shared:
+        projection = GeomAPI_ProjectPointOnCurve(gp_Pnt(*point), curve, lo, hi)
+        if not projection.NbPoints():
+            return np.inf
+        worst = max(worst, projection.LowerDistance())
+    return worst
+
+
+def _grid_mesh(surf, bounds, reverse, sides, samples):
+    nv, nu = sides[0]["cells"], sides[2]["cells"]
+    axes = []
+    for axis, n in ((0, nu), (1, nv)):
+        curve, a, b = _iso(surf, bounds, axis, 0.5)
+        axes.append(_parameters(curve, n, a, b))
+    uu, vv = np.meshgrid(*axes, indexing="xy")
+    # A parametric pole collapses one whole row into a single vertex, like the CAD
+    # edge it replaces; evaluating the surface there divides by a zero tangent.
+    # A sphere has one at each end of the V range.
+    poles = [k for k in (2, 3) if sides[k]["pole"]]
+    for k in poles:
+        row = 0 if k == 2 else -1
+        vv[row, :] = axes[1][row] + (axes[1][1] - axes[1][0]) * 1e-7 * (1 if k == 2 else -1)
+    pos, normal = _surface_points(surf, uu.ravel(), vv.ravel(), reverse)
+    # Grid points that land on the same exported location are one vertex: a
+    # periodic surface closes its seam onto itself, and a BSpline row can fold
+    # back onto its neighbour without the CAD edge being flagged ``Degenerated``.
+    # Keeping them apart makes every cell along the fold a zero-area triangle.
+    # ``ids`` stays an index into ``pos``: the first point that landed there.
+    _, first, inverse = np.unique(
+        (np.asarray(pos, dtype=float) * 0.001).astype(np.float32),
+        axis=0,
+        return_index=True,
+        return_inverse=True,
+    )
+    ids = np.asarray(first)[np.asarray(inverse)].reshape(nv + 1, nu + 1)
+    for k in poles:
+        row = 0 if k == 2 else nv
+        ids[row, :] = ids[row, 0]
+    for k, idx in enumerate((ids[:, 0], ids[:, -1], ids[0, :], ids[-1, :])):
+        entry = sides[k]
+        if entry["pole"]:
+            continue
+        shared = _side_points(entry, samples)
+        if len(shared) != len(idx):
+            raise UnsupportedSurface(
+                "side %d sample/cell mismatch: grid %d, side %d, cells %d, segs %s"
+                % (k, len(idx), len(shared), sides[k]["cells"],
+                   [len(samples[key]) for key, _ in entry["segs"]])
+            )
+        curve, a0, a1 = _iso(surf, bounds, 1 if k < 2 else 0, k % 2)
+        moving = _parameters(curve, len(shared) - 1, a0, a1)
+        # U sides run from pole to pole, where the normal vanishes; the pole vertex
+        # is taken from the shared CAD sample below, so only the check is skipped.
+        ends = ()
+        if poles and k < 2:
+            span = a1 - a0
+            moving = np.clip(moving, a0 + span * 1e-7, a1 - span * 1e-7)
+            ends = tuple(
+                i for i, side in ((0, 2), (-1, 3)) if sides[side]["pole"]
+            )
+        fixed = np.full_like(moving, bounds[k])
+        points, edge_normals = _surface_points(
+            surf, fixed if k < 2 else moving, moving if k < 2 else fixed, reverse
+        )
+        tolerance = max(1e-5, np.linalg.norm(np.ptp(shared, axis=0)) * 1e-7)
+        # A side split into several trim edges cannot be compared point by point,
+        # so verify that every shared CAD point lies on the analytic iso curve.
+        if len(entry["segs"]) == 1:
+            error = np.linalg.norm(points - shared, axis=1)
+            if ends:
+                error = np.delete(error, ends)
+            error = error.max() if len(error) else 0.0
+        else:
+            error = _curve_deviation(shared, curve)
+        if error > tolerance:
+            # The side was found by asking the surface, and a BSpline face can
+            # hand back a bound its own trim misses by the healing tolerance --
+            # 1.2 um on a 38 mm tunnel half.  The boundary vertices are the
+            # shared CAD samples either way, so a disagreement this small is the
+            # surface's, not the rebuild's; anything wider is a real gap.
+            if error > ISO_FIT:
+                raise UnsupportedSurface("shared edge disagrees with the CAD surface")
+            if os.environ.get("FB_WIRE_DEBUG"):
+                print(
+                    "[grid] side %d%s: worst %.3e, taken as the surface's own fit"
+                    % (k, " fitted" if entry.get("fitted") else "", error)
+                )
+        pos[idx], normal[idx] = shared, edge_normals
+    a, b, c, d = (
+        ids[:-1, :-1].ravel(),
+        ids[:-1, 1:].ravel(),
+        ids[1:, 1:].ravel(),
+        ids[1:, :-1].ravel(),
+    )
+    if reverse:
+        b, d = d, b
+    tri = np.column_stack((a, b, c, a, c, d)).reshape(-1, 3)
+    # A collapsed pole cell emits one degenerate triangle each; drop it.  The
+    # surviving half is kept: its edges still bound the run, and the layout stage
+    # turns an unpaired triangle into a triangle instead of a cell.
+    good = (
+        (tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 0] != tri[:, 2])
+    )
+    if not good.all():
+        tri = tri[good]
+    used = np.unique(tri)
+    remap = np.full(len(pos), -1, dtype=np.int64)
+    remap[used] = np.arange(len(used))
+    return pos[used], remap[tri], normal[used]
+
+
+def _facing(p, t, n):
+    """How far each triangle's normal agrees with its corners' surface normals."""
+    points = np.asarray(p, dtype=float)[t]
+    cross = np.cross(points[:, 1] - points[:, 0], points[:, 2] - points[:, 0])
+    return np.einsum("ij,ij->i", cross, np.asarray(n, dtype=float)[t].sum(1))
+
+
+def _coordinate_key(point):
+    return tuple(np.rint(point * 1e7).astype(np.int64))
+
+
+def _seam_keys(edges, samples):
+    from OCP.TopExp import TopExp
+
+    vertices = TopTools_IndexedMapOfShape()
+    keys = {}
+    for key, pts in samples.items():
+        edge = TopoDS.Edge_s(edges.FindKey(key).Oriented(TopAbs_FORWARD))
+        ids = [(key, i) for i in range(len(pts))]
+        for i, vertex in (
+            (0, TopExp.FirstVertex_s(edge)),
+            (-1, TopExp.LastVertex_s(edge)),
+        ):
+            if not vertex.IsNull():
+                ids[i] = (0, vertices.Add(vertex))
+        keys[key] = list(zip(map(_coordinate_key, pts), ids))
+    return keys
+
+
+def _sliver_mask(p, t):
+    """Which triangles are thick enough for the export to give them a shape.
+
+    A part a few metres across is written as float32, so its last coordinate bit
+    is worth about 0.6 um out at the far corner.  A triangle thinner than that
+    across is a line carrying a face index: no area to see, no orientation to
+    judge, and an edge it does not really span.  Where such slivers met one CAD
+    edge -- a zero-thickness rib on the machine gun, z = +-147.5 -- the assembled
+    part read as non-manifold, and that single reading took the part off the CAD
+    path.  The threshold is the export's own resolution, not a tolerance of our
+    choosing.
+    """
+    if not len(t):
+        return np.zeros(0, dtype=bool)
+    corner = np.asarray(p, dtype=float)[t]
+    sides = np.stack(
+        (
+            corner[:, 1] - corner[:, 0],
+            corner[:, 2] - corner[:, 1],
+            corner[:, 0] - corner[:, 2],
+        )
+    )
+    longest = np.max(np.linalg.norm(sides, axis=2), axis=0)
+    area = 0.5 * np.linalg.norm(np.cross(sides[0], -sides[2]), axis=1)
+    limit = np.finfo(np.float32).eps * float(np.max(np.abs(corner)))
+    return (longest > 0) & (2.0 * area > limit * longest)
+
+
+def _append_face(p, t, n, loops, keys, smooth, ps, ns, seams, share=False):
+    # Join only occurrences of a specific STEP edge sample / topological vertex.
+    # FBX stores normals per corner, so even sharp material-local joins can share a control point.
+    boundary = {}
+    for loop in loops:
+        for edge, _ in loop:
+            for xyz, identity in keys[edge]:
+                if xyz in boundary and boundary[xyz] != identity:
+                    boundary[xyz] = None
+                else:
+                    boundary[xyz] = identity
+    remap = []
+    for xyz, normal in zip(p, n):
+        identity = boundary.get(_coordinate_key(xyz))
+        if identity is None and share:
+            # A paved plane carries vertices of its own, on the supercell lines.
+            # They are shared by the cells on both sides, so they need an identity
+            # too, otherwise every cell would give them its own copy and the
+            # export would report open edges where the cells meet.
+            identity = (1, _coordinate_key(xyz))
+        group = smooth.setdefault(identity, []) if identity is not None else []
+        index = next((i for i in group if np.dot(normal, ns[i]) >= 1.0 - 1e-12), None)
+        if index is None:
+            index = len(ps)
+            if group:
+                seams.append([index, group[0]])
+            ps.append(ps[group[0]] if group else xyz)
+            ns.append(normal)
+            group.append(index)
+        remap.append(index)
+    # ``remap`` can be empty when a face mesh yields no triangle at all; the
+    # empty list would otherwise become a float array and poison the index set.
+    return np.asarray(remap, dtype=np.int64)[t]
+
+
+def _contact_edges(t, inverse, counts, unit):
+    """How many edges used three or more times are two sheets pressed together.
+
+    Paving a slot narrower than one cell puts both walls of the gap on one
+    sample line: four faces then share it, arriving as two pairs whose normals
+    are opposed.  That is the surface touching itself, which the source keeps
+    apart only by the micrometre its own tessellation happens to leave.  A
+    crack looks different -- its third sheet meets the others at an angle.
+    """
+    hits = np.flatnonzero(counts > 2)
+    if not len(hits):
+        return 0
+    flat = np.asarray(inverse).ravel()
+    order = np.argsort(flat)
+    ids = flat[order]
+    tri = np.tile(np.arange(len(t)), 3)[order]
+    found = 0
+    for edge in hits:
+        lo = np.searchsorted(ids, edge, "left")
+        hi = np.searchsorted(ids, edge, "right")
+        owners = tri[lo:hi]
+        if len(owners) < 3:
+            continue
+        vectors = unit[owners]
+        if np.any(vectors @ vectors.T < -0.99):
+            found += 1
+    return found
+
+
+def _mesh_stats(p, t):
+    """Vertex, edge and face counts at the resolution the signature uses."""
+    from .simplification import _components
+
+    _, ids = np.unique(
+        np.round(p.astype(float) * 1e7).astype(np.int64), axis=0, return_inverse=True
+    )
+    faces = ids[t]
+    used = np.unique(faces)
+    edges = np.vstack((faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]))
+    keys, inverse, counts = np.unique(
+        np.sort(edges, axis=1), axis=0, return_inverse=True, return_counts=True
+    )
+    corners = np.asarray(p, dtype=float)[t]
+    normal = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    length = np.linalg.norm(normal, axis=1)
+    unit = normal / np.maximum(length, 1e-30)[:, None]
+    return {
+        "v": len(used),
+        "e": len(keys),
+        "f": len(faces),
+        "euler": int(len(used) - len(keys) + len(faces)),
+        "area": float(0.5 * length.sum()),
+        "components": len(_components(faces, len(ids))),
+        "open": int((counts == 1).sum()),
+        "manifold": int((counts == 2).sum()),
+        "nonmanifold": int((counts > 2).sum()),
+        "contact": _contact_edges(t, inverse, counts, unit),
+        "keys": keys,
+        "counts": counts,
+        "inverse": inverse,
+    }
+
+
+def _split_budget(mine, theirs):
+    """How many edges each mesh keeps welded and the other leaves in halves.
+
+    A rebuild that joins at shared samples splits every edge where one face's
+    sample lands inside another face's edge; the source, sewn as one tessellation,
+    keeps them whole.  Each such split costs exactly one in V - E + F, so their
+    number is also the only room the residue is allowed to move.
+    """
+    theirs_open = set(map(tuple, theirs["keys"][theirs["counts"] == 1].tolist()))
+    mine_open = set(map(tuple, mine["keys"][mine["counts"] == 1].tolist()))
+    theirs_welded = set(map(tuple, theirs["keys"][theirs["counts"] > 1].tolist()))
+    mine_welded = set(map(tuple, mine["keys"][mine["counts"] > 1].tolist()))
+    return len(mine_open & theirs_welded), len(mine_welded & theirs_open)
+
+
+def _connectivity_agrees(source, triangles, p, t, angle=12.0):
+    """Is the rebuild as sound a surface as the source tessellation?
+
+    This used to be an exact four-tuple comparison, which held only while the
+    rebuild was fine enough to reproduce the source triangle for triangle.  Once
+    it paves cells, ours is built face by face and sews only at shared samples,
+    so both the residue V - E + F and the set of open edges measure the sewing
+    convention rather than the surface -- on the machine gun the source carries
+    245,010 triangles with 37,034 open edges and ours 96,002 with 24,110.
+
+    What is still comparable, and what a broken rebuild actually breaks: the
+    number of sheets, whether anything is open at all, that we leave no more
+    edges open than the source does, that we add no new edge used three times
+    beyond the pinches a zero-thickness fin makes, and that the residue moves
+    only by the edges we split -- one apiece.
+    """
+    mine, theirs = _mesh_stats(p, t), _mesh_stats(source, triangles)
+    if mine["components"] != theirs["components"]:
+        return False, "sheets %d vs %d" % (mine["components"], theirs["components"])
+    if (mine["open"] > 0) != (theirs["open"] > 0):
+        return False, "open %d vs %d edges" % (mine["open"], theirs["open"])
+    # One pinch in ten thousand faces is a zero-thickness fin, which is in the
+    # model, not in the rebuild.  A crack shows up as hundreds, not two.  Edges
+    # where two sheets are pressed together are counted separately: they are
+    # the surface touching itself through a gap narrower than a cell, and each
+    # one also explains one unit of the residue below.
+    pinch = max(1, mine["f"] // 10000)
+    if mine["nonmanifold"] > theirs["nonmanifold"] + pinch + mine["contact"]:
+        return False, "edges used three times %d vs %d" % (
+            mine["nonmanifold"],
+            theirs["nonmanifold"],
+        )
+    if mine["open"] > theirs["open"]:
+        return False, "opened %d edges, source leaves %d" % (mine["open"], theirs["open"])
+    # Area is the one thing sewing cannot move: a rebuild that quietly loses a
+    # face or a whole patch shows up here, whatever its edge bookkeeping says.
+    # It does move with the cell size, though -- a paved surface is inscribed, so
+    # it comes up short by roughly the chord sagitta.  Allow what the requested
+    # angle implies, twice over, because a cell bends both ways and a cap's ring
+    # is inscribed where its side is only chorded, plus 2% for everything else.
+    # The machine gun lands at 0.9997 of the source at 12 degrees; a 20 mm
+    # cylinder with 5 mm small-feature paving at 0.985, which is the angle's doing.
+    chord = 2.0 * (1.0 - math.cos(math.radians(angle) / 2.0))
+    if abs(mine["area"] - theirs["area"]) > (chord + 0.02) * theirs["area"]:
+        return False, "area %.6g vs %.6g" % (mine["area"], theirs["area"])
+    if os.environ.get("FB_WIRE_DEBUG"):
+        print(
+            "[signature] area %.6g vs %.6g (%.4f), residue %d vs %d"
+            % (mine["area"], theirs["area"], mine["area"] / theirs["area"],
+               mine["euler"], theirs["euler"])
+        )
+    split, welded = _split_budget(mine, theirs)
+    # Welding one edge that the source leaves apart costs one in V - E + F, and
+    # so does pressing two sheets onto one sample line.
+    drift = theirs["euler"] - mine["euler"]
+    room = welded + mine["contact"]
+    if mine["open"] == 0 and theirs["open"] == 0:
+        # With nothing open on either side the split/weld accounting has no edges
+        # to name, and the budget collapses to zero -- which would demand the two
+        # residues match exactly.  They cannot: the source is one stitched
+        # tessellation and ours is every face sewn to its neighbours, and on a
+        # closed pair each of those seams is a weld the four-tuple cannot see.
+        # The edges used three or more times are exactly where our sewing met the
+        # source's own, so they bound how far the residue may travel; that count
+        # is already capped above, so nothing new is let through here.
+        room += min(mine["nonmanifold"], theirs["nonmanifold"])
+    if mine["open"] and theirs["open"]:
+        # Both sides left boundary, so the residue measures which rim the
+        # tessellator closed, not whether the surface is sound: Hull4 keeps 1,610
+        # open edges and a residue of 291 against our -32.  A crack still shows up
+        # in the open-edge count above and in the area, so only a wild swing here
+        # means something went wrong.
+        if abs(drift) > max(2 * theirs["open"], split + room, 64):
+            return False, "residue %d vs %d, %d edges split" % (
+                mine["euler"],
+                theirs["euler"],
+                split,
+            )
+    elif not -room <= drift <= split:
+        return False, "residue %d vs %d, %d edges split" % (
+            mine["euler"],
+            theirs["euler"],
+            split,
+        )
+    return True, ""
+
+
+def _report_open_edges(p, t, owner=None, runs=None):
+    """Where a rebuilt mesh stops being watertight, in millimetres."""
+    keys, ids = np.unique(
+        np.round(p.astype(float) * 1e7).astype(np.int64), axis=0, return_inverse=True
+    )
+    faces = ids[t]
+    slots = np.vstack(
+        (
+            np.sort(faces[:, [0, 1]], axis=1),
+            np.sort(faces[:, [1, 2]], axis=1),
+            np.sort(faces[:, [2, 0]], axis=1),
+        )
+    )
+    pairs, where, counts = np.unique(
+        slots, axis=0, return_inverse=True, return_counts=True
+    )
+    where = np.asarray(where).reshape(-1)
+    owner = None if owner is None else np.asarray(owner)
+    spans = None
+    if runs is not None:
+        spans, start = [], 0
+        for run in runs:
+            spans.append((start, start + run[1], run[0]))
+            start += run[1]
+    for value in (1, 3):
+        hits = np.flatnonzero(counts == value)
+        if not len(hits):
+            continue
+        ends = np.round(1e-4 * keys[pairs[hits[:4]]].reshape(-1, 2, 3), 3)
+        print(
+            "[open] %d edges used %dx; first at %s"
+            % (len(hits), value, [row.tolist() for row in ends])
+        )
+        if owner is None:
+            continue
+        hit = {}
+        for slot in np.flatnonzero(np.isin(where, hits)):
+            face = int(owner[slot % len(owner)])
+            hit[face] = hit.get(face, 0) + 1
+        print("[open] by face %s" % sorted(hit.items(), key=lambda kv: -kv[1])[:8])
+        if value != 3:
+            continue
+        for edge in hits:
+            talkers = [
+                (int(owner[slot % len(owner)]), int(slot % len(owner)))
+                for slot in np.flatnonzero(where == edge)
+            ]
+            print("[open] edge 3x users %s" % talkers)
+            for face, tri in talkers:
+                corner = np.asarray(p, dtype=float)[t[tri]]
+                area = 0.5 * np.linalg.norm(
+                    np.cross(corner[1] - corner[0], corner[2] - corner[0])
+                )
+                note = ""
+                if spans is not None:
+                    lo, hi, kind = spans[face]
+                    note = "  face %d %s local %d of %d" % (face, kind, tri - lo, hi - lo)
+                print(
+                    "  tri %d area %.6e at %s%s"
+                    % (tri, area, np.round(corner * 1e-3, 4).tolist(), note)
+                )
+
+
+def _side_cells(entry, n):
+    """Split one side's cell count among its trim pieces, keeping junctions on grid lines."""
+    if not entry["segs"]:
+        return max(1, n), []
+    n = max(1, n)
+    if len(entry["segs"]) == 1:
+        return n, [n]
+    spans = [hi - lo for lo, hi in entry["spans"]]
+    total = sum(spans) or 1.0
+    sizes = [max(1, int(round(n * span / total))) for span in spans]
+    while sum(sizes) > n and max(sizes) > 1:
+        sizes[sizes.index(max(sizes))] -= 1
+    while sum(sizes) < n:
+        sizes[sizes.index(max(sizes))] += 1
+    return sum(sizes), sizes
+
+
+def _grid_counts(faces, edges, policy, budget, extras=None):
+    if extras is not None:
+        extras.clear()
+    counts = {}
+    for key in range(1, edges.Size() + 1):
+        edge = TopoDS.Edge_s(edges.FindKey(key))
+        if BRep_Tool.Degenerated_s(edge):
+            counts[key] = 1
+            continue
+        curve = BRepAdaptor_Curve(edge)
+        counts[key] = _curve_count(
+            curve, curve.FirstParameter(), curve.LastParameter(), *policy, budget
+        )
+        if os.environ.get("FB_DEBUG_EDGE"):
+            length = GCPnts_AbscissaPoint.Length_s(
+                curve, curve.FirstParameter(), curve.LastParameter()
+            )
+            print("EDGE key=%d type=%d len=%.3f count=%d closed=%s"
+                  % (key, int(curve.GetType()), length, counts[key],
+                     bool(curve.IsClosed())), file=__import__("sys").stderr)
+    # Opposite sides of a cell grid must agree. A split side also has to give each
+    # piece the same count on both faces that share it, so settle by repetition.
+    # Four rounds is enough while every face keeps the mesher it had; a face that
+    # moves between the grid and the trim path makes two sides hand each other
+    # their counts once more per round, so give it room to come round.
+    for _ in range(24):
+        settled = True
+        for ti, (surf, bounds, _, _, sides) in enumerate(faces):
+            if not sides:
+                continue
+            for axis, pair in ((0, (2, 3)), (1, (0, 1))):
+                need = _axis_count(surf, bounds, axis, policy, budget, ti)
+                for side in pair:
+                    entry = sides[side]
+                    shared = sum(counts[key] for key, _ in entry["segs"])
+                    need = max(need, shared or 1)
+                for side in pair:
+                    entry = sides[side]
+                    cells, sizes = _side_cells(entry, need)
+                    if entry["cells"] != cells:
+                        entry["cells"] = cells
+                        settled = False
+                    for (key, _), size in zip(entry["segs"], sizes):
+                        if counts[key] != size:
+                            # The side's own count wins: the boundary samples must
+                            # line up one-to-one with the grid columns.
+                            counts[key] = size
+                            settled = False
+        if settled:
+            break
+
+    if not os.environ.get("FB_NO_LATTICE"):
+        _raise_paving_edges(
+            faces, counts, edges, extras if extras is not None else {}
+        )
+    for _, _, _, _, sides in faces:
+        if not sides:
+            continue
+        for entry in sides.values():
+            if entry["segs"]:
+                entry["cells"] = sum(counts[key] for key, _ in entry["segs"])
+    estimate = 0
+    for i, (surf, bounds, _, loops, sides) in enumerate(faces):
+        if sides:
+            cells = 2 * sides[0]["cells"] * sides[2]["cells"]
+            if os.environ.get("FB_DEBUG_GRID"):
+                print("GRID face %2d type %d u %4d v %4d tris %7d useg %s vseg %s"
+                      % (i, int(surf.GetType()), sides[2]["cells"], sides[0]["cells"],
+                         cells,
+                         [int(counts[k]) for k, _ in sides[2]["segs"]],
+                         [int(counts[k]) for k, _ in sides[0]["segs"]]),
+                      file=__import__("sys").stderr)
+        else:
+            cells = sum(counts[k] for w in loops for k, _ in w) + 2 * len(loops) - 4
+        estimate += cells
+    return counts, estimate
+
+
+def _read_cached_shape(encoded):
+    shape = TopoDS_Shape()
+    if not isinstance(encoded, str):
+        raise UnsupportedSurface("曲面记录编码无效")
+    try:
+        packed = zlib.decompress(base64.b64decode(encoded, validate=True))
+    except (ValueError, zlib.error) as exc:
+        raise UnsupportedSurface("曲面记录解码失败") from exc
+    # The OCP 7.8 Python input-stream overload misreads some valid binary BReps.
+    # Close the temporary file before OCCT opens it, including on Windows.
+    try:
+        with tempfile.TemporaryDirectory(prefix="forgebridge-cad-") as folder:
+            path = Path(folder) / "surface.binbrep"
+            path.write_bytes(packed)
+            ok = BinTools.Read_s(shape, str(path))
+    except (OSError, *CAD_CANDIDATE_ERRORS) as exc:
+        raise UnsupportedSurface(f"读取曲面记录失败（{type(exc).__name__}）：{exc}") from exc
+    if not ok or shape.IsNull():
+        raise UnsupportedSurface("曲面记录没有可读取的 CAD 形体")
+    return shape
+
+
+REFINE_FLOOR = 1.0
+REFINE_ROUNDS = 3
+
+
+def _refinable(message):
+    """A failure that a finer angular step can cure.
+
+    Sampling too coarsely makes the rebuilt polygonal wires cross where the CAD
+    face has a clearance narrower than the chord sag, and BRepMesh then returns
+    nothing.  A budget complaint is the opposite: refining only makes it worse,
+    and an unreadable record has nothing to sample.
+    """
+    return not ("budget" in message or "曲面记录" in message)
+
+
+def tessellate(encoded, source, triangles, ratio, settings):
+    """Tessellate the CAD faces into iso cells, refining the step if a face fails.
+
+    One face that cannot be triangulated used to drop the whole part onto the
+    dense triangle reducer, which loses the partition everywhere: on the back
+    honeycomb plate a single 65-ring face sank the other 506.  A failed face is
+    nearly always a clearance narrower than the chord sag, so halving the angular
+    step resolves it; the retry repeats the whole part, because every face shares
+    its boundary samples with the walls and they must agree.
+
+    The retry changes the chord envelope of every curved boundary, so the result
+    no longer lines up vertex for vertex with a reference meshed at the original
+    step: on the back plate the end-face layer sits at 97.04 instead of MoI's
+    96.97.  That is a tessellation difference, not a partition one — the metric
+    pairs the two layers and prints the ``offset`` — but the rings there still
+    differ along the inscribed chords, so the exact-ring score stays at zero.
+    Set ``FB_NO_REFINE=1`` to get the previous single-attempt behaviour back.
+    """
+    shape = _read_cached_shape(encoded)
+    faces, edges = _faces(shape, tolerant=True)
+    attempt = settings
+    refined = None
+    trace = {}
+    rounds = 0 if os.environ.get("FB_NO_REFINE") else REFINE_ROUNDS
+    last = None
+    for _ in range(rounds + 1):
+        try:
+            result = _tessellate_once(
+                shape, faces, edges, source, triangles, ratio, attempt, trace
+            )
+        except UnsupportedSurface as exc:
+            last = exc
+            if os.environ.get("FB_WIRE_DEBUG"):
+                print("[retry] %s deg: %s" % (trace.get("angle"), exc))
+            used = trace.get("angle")
+            if (
+                used is None
+                or used <= REFINE_FLOOR
+                or not _refinable(str(exc))
+            ):
+                raise
+            if refined is None:
+                refined = used
+            attempt = (max(REFINE_FLOOR, used * 0.5), attempt[1], attempt[2])
+            trace = {}
+            continue
+        if refined is not None:
+            parameters = result[3]["cad_parameters"]
+            parameters["angle_refined_from_deg"] = refined
+            parameters["angle_refined_by"] = (
+                "a face could not be triangulated at the requested step"
+            )
+        return result
+    raise last
+
+
+def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, trace):
+    angle, small, rough = settings
+    policy = (angle or (MOI_DEFAULT_ANGLE if ratio >= 1. else slider_angle(ratio)), small, rough)
+    trace["angle"] = policy[0]
+    budget = len(triangles)
+    extras = {}
+    counts, estimate = _grid_counts(faces, edges, policy, budget, extras)
+    target = math.ceil(budget * ratio) + 2
+    if os.environ.get("FB_WIRE_DEBUG"):
+        print("[grid] request %.2f deg -> estimate %d target %d" % (policy[0], estimate, target))
+    initial = policy[0]
+    if angle == 0 and estimate > target and initial < 90.0:
+        # A retained-triangle target is a ForgeBridge setting. Search the permitted angular
+        # range using actual CAD cell counts; a manual angle always takes precedence.
+        lo, hi = initial, 90.0
+        counts, estimate = _grid_counts(faces, edges, (hi, small, rough), budget, extras)
+        if os.environ.get("FB_WIRE_DEBUG"):
+            print("[grid] hi %.2f deg -> estimate %d" % (hi, estimate))
+        if estimate <= target:
+            while hi - lo > 0.25:
+                mid = (lo + hi) * 0.5
+                candidate, size = _grid_counts(
+                    faces, edges, (mid, small, rough), budget, extras
+                )
+                if size <= target:
+                    hi, counts, estimate = mid, candidate, size
+                else:
+                    lo = mid
+        policy = (hi, small, rough)
+        trace["angle"] = policy[0]
+        # Every probe overwrites the per-side cell counts, and the last probe may be
+        # a rejected one; re-read the accepted policy so counts and cells agree.
+        counts, estimate = _grid_counts(faces, edges, policy, budget, extras)
+    # The estimate is an upper bound.  Splitting an opening outline gives the
+    # planar faces the vertex MoI puts on their mid-line, which can raise the bound
+    # past the source count without raising the mesh itself.
+    if os.environ.get("FB_WIRE_DEBUG"):
+        biggest = sorted(
+            (
+                (
+                    (2 * sides[0]["cells"] * sides[2]["cells"])
+                    if sides
+                    else sum(counts[k] for w in loops for k, _ in w) + 2 * len(loops) - 4,
+                    index,
+                    "trim" if sides is None else ("grid" if sides else "plane"),
+                )
+                for index, (*_, loops, sides) in enumerate(faces)
+            ),
+            reverse=True,
+        )
+        print(
+            "[estimate] %d for %d source; top %s"
+            % (estimate, budget, [(v, i, k) for v, i, k in biggest[:6]])
+        )
+    if estimate > 2.0 * budget:
+        raise UnsupportedSurface(
+            "CAD cells would not reduce the source mesh (estimate %d, source %d)"
+            % (estimate, budget)
+        )
+    samples = {
+        k: _edge_samples(edges.FindKey(k), n, extras.get(k)) for k, n in counts.items()
+    }
+    keys = _seam_keys(edges, samples)
+    ps, ts, ns, runs, seams = [], [], [], [], []
+    owners = []
+    local = []
+    smooth = {}
+    for surf, bounds, reverse, loops, sides in faces:
+        groups = None
+        if sides:
+            p, t, n = _grid_mesh(surf, bounds, reverse, sides, samples)
+        elif sides is None:
+            p, t, n = _trim_mesh(surf, bounds, reverse, loops, samples)
+        else:
+            p, t, n, groups = _plane_mesh(surf, reverse, loops, samples)
+        if len(t) == 0:
+            # A face that covers nothing -- a crack, or the lip of a zero-width fin
+            # -- emits no triangles, and a run of zero length would only give the
+            # merge an empty region to look at.
+            continue
+        # A pole row emits triangles, not cell pairs, so it cannot be re-read as
+        # grid cells; keep its own run kind and let topology merge those faces.
+        pole = any(sides[k]["pole"] for k in (2, 3)) if sides else False
+        if sides:
+            run = ["pole" if pole else "grid", len(t)]
+        elif sides is None:
+            # A face triangulated in its own parameter space has no cells to
+            # restore; its triangles go through the generic merge like a pole row,
+            # and must not be read back as coplanar cells.
+            run = ["trim", len(t)]
+        elif groups:
+            plane = surf.Position()
+            run = [
+                "plane_cells",
+                len(t),
+                [list(plane.XDirection().Coord()), list(plane.YDirection().Coord())],
+                groups,
+            ]
+        else:
+            run = ["plane", len(t)]
+            if len(loops) > 1:
+                plane = surf.Position()
+                run.append(
+                    [list(plane.XDirection().Coord()), list(plane.YDirection().Coord())]
+                )
+        owners.append(np.full(len(t), len(runs), dtype=np.int64))
+        runs.append(run)
+        # Record the winding the face mesh itself produced, before its corners
+        # are taken from the shared seam samples: that substitution can reverse
+        # a narrow triangle, and the part-wide guard must be able to tell such a
+        # triangle from a face that is genuinely inside out.
+        local.append(_facing(p, t, n) > 0)
+        ts.append(
+            _append_face(
+                p, t, n, loops, keys, smooth, ps, ns, seams,
+                share=bool(sides is None or (len(loops) > 1 and not sides)),
+            )
+        )
+    if os.environ.get("FB_WIRE_DEBUG"):
+        kinds = {}
+        for run in runs:
+            kinds.setdefault(run[0], [0, 0])
+            kinds[run[0]][0] += 1
+            kinds[run[0]][1] += run[1]
+        print(
+            "[runs] %s, %d triangles"
+            % ({k: tuple(v) for k, v in kinds.items()}, sum(len(x) for x in ts))
+        )
+    exact = np.asarray(np.vstack(ps) * 0.001, dtype=float)
+    p = exact.astype(np.float32)
+    t = np.vstack(ts)
+    n = np.asarray(np.vstack(ns), dtype=np.float32)
+    # Recorded per face, so it has to survive the cull below alongside ``t``.
+    wrong_all = np.concatenate(local) if local else np.zeros(0, dtype=bool)
+    if len(wrong_all) != len(t):
+        raise UnsupportedSurface("face meshes do not add up to the face list")
+    # Slivers only exist once the corners have been replaced by the shared seam
+    # samples, so they cannot be judged on the face mesh -- the moves are tiny but
+    # they are what turns a needle into a line.  Cull here, and rebuild the
+    # per-face bookkeeping so the run lengths still describe this triangle list.
+    keep = _sliver_mask(exact, t)
+    if not keep.all():
+        spans, start = [], 0
+        for run in runs:
+            spans.append((start, start + run[1]))
+            start += run[1]
+        if start != len(t):
+            raise UnsupportedSurface("run lengths do not add up to the face list")
+        for run, (lo, hi) in zip(runs, spans):
+            mask = keep[lo:hi]
+            if not mask.all():
+                run[:] = run[:1] + [int(mask.sum())] + run[2:]
+        owners = [o[keep[lo:hi]] for o, (lo, hi) in zip(owners, spans)]
+        wrong_all = wrong_all[keep]
+        if os.environ.get("FB_WIRE_DEBUG"):
+            print(
+                "[sliver] culled %d of %d triangles" % (int((~keep).sum()), len(keep))
+            )
+        # ``n`` is indexed by point, not by triangle: only the face list shrinks.
+        t = t[keep]
+    # Judge the winding in the precision the cells were built in.  Reading it
+    # back from the float32 output flips a handful of slivers along a fold where
+    # the sign is decided by the last bit of the coordinate, not by the surface.
+    facing = _facing(exact, t, n)
+    if np.any(facing <= 0):
+        # A triangle the face mesh wound right and that comes out reversed took
+        # its corner from a shared seam sample, 0.1 um away, and the
+        # substitution turned it over.  Put it back -- geometry and edges stay
+        # exactly as they are -- and keep the guard for anything the face mesh
+        # itself already had wrong.
+        wrong = wrong_all
+        restore = (facing < 0) & wrong
+        if os.environ.get("FB_WIRE_DEBUG") and restore.any():
+            print("[winding] restored %d seam-reversed triangles" % int(restore.sum()))
+        t[restore] = t[restore][:, [0, 2, 1]]
+        facing = _facing(exact, t, n)
+    # A triangle with no area has no orientation: where the surface folds back
+    # onto itself the two rows are distinct points at the same place, and the
+    # cells between them are genuinely flat.  Judge only the ones that have an
+    # area to judge.
+    area = np.linalg.norm(
+        np.cross(exact[t][:, 1] - exact[t][:, 0], exact[t][:, 2] - exact[t][:, 0]),
+        axis=1,
+    )
+    # A cell that collapsed to a needle has no orientation the export can keep.
+    # Hull4's hull shell leaves four 0.3 mm cells at 1e-4 of the median area; the
+    # guard used to read them as a flipped part and send all 31 faces to the
+    # triangle reducer.  Only judge what the mesh can carry.
+    scale = float(np.median(area[area > 0])) if np.any(area > 0) else 0.0
+    # A cell that collapsed onto a needle has no orientation either, whatever its
+    # area: at Hull4's bow the last column narrows to nothing and its two corners
+    # land on the same point, leaving a triangle 0.1 m long and 15 um tall.  The
+    # surface there is carried by the cell beside it, so the needle is not a
+    # flipped part -- it is a cell the mesh cannot describe.
+    sides = exact[t][:, [1, 2, 0]] - exact[t]
+    longest = np.max(np.linalg.norm(sides, axis=2), axis=1)
+    needle = (2.0 * area) <= 1e-3 * longest * longest
+    tiny = (area <= 1e-4 * scale) | needle if scale > 0 else (area <= 0) | needle
+    solid = (area > 0) & ~tiny
+    if not np.isfinite(p).all() or not np.all(facing[area <= 0] == 0) or not np.all(
+        facing[solid] > 0
+    ):
+        if os.environ.get("FB_WIRE_DEBUG"):
+            owner = np.concatenate(owners)
+            bad = (facing <= 0) & solid
+            blame = {}
+            for i in np.flatnonzero(bad):
+                name = runs[owner[i]][0]
+                blame[name] = blame.get(name, 0) + 1
+            print(
+                "[winding] %d of %d flipped; %d flat; by run %s"
+                % (int(np.sum(bad)), len(facing), int(np.sum(~solid)), blame)
+            )
+            if bad.any():
+                print(
+                    "[winding] bad area: min %.3e median %.3e max %.3e (all %.3e), "
+                    "part |p|max %.3e"
+                    % (area[bad].min(), float(np.median(area[bad])), area[bad].max(),
+                       float(np.median(area)), float(np.max(np.abs(exact))))
+                )
+                if os.environ.get("FB_WINDING_TRACE"):
+                    for i in np.flatnonzero(bad):
+                        print("[winding] bad at %s"
+                              % np.round(exact[t[i]], 4).tolist())
+        raise UnsupportedSurface("winding or single-precision collapse")
+    agrees, why = _connectivity_agrees(source, triangles, p, t, policy[0])
+    if not agrees:
+        if os.environ.get("FB_WIRE_DEBUG"):
+            mine = _mesh_stats(p, t)
+            theirs = _mesh_stats(source, triangles)
+            split, welded = _split_budget(mine, theirs)
+            print(
+                "[signature] %s; ours v%d e%d f%d open%d manifold%d nonmanifold%d"
+                % (why, mine["v"], mine["e"], mine["f"], mine["open"],
+                   mine["manifold"], mine["nonmanifold"])
+            )
+            print(
+                "[signature] src  v%d e%d f%d open%d manifold%d nonmanifold%d; "
+                "%d edges split, %d welded"
+                % (theirs["v"], theirs["e"], theirs["f"], theirs["open"],
+                   theirs["manifold"], theirs["nonmanifold"], split, welded)
+            )
+            _report_open_edges(p, t, np.concatenate(owners), runs)
+        raise UnsupportedSurface(
+            "CAD trim connectivity differs from the baseline: %s" % why
+        )
+    return (
+        p,
+        t,
+        n,
+        {
+            "component_metrics": [],
+            "protected_components": 0,
+            "cad_runs": runs,
+            "cad_seams": seams,
+            "cad_parameters": {
+                "angle_deg": policy[0],
+                "small_mm": small,
+                "rough_angle_deg": rough,
+                "slider_angle_deg": initial if angle == 0 else None,
+                "budget_adjusted": policy[0] != initial,
+                "grid_faces": sum(bool(s) for *_, s in faces),
+                "plane_faces": sum(not s for *_, s in faces),
+            },
+        },
+    )

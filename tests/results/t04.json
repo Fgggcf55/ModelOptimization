@@ -855,22 +855,22 @@
     {
       "check": "loft.triangles.polygons_sum",
       "ok": true,
-      "detail": "got=104 want=104"
+      "detail": "got=78 want=78"
     },
     {
       "check": "loft.triangles.engine_from_sides",
       "ok": true,
-      "detail": "got=104 want=104"
+      "detail": "got=78 want=78"
     },
     {
       "check": "loft.triangles.tri_plus_quad_plus_ngon",
       "ok": true,
-      "detail": "got=104 want=104"
+      "detail": "got=78 want=78"
     },
     {
       "check": "loft.triangles.triangles_are_side3",
       "ok": true,
-      "detail": "got=104 want=104"
+      "detail": "got=78 want=78"
     },
     {
       "check": "loft.triangles.quads_are_side4",
@@ -880,7 +880,7 @@
     {
       "check": "loft.triangles.engine_equals_variant",
       "ok": true,
-      "detail": "got=104 want=104"
+      "detail": "got=78 want=78"
     },
     {
       "check": "loft.triangles.fbx_structure",
@@ -890,32 +890,32 @@
     {
       "check": "loft.triangles.fbx_engine_matches",
       "ok": true,
-      "detail": "got=104 want=104"
+      "detail": "got=78 want=78"
     },
     {
       "check": "loft.triangles.fbx_polygons_match",
       "ok": true,
-      "detail": "got=104 want=104"
+      "detail": "got=78 want=78"
     },
     {
       "check": "loft.triangles.fbx_histogram_match",
       "ok": true,
-      "detail": "got={3: 104} want={3: 104}"
+      "detail": "got={3: 78} want={3: 78}"
     },
     {
       "check": "loft.quads_triangles.polygons_sum",
       "ok": true,
-      "detail": "got=52 want=52"
+      "detail": "got=39 want=39"
     },
     {
       "check": "loft.quads_triangles.engine_from_sides",
       "ok": true,
-      "detail": "got=104 want=104"
+      "detail": "got=78 want=78"
     },
     {
       "check": "loft.quads_triangles.tri_plus_quad_plus_ngon",
       "ok": true,
-      "detail": "got=52 want=52"
+      "detail": "got=39 want=39"
     },
     {
       "check": "loft.quads_triangles.triangles_are_side3",
@@ -925,12 +925,12 @@
     {
       "check": "loft.quads_triangles.quads_are_side4",
       "ok": true,
-      "detail": "got=52 want=52"
+      "detail": "got=39 want=39"
     },
     {
       "check": "loft.quads_triangles.engine_equals_variant",
       "ok": true,
-      "detail": "got=104 want=104"
+      "detail": "got=78 want=78"
     },
     {
       "check": "loft.quads_triangles.fbx_structure",
@@ -940,32 +940,32 @@
     {
       "check": "loft.quads_triangles.fbx_engine_matches",
       "ok": true,
-      "detail": "got=104 want=104"
+      "detail": "got=78 want=78"
     },
     {
       "check": "loft.quads_triangles.fbx_polygons_match",
       "ok": true,
-      "detail": "got=52 want=52"
+      "detail": "got=39 want=39"
     },
     {
       "check": "loft.quads_triangles.fbx_histogram_match",
       "ok": true,
-      "detail": "got={4: 52} want={4: 52}"
+      "detail": "got={4: 39} want={4: 39}"
     },
     {
       "check": "loft.ngons.polygons_sum",
       "ok": true,
-      "detail": "got=52 want=52"
+      "detail": "got=39 want=39"
     },
     {
       "check": "loft.ngons.engine_from_sides",
       "ok": true,
-      "detail": "got=104 want=104"
+      "detail": "got=78 want=78"
     },
     {
       "check": "loft.ngons.tri_plus_quad_plus_ngon",
       "ok": true,
-      "detail": "got=52 want=52"
+      "detail": "got=39 want=39"
     },
     {
       "check": "loft.ngons.triangles_are_side3",
@@ -975,12 +975,12 @@
     {
       "check": "loft.ngons.quads_are_side4",
       "ok": true,
-      "detail": "got=52 want=52"
+      "detail": "got=39 want=39"
     },
     {
       "check": "loft.ngons.engine_equals_variant",
       "ok": true,
-      "detail": "got=104 want=104"
+      "detail": "got=78 want=78"
     },
     {
       "check": "loft.ngons.fbx_structure",
@@ -990,27 +990,27 @@
     {
       "check": "loft.ngons.fbx_engine_matches",
       "ok": true,
-      "detail": "got=104 want=104"
+      "detail": "got=78 want=78"
     },
     {
       "check": "loft.ngons.fbx_polygons_match",
       "ok": true,
-      "detail": "got=52 want=52"
+      "detail": "got=39 want=39"
     },
     {
       "check": "loft.ngons.fbx_histogram_match",
       "ok": true,
-      "detail": "got={4: 52} want={4: 52}"
+      "detail": "got={4: 39} want={4: 39}"
     },
     {
       "check": "loft.geometry_stable",
       "ok": true,
-      "detail": "got=104 want=104"
+      "detail": "got=78 want=78"
     },
     {
       "check": "loft.vertices_stable",
       "ok": true,
-      "detail": "got=81 want=81"
+      "detail": "got=64 want=64"
     },
     {
       "check": "loft.same_geometry_key",
@@ -1555,13 +1555,13 @@
       },
       "loft": {
         "triangles": {
-          "polygons": 104,
-          "triangles": 104,
+          "polygons": 78,
+          "triangles": 78,
           "quads": 0,
           "ngons": 0,
-          "engine": 104,
+          "engine": 78,
           "histogram": {
-            "3": 104
+            "3": 78
           },
           "scope": {
             "selected": [
@@ -1575,13 +1575,13 @@
           }
         },
         "quads_triangles": {
-          "polygons": 52,
+          "polygons": 39,
           "triangles": 0,
-          "quads": 52,
+          "quads": 39,
           "ngons": 0,
-          "engine": 104,
+          "engine": 78,
           "histogram": {
-            "4": 52
+            "4": 39
           },
           "scope": {
             "selected": [
@@ -1593,13 +1593,13 @@
           }
         },
         "ngons": {
-          "polygons": 52,
+          "polygons": 39,
           "triangles": 0,
-          "quads": 52,
+          "quads": 39,
           "ngons": 0,
-          "engine": 104,
+          "engine": 78,
           "histogram": {
-            "4": 52
+            "4": 39
           },
           "scope": {
             "selected": [
@@ -1676,5 +1676,5 @@
   "findings": [],
   "passed": 250,
   "failed": 0,
-  "seconds": 140.25
+  "seconds": 141.52
 }

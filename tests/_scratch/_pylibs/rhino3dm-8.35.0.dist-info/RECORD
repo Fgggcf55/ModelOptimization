@@ -1,0 +1,12 @@
+rhino3dm-8.35.0.dist-info/INSTALLER,sha256=zuuue4knoyJ-UwPPXg8fezS7VCrXJQrAP7zeNuwvFQg,4
+rhino3dm-8.35.0.dist-info/METADATA,sha256=OuKW1iGRXbjBUMTGypZmAt8JgLIPmeQiEh9SNvU5N1g,2178
+rhino3dm-8.35.0.dist-info/RECORD,,
+rhino3dm-8.35.0.dist-info/REQUESTED,sha256=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU,0
+rhino3dm-8.35.0.dist-info/WHEEL,sha256=0LUNoHxLvcpw9db_x0XozE5jW73-_GOAO7fDDJ4Xt4Q,101
+rhino3dm-8.35.0.dist-info/licenses/LICENSE,sha256=ya5OqNbXUaTxTzOkjSpPQcbVuF7q1A5JkD1XxabawIQ,1104
+rhino3dm-8.35.0.dist-info/top_level.txt,sha256=TeHdahSufn5ZzZHnoG6L4YPm3U9UQHwpNnI1mOMvAfk,9
+rhino3dm/__init__.py,sha256=BwhbwpIhVi3zli3irxHXXm2ptLPO0d_2QaerBhLsjUY,135
+rhino3dm/__init__.pyi,sha256=Wq79-lWX4dYX_NxIIQfz0fPflFcRwAOHHBvTGohE4qU,68674
+rhino3dm/__pycache__/__init__.cpython-313.pyc,,
+rhino3dm/_rhino3dm.cp313-win_amd64.pyd,sha256=G1kiWBI2H_2J5I6xyvZKn1BaoWE9ogWEebC3ZvqXbOc,6302720
+rhino3dm/py.typed,sha256=HuLmVkNu_p4Z7NWxnBqRwLkHKmQ7FX_NttG4bJ3T1xs,24

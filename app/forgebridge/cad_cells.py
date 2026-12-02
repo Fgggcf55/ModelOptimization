@@ -4296,6 +4296,105 @@ def _side_cells(entry, n):
     return sum(sizes), sizes
 
 
+def _edge_sag(edge, n):
+    """Worst distance between the sampled polyline of an edge and the edge.
+
+    This is the number the export is graded on at a trim boundary, so it is what
+    the boundary has to be counted by.  ``n`` is read with ``_parameters``, the
+    very sampler the mesh uses, so the answer is the polyline that will be built
+    and not an ideal equal-arc division of it.
+    """
+    curve = BRepAdaptor_Curve(edge)
+    a, b = curve.FirstParameter(), curve.LastParameter()
+    if n < 1:
+        return 0.0
+    try:
+        knots = _parameters(curve, n, a, b)
+    except UnsupportedSurface:
+        return 0.0
+    ts = np.linspace(a, b, 8 * n + 2)
+    pts = np.array([curve.Value(float(t)).Coord() for t in ts])
+    worst = 0.0
+    for i in range(n):
+        p0 = np.asarray(curve.Value(float(knots[i])).Coord())
+        p1 = np.asarray(curve.Value(float(knots[i + 1])).Coord())
+        chord = p1 - p0
+        span = float(np.linalg.norm(chord))
+        if span <= 1e-9:
+            continue
+        step = chord / span
+        # The parameters are not the arc, so pick the samples by parameter.
+        inside = pts[(ts >= knots[i]) & (ts <= knots[i + 1])]
+        if not len(inside):
+            continue
+        off = inside - p0
+        along = np.clip(off @ step, 0.0, span)
+        worst = max(worst, float(np.linalg.norm(off - np.outer(along, step), axis=1).max()))
+    return worst
+
+
+def _grade_trim_edges(faces, counts, edges):
+    """Count a trim boundary by the sag it leaves, not only by how far it turns.
+
+    ``_trim_mesh`` hands BRepMesh a deflection of ``_TRIM_SAG * chord``, where
+    ``chord`` is the mean boundary segment, and then trusts the wire it was given.
+    An edge that only trim faces touch takes its count from ``_curve_count``, a
+    budget for *turning*: Hull4's edge 82 runs 3388.9 mm and turns 8.6 deg, so it
+    asks for one cell, and the boundary across it is one straight chord 64.2 mm
+    off the curve.  A grid face would hide that behind its neighbouring columns;
+    a trim boundary has no neighbour, so the chord is the mesh, and 64.2 mm was
+    the part's worst deviation while the same face's interior sat at 1.2 mm.
+
+    The ruler is the trim's own: no segment may sag more than the deflection the
+    face hands its interior.  On Hull4 that raises exactly one edge, 82, from one
+    cell to two, and the face's worst goes 63.57 -> 16.19 mm for 46 *fewer*
+    triangles (the flattest sliver goes with it).
+    """
+    grid = set()
+    for _, _, _, _, sides in faces:
+        if not sides:
+            continue
+        for entry in sides.values():
+            for key, _ in entry["segs"]:
+                grid.add(key)
+    want = {}
+    for _, _, _, loops, sides in faces:
+        if sides is not None:
+            continue
+        for loop in loops:
+            loose = [key for key, _ in loop if key not in grid]
+            if not loose:
+                continue
+            # The same two numbers ``_trim_mesh`` reads: the rim of the loop and
+            # the point count it is divided into.
+            rim, points = 0.0, 0
+            for key, _ in loop:
+                points += int(counts.get(key, 1))
+                if BRep_Tool.Degenerated_s(TopoDS.Edge_s(edges.FindKey(key))):
+                    continue
+                curve = BRepAdaptor_Curve(TopoDS.Edge_s(edges.FindKey(key)))
+                rim += GCPnts_AbscissaPoint.Length_s(
+                    curve, curve.FirstParameter(), curve.LastParameter()
+                )
+            budget = _TRIM_SAG * rim / max(points, 1)
+            for key in loose:
+                edge = TopoDS.Edge_s(edges.FindKey(key))
+                if BRep_Tool.Degenerated_s(edge):
+                    continue
+                n = max(1, int(counts.get(key, 1)))
+                sag = _edge_sag(edge, n)
+                while sag > budget and n < 64:
+                    n *= 2
+                    sag = _edge_sag(edge, n)
+                if n > counts.get(key, 1):
+                    want[key] = max(want.get(key, 0), n)
+    for key, n in want.items():
+        if os.environ.get("FB_DEBUG_EDGE"):
+            print("TRIM edge %d count %d -> %d" % (key, counts.get(key, 1), n),
+                  file=__import__("sys").stderr)
+        counts[key] = n
+
+
 def _grid_counts(faces, edges, policy, budget, extras=None):
     if extras is not None:
         extras.clear()
@@ -4445,6 +4544,7 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
         _raise_paving_edges(
             faces, counts, edges, extras if extras is not None else {}
         )
+    _grade_trim_edges(faces, counts, edges)
     for _, _, _, _, sides in faces:
         if not sides:
             continue
