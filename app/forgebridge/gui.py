@@ -68,6 +68,26 @@ class SessionLog:
         return '\n'.join(self.lines)
 
 
+def hidden_nodes(rows, isolated, rules=(), hide_converted=False):
+    """Tree nodes the viewport must not draw.
+
+    The viewer draws an occurrence when the tree gives it a definition (the
+    B-rep part, shown before it is converted) or a mesh (a converted one).  So
+    both count as "on screen"; keying isolation off ``mesh`` alone left every
+    not-yet-converted part visible, which is the wireframe that showed through
+    孤立.
+    """
+    hidden = set()
+    if isolated:
+        hidden |= {i for i, row in rows.items()
+                   if i not in isolated
+                   and (row.get('definition') is not None
+                        or row.get('mesh') is not None)}
+    if hide_converted:
+        hidden |= {i for i in rows if str(i) in rules}
+    return hidden
+
+
 class Window(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -414,16 +434,11 @@ class Window(QMainWindow):
 
     def _update_visibility(self):
         """Isolate and hide-converted both translate into one hidden-node set."""
-        if not self.displayed or 'project' not in self.displayed:
+        if not self.displayed:
             return
         rows = self.tree.rows or {}
-        hidden = set()
-        if self.isolated_nodes:
-            hidden |= {i for i, row in rows.items() if row.get('mesh') is not None
-                       and i not in self.isolated_nodes}
-        if self.hide_converted:
-            rules = self.displayed.get('rules') or {}
-            hidden |= {i for i in rows if str(i) in rules}
+        rules = self.displayed.get('rules') or {}
+        hidden = hidden_nodes(rows, self.isolated_nodes, rules, self.hide_converted)
         try:
             self._viewer().set_hidden(hidden)
         except Exception as exc:  # noqa: BLE001
@@ -495,6 +510,8 @@ class Window(QMainWindow):
         if not path:return
         if 'project' not in result:
             self.preview.load(path,polygon_mode=result.get('mesh_output',{}).get('requested_mode','triangles'),keep_camera=True)
+            # preview.load starts from "nothing hidden"; an island must survive it
+            self._update_visibility()
             return
         modes={int(i):r['mode'] for i,r in result['rules'].items() if r['mode']!='triangles'}
         state=(path,tuple(sorted(modes.items())))
@@ -760,6 +777,7 @@ class Window(QMainWindow):
             self.preview.load(result['preview'],polygon_mode=polygon_mode)
         except Exception as exc:
             self.log.appendPlainText('文件已导出，预览读取失败：'+str(exc))
+        self._update_visibility()
         for item in (self.display_mode,self.reset_btn):item.setEnabled(True)
         self.preview_title.setText('导出拓扑预览（基于源网格）' if polygon_mode!='triangles' else '三维预览')
         repaired=sum(x['recovered_faces'] for x in result.get('mesh_audit',{}).get('repairs',[]))

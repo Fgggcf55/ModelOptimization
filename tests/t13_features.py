@@ -99,9 +99,27 @@ def part_gui():
     app.processEvents()
     S.check("isolate.checked", w.isolate_btn.isChecked())
     hidden = set(w.cad_view.hidden)
-    expected_hidden = {i for i, row in rows.items() if row.get("mesh") is not None
-                       and i not in w.isolated_nodes}
+    # Everything the viewport draws, minus the island.  Keying this off 'mesh'
+    # is what left the not-yet-converted parts on screen as wireframes.
+    expected_hidden = set(view.objects) - w.isolated_nodes
     S.eq("isolate.hides_others", hidden, expected_hidden)
+    S.check("isolate.hides_every_drawn_object", expected_hidden <= hidden,
+            {"missing": sorted(expected_hidden - hidden)})
+    S.note("isolate.unconverted_hidden",
+           sorted(i for i in hidden if rows[i].get("mesh") is None))
+    # A part that has not been converted has no mesh, and it is still drawn
+    # (as its B-rep wireframe).  The assembly fixture above converts everything,
+    # so the case is pinned on rows shaped like the ones a fresh STEP load has.
+    from forgebridge import gui as _gui
+    fresh_rows = {0: {"definition": 11, "mesh": None, "name": "unconverted"},
+                  1: {"definition": 12, "mesh": 3, "name": "converted"},
+                  2: {"definition": None, "mesh": None, "name": "group"}}
+    S.eq("isolate.hides_unconverted",
+         _gui.hidden_nodes(fresh_rows, {1}), {0})
+    S.eq("isolate.keeps_island",
+         _gui.hidden_nodes(fresh_rows, {0, 1}), set())
+    S.eq("isolate.skips_pure_groups",
+         _gui.hidden_nodes(fresh_rows, {0}), {1})
     S.check("isolate.keeps_selected_visible", not (hidden & w.isolated_nodes))
     # the hidden presentations must really leave the viewer, not just the set
     for node in sorted(hidden):

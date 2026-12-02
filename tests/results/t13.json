@@ -58,6 +58,26 @@
       "detail": "got={3} want={3}"
     },
     {
+      "check": "isolate.hides_every_drawn_object",
+      "ok": true,
+      "detail": "{'missing': []}"
+    },
+    {
+      "check": "isolate.hides_unconverted",
+      "ok": true,
+      "detail": "got={0} want={0}"
+    },
+    {
+      "check": "isolate.keeps_island",
+      "ok": true,
+      "detail": "got=set() want=set()"
+    },
+    {
+      "check": "isolate.skips_pure_groups",
+      "ok": true,
+      "detail": "got={1} want={1}"
+    },
+    {
       "check": "isolate.keeps_selected_visible",
       "ok": true,
       "detail": ""
@@ -351,6 +371,7 @@
       "NAME_PLATE_",
       "NAME_PIN_"
     ],
+    "isolate.unconverted_hidden": [],
     "sort.order": [
       "NAME_TOP_",
       "  NAME_SUB_",
@@ -367,7 +388,7 @@
     ]
   },
   "findings": [],
-  "passed": 68,
+  "passed": 72,
   "failed": 0,
-  "seconds": 13.71
+  "seconds": 21.21
 }
