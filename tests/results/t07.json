@@ -55,7 +55,7 @@
     {
       "check": "reopen.triangles",
       "ok": true,
-      "detail": "got=128 want=128"
+      "detail": "got=108 want=108"
     },
     {
       "check": "reopen.rules",
@@ -90,12 +90,12 @@
     {
       "check": "reuse.triangles_stable",
       "ok": true,
-      "detail": "got=128 want=128"
+      "detail": "got=108 want=108"
     },
     {
       "check": "reuse.vertices_stable",
       "ok": true,
-      "detail": "got=124 want=124"
+      "detail": "got=104 want=104"
     },
     {
       "check": "conflict.rejected",
@@ -115,7 +115,7 @@
     {
       "check": "change.triangles_less_or_equal",
       "ok": true,
-      "detail": "(128, 128)"
+      "detail": "(108, 108)"
     },
     {
       "check": "change.new_key",
@@ -155,12 +155,12 @@
     {
       "check": "reset.triangles_back",
       "ok": true,
-      "detail": "got=128 want=128"
+      "detail": "got=108 want=108"
     },
     {
       "check": "relocate.triangles",
       "ok": true,
-      "detail": "got=128 want=128"
+      "detail": "got=108 want=108"
     },
     {
       "check": "relocate.apply_ok",
@@ -190,17 +190,17 @@
     {
       "check": "crossdrive.external_dir",
       "ok": true,
-      "detail": "E:\\_fbtest_cad_home\\projects\\552b5ff2-3411-48b9-a6bf-210d7dcd2f4d"
+      "detail": "E:\\_fbtest_cad_home\\projects\\7c171775-98d5-4f3f-918b-ba963d95be62"
     },
     {
       "check": "crossdrive.reopen_triangles",
       "ok": true,
-      "detail": "got=128 want=128"
+      "detail": "got=108 want=108"
     },
     {
       "check": "crossdrive.portable_open",
       "ok": true,
-      "detail": "got=128 want=128"
+      "detail": "got=108 want=108"
     },
     {
       "check": "legacy.record_written",
@@ -264,5 +264,5 @@
   ],
   "passed": 48,
   "failed": 0,
-  "seconds": 89.63
+  "seconds": 72.69
 }

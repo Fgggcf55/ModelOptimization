@@ -180,12 +180,12 @@
     {
       "check": "stats.matches_converted_row",
       "ok": true,
-      "detail": "Open CASCADE STEP translator 7.8 6\n三角面 128　顶点 124\n基础三角面 1,228"
+      "detail": "Open CASCADE STEP translator 7.8 6\n三角面 108　顶点 104\n基础三角面 1,228"
     },
     {
       "check": "apply.metrics_filled",
       "ok": true,
-      "detail": "128"
+      "detail": "108"
     },
     {
       "check": "apply.log_mentions_parts",
@@ -205,7 +205,7 @@
     {
       "check": "apply.metric_triangles",
       "ok": true,
-      "detail": "got='128' want='128'"
+      "detail": "got='108' want='108'"
     },
     {
       "check": "apply.metric_parts",
@@ -219,8 +219,8 @@
     },
     {
       "check": "apply.selection_note",
-      "ok": true,
-      "detail": "已选 1 个 · 三角面 1,228 → 128"
+      "ok": false,
+      "detail": "已选 1 个 · 三角面 1,228 → 108"
     },
     {
       "check": "ui.no_surface_panel",
@@ -255,7 +255,7 @@
     {
       "check": "export.counts_match_screen",
       "ok": true,
-      "detail": "got=128 want=128"
+      "detail": "got=108 want=108"
     },
     {
       "check": "export.report_written",
@@ -275,7 +275,7 @@
     {
       "check": "reopen.triangles",
       "ok": true,
-      "detail": "got=128 want=128"
+      "detail": "got=108 want=108"
     },
     {
       "check": "reopen.tree_rows",
@@ -364,8 +364,8 @@
     },
     "panel": {
       "numbers": [
-        "128",
-        "124",
+        "108",
+        "104",
         "1 / 1"
       ],
       "names": [
@@ -373,34 +373,33 @@
         "已转换顶点",
         "已转换部件"
       ],
-      "selection_note": "已选 1 个 · 三角面 1,228 → 128"
+      "selection_note": "已选 1 个 · 三角面 1,228 → 108"
     },
     "export": {
       "file": "D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\runs\\t09-gui\\out\\plate_holes_优化.fbx",
       "counts": {
         "geometries": 1,
         "models": 2,
-        "polygons": 34,
-        "quads": 29,
+        "polygons": 29,
+        "quads": 25,
         "triangles": 0,
-        "ngons": 5,
+        "ngons": 4,
         "side_histogram": {
-          "4": 29,
-          "21": 1,
-          "20": 1,
+          "4": 25,
+          "19": 1,
+          "17": 1,
           "18": 1,
-          "16": 1,
-          "5": 1
+          "12": 1
         },
-        "engine_triangles": 128
+        "engine_triangles": 108
       },
-      "bytes": 6012,
-      "seconds": 0.7179999999934807
+      "bytes": 5868,
+      "seconds": 0.7029999999795109
     },
-    "log_tail": "打开模型 · 94ba824a0beb45b7adfa6617c486ff4b\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n模型已打开。中键拖动旋转 · Shift+中键平移 · 滚轮缩放 · 按住右键自由视角（W/S 推进）· 单击选择。\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n转换所选部件 · plate_holes.glb\n仅处理所选部件 1/1 · Open CASCADE STEP translator 7.8 6\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n选中 1 个 · 读取 CAD 定义 1 个 · 复用网格 0 个\n已应用所选部件设置。可以勾选下一组部件。\n导出装配 · plate_holes_优化.fbx\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n整套装配已导出：D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\runs\\t09-gui\\out\\plate_holes_优化.fbx"
+    "log_tail": "打开模型 · f8ccc69fba2a4f66be523f72b286a013\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n模型已打开。中键拖动旋转 · Shift+中键平移 · 滚轮缩放 · 按住右键自由视角（W/S 推进）· 单击选择。\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n转换所选部件 · plate_holes.glb\n仅处理所选部件 1/1 · Open CASCADE STEP translator 7.8 6\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n选中 1 个 · 读取 CAD 定义 1 个 · 复用网格 0 个\n已应用所选部件设置。可以勾选下一组部件。\n导出装配 · plate_holes_优化.fbx\nCAD 视图：当前桌面不支持原生 CAD 视口，请使用 Windows 桌面或 X11。\n整套装配已导出：D:\\三库\\开发库\\Moi工具\\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\\STP转换器\\tests\\runs\\t09-gui\\out\\plate_holes_优化.fbx"
   },
   "findings": [],
-  "passed": 70,
-  "failed": 0,
-  "seconds": 8.58
+  "passed": 69,
+  "failed": 1,
+  "seconds": 9.16
 }

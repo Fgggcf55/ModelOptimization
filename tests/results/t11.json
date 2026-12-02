@@ -35,12 +35,12 @@
     {
       "check": "reduced.fewer_than_base",
       "ok": true,
-      "detail": "(128, 1228)"
+      "detail": "(108, 1228)"
     },
     {
       "check": "reduced.has_ngons",
       "ok": true,
-      "detail": "{4: 29, 21: 1, 20: 1, 18: 1, 16: 1, 5: 1}"
+      "detail": "{4: 25, 19: 1, 17: 1, 18: 1, 12: 1}"
     },
     {
       "check": "coarse.ok",
@@ -110,12 +110,12 @@
     {
       "check": "legacy_quads.all_quads",
       "ok": true,
-      "detail": "{4: 384}"
+      "detail": "{4: 324}"
     },
     {
       "check": "legacy_quads.engine_is_double_polygons",
       "ok": true,
-      "detail": "got=768 want=768"
+      "detail": "got=648 want=648"
     },
     {
       "check": "policy.ok",
@@ -161,7 +161,7 @@
   "data": {
     "default": {
       "triangles": 1228,
-      "seconds": 3.7,
+      "seconds": 3.27,
       "result_keys": [
         "angle_degrees",
         "bounds_m",
@@ -197,47 +197,45 @@
       "counts": {
         "geometries": 1,
         "models": 2,
-        "polygons": 34,
-        "quads": 29,
+        "polygons": 29,
+        "quads": 25,
         "triangles": 0,
-        "ngons": 5,
+        "ngons": 4,
         "side_histogram": {
-          "4": 29,
-          "21": 1,
-          "20": 1,
+          "4": 25,
+          "19": 1,
+          "17": 1,
           "18": 1,
-          "16": 1,
-          "5": 1
+          "12": 1
         },
-        "engine_triangles": 128
+        "engine_triangles": 108
       },
       "base": 1228,
       "mesh_output": {
-        "engine_triangles": 128,
-        "export_vertices": 58,
+        "engine_triangles": 108,
+        "export_vertices": 48,
         "side_histogram": {
-          "5": 1,
-          "16": 1,
+          "12": 1,
+          "17": 1,
           "18": 1,
-          "20": 1,
-          "21": 1,
-          "4": 29
+          "19": 1,
+          "4": 25
         },
-        "max_polygon_sides": 21,
+        "max_polygon_sides": 19,
         "vertex_scope": "FBX control points",
         "requested_mode": "ngons",
         "stored_mode": "ngons",
         "triangles": 0,
-        "quads": 29,
-        "ngons": 5,
-        "polygons": 34,
-        "polygon_vertices": 196,
-        "source_triangles": 128,
+        "quads": 25,
+        "ngons": 4,
+        "polygons": 29,
+        "polygon_vertices": 166,
+        "source_triangles": 108,
         "counts_scope": "unique_geometry",
         "method": "cad_iso_cells_with_planar_trims",
         "density_control": "cad_iso_cells_with_triangle_fallback",
         "retain_ratio": 0.1,
-        "actual_triangle_retention": 0.10423452768729642,
+        "actual_triangle_retention": 0.08794788273615635,
         "linear_mm": 0.1,
         "angle_degrees": 12.0,
         "preview_mode": "ngons",
@@ -276,14 +274,14 @@
     "legacy_quads": {
       "geometries": 1,
       "models": 2,
-      "polygons": 384,
-      "quads": 384,
+      "polygons": 324,
+      "quads": 324,
       "triangles": 0,
       "ngons": 0,
       "side_histogram": {
-        "4": 384
+        "4": 324
       },
-      "engine_triangles": 768
+      "engine_triangles": 648
     },
     "policy": null,
     "diagnostics": {
@@ -327,5 +325,5 @@
   "findings": [],
   "passed": 31,
   "failed": 0,
-  "seconds": 43.34
+  "seconds": 39.47
 }

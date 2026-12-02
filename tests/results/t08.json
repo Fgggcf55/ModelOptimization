@@ -125,7 +125,7 @@
     {
       "check": "sphere.outward_winding",
       "ok": true,
-      "detail": "3.8281720994149984e-06"
+      "detail": "3.828172095620548e-06"
     },
     {
       "check": "sphere.polygons_simple",
@@ -150,12 +150,12 @@
     {
       "check": "cone.volume_plausible",
       "ok": true,
-      "detail": "0.9615"
+      "detail": "0.9745"
     },
     {
       "check": "cone.area_plausible",
       "ok": true,
-      "detail": "0.9829"
+      "detail": "0.9887"
     },
     {
       "check": "cone.watertight",
@@ -170,7 +170,7 @@
     {
       "check": "cone.outward_winding",
       "ok": true,
-      "detail": "1.933248364943333e-06"
+      "detail": "1.9593392364774658e-06"
     },
     {
       "check": "cone.polygons_simple",
@@ -180,7 +180,7 @@
     {
       "check": "cone.polygons_planar",
       "ok": true,
-      "detail": "2.7935841177833415e-17"
+      "detail": "5.412569202557226e-17"
     },
     {
       "check": "torus.no_nonmanifold",
@@ -195,12 +195,12 @@
     {
       "check": "torus.volume_plausible",
       "ok": true,
-      "detail": "0.9245"
+      "detail": "0.9496"
     },
     {
       "check": "torus.area_plausible",
       "ok": true,
-      "detail": "0.9665"
+      "detail": "0.9778"
     },
     {
       "check": "torus.watertight",
@@ -215,7 +215,7 @@
     {
       "check": "torus.outward_winding",
       "ok": true,
-      "detail": "3.5038587401836304e-05"
+      "detail": "3.5990720312778614e-05"
     },
     {
       "check": "torus.polygons_simple",
@@ -225,7 +225,7 @@
     {
       "check": "torus.polygons_planar",
       "ok": true,
-      "detail": "3.9489510648137886e-08"
+      "detail": "5.0890282848952197e-08"
     },
     {
       "check": "plate_holes.no_nonmanifold",
@@ -240,12 +240,12 @@
     {
       "check": "plate_holes.volume_plausible",
       "ok": true,
-      "detail": "1.0114"
+      "detail": "1.0171"
     },
     {
       "check": "plate_holes.area_plausible",
       "ok": true,
-      "detail": "1.0042"
+      "detail": "1.0061"
     },
     {
       "check": "plate_holes.watertight",
@@ -260,7 +260,7 @@
     {
       "check": "plate_holes.outward_winding",
       "ok": true,
-      "detail": "2.8982368512570273e-05"
+      "detail": "2.9143999219581485e-05"
     },
     {
       "check": "plate_holes.polygons_simple",
@@ -270,7 +270,7 @@
     {
       "check": "plate_holes.polygons_planar",
       "ok": true,
-      "detail": "3.159199350492246e-17"
+      "detail": "0.0"
     },
     {
       "check": "shell_box.no_nonmanifold",
@@ -330,12 +330,12 @@
     {
       "check": "slot.volume_plausible",
       "ok": true,
-      "detail": "0.9586"
+      "detail": "0.9131"
     },
     {
       "check": "slot.area_plausible",
       "ok": true,
-      "detail": "0.9708"
+      "detail": "0.9377"
     },
     {
       "check": "slot.watertight",
@@ -350,7 +350,7 @@
     {
       "check": "slot.outward_winding",
       "ok": true,
-      "detail": "4.535307263473196e-06"
+      "detail": "4.319999810904266e-06"
     },
     {
       "check": "slot.polygons_simple",
@@ -360,7 +360,7 @@
     {
       "check": "slot.polygons_planar",
       "ok": true,
-      "detail": "0.0"
+      "detail": "3.306785763481793e-17"
     },
     {
       "check": "plate.holes_stay_open",
@@ -375,17 +375,17 @@
     {
       "check": "determinism.same_triangles",
       "ok": true,
-      "detail": "got=128 want=128"
+      "detail": "got=108 want=108"
     },
     {
       "check": "determinism.identical_glb",
       "ok": true,
-      "detail": "got='90bbaf2db847ad64dd39d1a9b5303c7ee02f4f73725edf1a0f80522e37b0e3e8' want='90bbaf2db847ad64dd39d1a9b5303c7ee02f4f73725edf1a0f80522e37b0e3e8'"
+      "detail": "got='9e6a8404adab83eaf1d3ba6239617d167d85f29e32e13646d741502130779cdd' want='9e6a8404adab83eaf1d3ba6239617d167d85f29e32e13646d741502130779cdd'"
     },
     {
       "check": "determinism.identical_fbx",
       "ok": true,
-      "detail": "got='f6fad436d7ab6d9f475838a859ba3ea44dd07a1970ae3ed4131271c0fb47b879' want='f6fad436d7ab6d9f475838a859ba3ea44dd07a1970ae3ed4131271c0fb47b879'"
+      "detail": "got='54f095b75a1a8885fe51497446e5b5fc567a96e6f2dba7907a365ea27cdb5217' want='54f095b75a1a8885fe51497446e5b5fc567a96e6f2dba7907a365ea27cdb5217'"
     }
   ],
   "data": {
@@ -441,52 +441,52 @@
       "route": "cad"
     },
     "cone": {
-      "triangles": 24,
+      "triangles": 30,
       "base": 538,
-      "points": 14,
+      "points": 17,
       "euler": 2,
       "boundary": 0,
       "nonmanifold": 0,
-      "volume_ratio": 0.9615,
-      "area_ratio": 0.9829,
+      "volume_ratio": 0.9745,
+      "area_ratio": 0.9887,
       "cad_volume_mm3": 2010.6,
-      "mesh_volume_mm3": 1933.2,
+      "mesh_volume_mm3": 1959.3,
       "planarity": {
-        "worst_planarity": 2.7935841177833415e-17,
+        "worst_planarity": 5.412569202557226e-17,
         "repeated_corners": 0
       },
       "route": "cad"
     },
     "torus": {
-      "triangles": 338,
+      "triangles": 512,
       "base": 7440,
-      "points": 169,
+      "points": 256,
       "euler": 0,
       "boundary": 0,
       "nonmanifold": 0,
-      "volume_ratio": 0.9245,
-      "area_ratio": 0.9665,
+      "volume_ratio": 0.9496,
+      "area_ratio": 0.9778,
       "cad_volume_mm3": 37899.3,
-      "mesh_volume_mm3": 35038.6,
+      "mesh_volume_mm3": 35990.7,
       "planarity": {
-        "worst_planarity": 3.9489510648137886e-08,
+        "worst_planarity": 5.0890282848952197e-08,
         "repeated_corners": 0
       },
       "route": "cad"
     },
     "plate_holes": {
-      "triangles": 128,
+      "triangles": 108,
       "base": 1228,
-      "points": 58,
+      "points": 48,
       "euler": -6,
       "boundary": 0,
       "nonmanifold": 0,
-      "volume_ratio": 1.0114,
-      "area_ratio": 1.0042,
+      "volume_ratio": 1.0171,
+      "area_ratio": 1.0061,
       "cad_volume_mm3": 28655.4,
-      "mesh_volume_mm3": 28982.4,
+      "mesh_volume_mm3": 29144.0,
       "planarity": {
-        "worst_planarity": 3.159199350492246e-17,
+        "worst_planarity": 0.0,
         "repeated_corners": 0
       },
       "route": "cad"
@@ -509,18 +509,18 @@
       "route": "mesh"
     },
     "slot": {
-      "triangles": 28,
+      "triangles": 20,
       "base": 244,
-      "points": 16,
+      "points": 12,
       "euler": 2,
       "boundary": 0,
       "nonmanifold": 0,
-      "volume_ratio": 0.9586,
-      "area_ratio": 0.9708,
+      "volume_ratio": 0.9131,
+      "area_ratio": 0.9377,
       "cad_volume_mm3": 4731.0,
-      "mesh_volume_mm3": 4535.3,
+      "mesh_volume_mm3": 4320.0,
       "planarity": {
-        "worst_planarity": 0.0,
+        "worst_planarity": 3.306785763481793e-17,
         "repeated_corners": 0
       },
       "route": "cad"
@@ -532,5 +532,5 @@
   "findings": [],
   "passed": 77,
   "failed": 0,
-  "seconds": 136.69
+  "seconds": 108.43
 }

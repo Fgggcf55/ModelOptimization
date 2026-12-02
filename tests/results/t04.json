@@ -345,22 +345,22 @@
     {
       "check": "torus.triangles.polygons_sum",
       "ok": true,
-      "detail": "got=338 want=338"
+      "detail": "got=512 want=512"
     },
     {
       "check": "torus.triangles.engine_from_sides",
       "ok": true,
-      "detail": "got=338 want=338"
+      "detail": "got=512 want=512"
     },
     {
       "check": "torus.triangles.tri_plus_quad_plus_ngon",
       "ok": true,
-      "detail": "got=338 want=338"
+      "detail": "got=512 want=512"
     },
     {
       "check": "torus.triangles.triangles_are_side3",
       "ok": true,
-      "detail": "got=338 want=338"
+      "detail": "got=512 want=512"
     },
     {
       "check": "torus.triangles.quads_are_side4",
@@ -370,7 +370,7 @@
     {
       "check": "torus.triangles.engine_equals_variant",
       "ok": true,
-      "detail": "got=338 want=338"
+      "detail": "got=512 want=512"
     },
     {
       "check": "torus.triangles.fbx_structure",
@@ -380,32 +380,32 @@
     {
       "check": "torus.triangles.fbx_engine_matches",
       "ok": true,
-      "detail": "got=338 want=338"
+      "detail": "got=512 want=512"
     },
     {
       "check": "torus.triangles.fbx_polygons_match",
       "ok": true,
-      "detail": "got=338 want=338"
+      "detail": "got=512 want=512"
     },
     {
       "check": "torus.triangles.fbx_histogram_match",
       "ok": true,
-      "detail": "got={3: 338} want={3: 338}"
+      "detail": "got={3: 512} want={3: 512}"
     },
     {
       "check": "torus.quads_triangles.polygons_sum",
       "ok": true,
-      "detail": "got=169 want=169"
+      "detail": "got=256 want=256"
     },
     {
       "check": "torus.quads_triangles.engine_from_sides",
       "ok": true,
-      "detail": "got=338 want=338"
+      "detail": "got=512 want=512"
     },
     {
       "check": "torus.quads_triangles.tri_plus_quad_plus_ngon",
       "ok": true,
-      "detail": "got=169 want=169"
+      "detail": "got=256 want=256"
     },
     {
       "check": "torus.quads_triangles.triangles_are_side3",
@@ -415,12 +415,12 @@
     {
       "check": "torus.quads_triangles.quads_are_side4",
       "ok": true,
-      "detail": "got=169 want=169"
+      "detail": "got=256 want=256"
     },
     {
       "check": "torus.quads_triangles.engine_equals_variant",
       "ok": true,
-      "detail": "got=338 want=338"
+      "detail": "got=512 want=512"
     },
     {
       "check": "torus.quads_triangles.fbx_structure",
@@ -430,32 +430,32 @@
     {
       "check": "torus.quads_triangles.fbx_engine_matches",
       "ok": true,
-      "detail": "got=338 want=338"
+      "detail": "got=512 want=512"
     },
     {
       "check": "torus.quads_triangles.fbx_polygons_match",
       "ok": true,
-      "detail": "got=169 want=169"
+      "detail": "got=256 want=256"
     },
     {
       "check": "torus.quads_triangles.fbx_histogram_match",
       "ok": true,
-      "detail": "got={4: 169} want={4: 169}"
+      "detail": "got={4: 256} want={4: 256}"
     },
     {
       "check": "torus.ngons.polygons_sum",
       "ok": true,
-      "detail": "got=169 want=169"
+      "detail": "got=256 want=256"
     },
     {
       "check": "torus.ngons.engine_from_sides",
       "ok": true,
-      "detail": "got=338 want=338"
+      "detail": "got=512 want=512"
     },
     {
       "check": "torus.ngons.tri_plus_quad_plus_ngon",
       "ok": true,
-      "detail": "got=169 want=169"
+      "detail": "got=256 want=256"
     },
     {
       "check": "torus.ngons.triangles_are_side3",
@@ -465,12 +465,12 @@
     {
       "check": "torus.ngons.quads_are_side4",
       "ok": true,
-      "detail": "got=169 want=169"
+      "detail": "got=256 want=256"
     },
     {
       "check": "torus.ngons.engine_equals_variant",
       "ok": true,
-      "detail": "got=338 want=338"
+      "detail": "got=512 want=512"
     },
     {
       "check": "torus.ngons.fbx_structure",
@@ -480,27 +480,27 @@
     {
       "check": "torus.ngons.fbx_engine_matches",
       "ok": true,
-      "detail": "got=338 want=338"
+      "detail": "got=512 want=512"
     },
     {
       "check": "torus.ngons.fbx_polygons_match",
       "ok": true,
-      "detail": "got=169 want=169"
+      "detail": "got=256 want=256"
     },
     {
       "check": "torus.ngons.fbx_histogram_match",
       "ok": true,
-      "detail": "got={4: 169} want={4: 169}"
+      "detail": "got={4: 256} want={4: 256}"
     },
     {
       "check": "torus.geometry_stable",
       "ok": true,
-      "detail": "got=338 want=338"
+      "detail": "got=512 want=512"
     },
     {
       "check": "torus.vertices_stable",
       "ok": true,
-      "detail": "got=169 want=169"
+      "detail": "got=256 want=256"
     },
     {
       "check": "torus.same_geometry_key",
@@ -515,22 +515,22 @@
     {
       "check": "slot.triangles.polygons_sum",
       "ok": true,
-      "detail": "got=28 want=28"
+      "detail": "got=20 want=20"
     },
     {
       "check": "slot.triangles.engine_from_sides",
       "ok": true,
-      "detail": "got=28 want=28"
+      "detail": "got=20 want=20"
     },
     {
       "check": "slot.triangles.tri_plus_quad_plus_ngon",
       "ok": true,
-      "detail": "got=28 want=28"
+      "detail": "got=20 want=20"
     },
     {
       "check": "slot.triangles.triangles_are_side3",
       "ok": true,
-      "detail": "got=28 want=28"
+      "detail": "got=20 want=20"
     },
     {
       "check": "slot.triangles.quads_are_side4",
@@ -540,7 +540,7 @@
     {
       "check": "slot.triangles.engine_equals_variant",
       "ok": true,
-      "detail": "got=28 want=28"
+      "detail": "got=20 want=20"
     },
     {
       "check": "slot.triangles.fbx_structure",
@@ -550,32 +550,32 @@
     {
       "check": "slot.triangles.fbx_engine_matches",
       "ok": true,
-      "detail": "got=28 want=28"
+      "detail": "got=20 want=20"
     },
     {
       "check": "slot.triangles.fbx_polygons_match",
       "ok": true,
-      "detail": "got=28 want=28"
+      "detail": "got=20 want=20"
     },
     {
       "check": "slot.triangles.fbx_histogram_match",
       "ok": true,
-      "detail": "got={3: 28} want={3: 28}"
+      "detail": "got={3: 20} want={3: 20}"
     },
     {
       "check": "slot.quads_triangles.polygons_sum",
       "ok": true,
-      "detail": "got=14 want=14"
+      "detail": "got=10 want=10"
     },
     {
       "check": "slot.quads_triangles.engine_from_sides",
       "ok": true,
-      "detail": "got=28 want=28"
+      "detail": "got=20 want=20"
     },
     {
       "check": "slot.quads_triangles.tri_plus_quad_plus_ngon",
       "ok": true,
-      "detail": "got=14 want=14"
+      "detail": "got=10 want=10"
     },
     {
       "check": "slot.quads_triangles.triangles_are_side3",
@@ -585,12 +585,12 @@
     {
       "check": "slot.quads_triangles.quads_are_side4",
       "ok": true,
-      "detail": "got=14 want=14"
+      "detail": "got=10 want=10"
     },
     {
       "check": "slot.quads_triangles.engine_equals_variant",
       "ok": true,
-      "detail": "got=28 want=28"
+      "detail": "got=20 want=20"
     },
     {
       "check": "slot.quads_triangles.fbx_structure",
@@ -600,32 +600,32 @@
     {
       "check": "slot.quads_triangles.fbx_engine_matches",
       "ok": true,
-      "detail": "got=28 want=28"
+      "detail": "got=20 want=20"
     },
     {
       "check": "slot.quads_triangles.fbx_polygons_match",
       "ok": true,
-      "detail": "got=14 want=14"
+      "detail": "got=10 want=10"
     },
     {
       "check": "slot.quads_triangles.fbx_histogram_match",
       "ok": true,
-      "detail": "got={4: 14} want={4: 14}"
+      "detail": "got={4: 10} want={4: 10}"
     },
     {
       "check": "slot.ngons.polygons_sum",
       "ok": true,
-      "detail": "got=10 want=10"
+      "detail": "got=8 want=8"
     },
     {
       "check": "slot.ngons.engine_from_sides",
       "ok": true,
-      "detail": "got=28 want=28"
+      "detail": "got=20 want=20"
     },
     {
       "check": "slot.ngons.tri_plus_quad_plus_ngon",
       "ok": true,
-      "detail": "got=10 want=10"
+      "detail": "got=8 want=8"
     },
     {
       "check": "slot.ngons.triangles_are_side3",
@@ -635,12 +635,12 @@
     {
       "check": "slot.ngons.quads_are_side4",
       "ok": true,
-      "detail": "got=8 want=8"
+      "detail": "got=6 want=6"
     },
     {
       "check": "slot.ngons.engine_equals_variant",
       "ok": true,
-      "detail": "got=28 want=28"
+      "detail": "got=20 want=20"
     },
     {
       "check": "slot.ngons.fbx_structure",
@@ -650,27 +650,27 @@
     {
       "check": "slot.ngons.fbx_engine_matches",
       "ok": true,
-      "detail": "got=28 want=28"
+      "detail": "got=20 want=20"
     },
     {
       "check": "slot.ngons.fbx_polygons_match",
       "ok": true,
-      "detail": "got=10 want=10"
+      "detail": "got=8 want=8"
     },
     {
       "check": "slot.ngons.fbx_histogram_match",
       "ok": true,
-      "detail": "got={4: 8, 8: 2} want={8: 2, 4: 8}"
+      "detail": "got={4: 6, 6: 2} want={6: 2, 4: 6}"
     },
     {
       "check": "slot.geometry_stable",
       "ok": true,
-      "detail": "got=28 want=28"
+      "detail": "got=20 want=20"
     },
     {
       "check": "slot.vertices_stable",
       "ok": true,
-      "detail": "got=32 want=32"
+      "detail": "got=24 want=24"
     },
     {
       "check": "slot.same_geometry_key",
@@ -685,22 +685,22 @@
     {
       "check": "plate_holes.triangles.polygons_sum",
       "ok": true,
-      "detail": "got=128 want=128"
+      "detail": "got=108 want=108"
     },
     {
       "check": "plate_holes.triangles.engine_from_sides",
       "ok": true,
-      "detail": "got=128 want=128"
+      "detail": "got=108 want=108"
     },
     {
       "check": "plate_holes.triangles.tri_plus_quad_plus_ngon",
       "ok": true,
-      "detail": "got=128 want=128"
+      "detail": "got=108 want=108"
     },
     {
       "check": "plate_holes.triangles.triangles_are_side3",
       "ok": true,
-      "detail": "got=128 want=128"
+      "detail": "got=108 want=108"
     },
     {
       "check": "plate_holes.triangles.quads_are_side4",
@@ -710,7 +710,7 @@
     {
       "check": "plate_holes.triangles.engine_equals_variant",
       "ok": true,
-      "detail": "got=128 want=128"
+      "detail": "got=108 want=108"
     },
     {
       "check": "plate_holes.triangles.fbx_structure",
@@ -720,47 +720,47 @@
     {
       "check": "plate_holes.triangles.fbx_engine_matches",
       "ok": true,
-      "detail": "got=128 want=128"
+      "detail": "got=108 want=108"
     },
     {
       "check": "plate_holes.triangles.fbx_polygons_match",
       "ok": true,
-      "detail": "got=128 want=128"
+      "detail": "got=108 want=108"
     },
     {
       "check": "plate_holes.triangles.fbx_histogram_match",
       "ok": true,
-      "detail": "got={3: 128} want={3: 128}"
+      "detail": "got={3: 108} want={3: 108}"
     },
     {
       "check": "plate_holes.quads_triangles.polygons_sum",
       "ok": true,
-      "detail": "got=82 want=82"
+      "detail": "got=67 want=67"
     },
     {
       "check": "plate_holes.quads_triangles.engine_from_sides",
       "ok": true,
-      "detail": "got=128 want=128"
+      "detail": "got=108 want=108"
     },
     {
       "check": "plate_holes.quads_triangles.tri_plus_quad_plus_ngon",
       "ok": true,
-      "detail": "got=82 want=82"
+      "detail": "got=67 want=67"
     },
     {
       "check": "plate_holes.quads_triangles.triangles_are_side3",
       "ok": true,
-      "detail": "got=36 want=36"
+      "detail": "got=26 want=26"
     },
     {
       "check": "plate_holes.quads_triangles.quads_are_side4",
       "ok": true,
-      "detail": "got=46 want=46"
+      "detail": "got=41 want=41"
     },
     {
       "check": "plate_holes.quads_triangles.engine_equals_variant",
       "ok": true,
-      "detail": "got=128 want=128"
+      "detail": "got=108 want=108"
     },
     {
       "check": "plate_holes.quads_triangles.fbx_structure",
@@ -770,32 +770,32 @@
     {
       "check": "plate_holes.quads_triangles.fbx_engine_matches",
       "ok": true,
-      "detail": "got=128 want=128"
+      "detail": "got=108 want=108"
     },
     {
       "check": "plate_holes.quads_triangles.fbx_polygons_match",
       "ok": true,
-      "detail": "got=82 want=82"
+      "detail": "got=67 want=67"
     },
     {
       "check": "plate_holes.quads_triangles.fbx_histogram_match",
       "ok": true,
-      "detail": "got={3: 36, 4: 46} want={3: 36, 4: 46}"
+      "detail": "got={3: 26, 4: 41} want={3: 26, 4: 41}"
     },
     {
       "check": "plate_holes.ngons.polygons_sum",
       "ok": true,
-      "detail": "got=34 want=34"
+      "detail": "got=29 want=29"
     },
     {
       "check": "plate_holes.ngons.engine_from_sides",
       "ok": true,
-      "detail": "got=128 want=128"
+      "detail": "got=108 want=108"
     },
     {
       "check": "plate_holes.ngons.tri_plus_quad_plus_ngon",
       "ok": true,
-      "detail": "got=34 want=34"
+      "detail": "got=29 want=29"
     },
     {
       "check": "plate_holes.ngons.triangles_are_side3",
@@ -805,12 +805,12 @@
     {
       "check": "plate_holes.ngons.quads_are_side4",
       "ok": true,
-      "detail": "got=29 want=29"
+      "detail": "got=25 want=25"
     },
     {
       "check": "plate_holes.ngons.engine_equals_variant",
       "ok": true,
-      "detail": "got=128 want=128"
+      "detail": "got=108 want=108"
     },
     {
       "check": "plate_holes.ngons.fbx_structure",
@@ -820,27 +820,27 @@
     {
       "check": "plate_holes.ngons.fbx_engine_matches",
       "ok": true,
-      "detail": "got=128 want=128"
+      "detail": "got=108 want=108"
     },
     {
       "check": "plate_holes.ngons.fbx_polygons_match",
       "ok": true,
-      "detail": "got=34 want=34"
+      "detail": "got=29 want=29"
     },
     {
       "check": "plate_holes.ngons.fbx_histogram_match",
       "ok": true,
-      "detail": "got={4: 29, 21: 1, 20: 1, 18: 1, 16: 1, 5: 1} want={5: 1, 16: 1, 18: 1, 20: 1, 21: 1, 4: 29}"
+      "detail": "got={4: 25, 19: 1, 17: 1, 18: 1, 12: 1} want={12: 1, 17: 1, 18: 1, 19: 1, 4: 25}"
     },
     {
       "check": "plate_holes.geometry_stable",
       "ok": true,
-      "detail": "got=128 want=128"
+      "detail": "got=108 want=108"
     },
     {
       "check": "plate_holes.vertices_stable",
       "ok": true,
-      "detail": "got=124 want=124"
+      "detail": "got=104 want=104"
     },
     {
       "check": "plate_holes.same_geometry_key",
@@ -855,22 +855,22 @@
     {
       "check": "loft.triangles.polygons_sum",
       "ok": true,
-      "detail": "got=64 want=64"
+      "detail": "got=104 want=104"
     },
     {
       "check": "loft.triangles.engine_from_sides",
       "ok": true,
-      "detail": "got=64 want=64"
+      "detail": "got=104 want=104"
     },
     {
       "check": "loft.triangles.tri_plus_quad_plus_ngon",
       "ok": true,
-      "detail": "got=64 want=64"
+      "detail": "got=104 want=104"
     },
     {
       "check": "loft.triangles.triangles_are_side3",
       "ok": true,
-      "detail": "got=64 want=64"
+      "detail": "got=104 want=104"
     },
     {
       "check": "loft.triangles.quads_are_side4",
@@ -880,7 +880,7 @@
     {
       "check": "loft.triangles.engine_equals_variant",
       "ok": true,
-      "detail": "got=64 want=64"
+      "detail": "got=104 want=104"
     },
     {
       "check": "loft.triangles.fbx_structure",
@@ -890,32 +890,32 @@
     {
       "check": "loft.triangles.fbx_engine_matches",
       "ok": true,
-      "detail": "got=64 want=64"
+      "detail": "got=104 want=104"
     },
     {
       "check": "loft.triangles.fbx_polygons_match",
       "ok": true,
-      "detail": "got=64 want=64"
+      "detail": "got=104 want=104"
     },
     {
       "check": "loft.triangles.fbx_histogram_match",
       "ok": true,
-      "detail": "got={3: 64} want={3: 64}"
+      "detail": "got={3: 104} want={3: 104}"
     },
     {
       "check": "loft.quads_triangles.polygons_sum",
       "ok": true,
-      "detail": "got=32 want=32"
+      "detail": "got=52 want=52"
     },
     {
       "check": "loft.quads_triangles.engine_from_sides",
       "ok": true,
-      "detail": "got=64 want=64"
+      "detail": "got=104 want=104"
     },
     {
       "check": "loft.quads_triangles.tri_plus_quad_plus_ngon",
       "ok": true,
-      "detail": "got=32 want=32"
+      "detail": "got=52 want=52"
     },
     {
       "check": "loft.quads_triangles.triangles_are_side3",
@@ -925,12 +925,12 @@
     {
       "check": "loft.quads_triangles.quads_are_side4",
       "ok": true,
-      "detail": "got=32 want=32"
+      "detail": "got=52 want=52"
     },
     {
       "check": "loft.quads_triangles.engine_equals_variant",
       "ok": true,
-      "detail": "got=64 want=64"
+      "detail": "got=104 want=104"
     },
     {
       "check": "loft.quads_triangles.fbx_structure",
@@ -940,32 +940,32 @@
     {
       "check": "loft.quads_triangles.fbx_engine_matches",
       "ok": true,
-      "detail": "got=64 want=64"
+      "detail": "got=104 want=104"
     },
     {
       "check": "loft.quads_triangles.fbx_polygons_match",
       "ok": true,
-      "detail": "got=32 want=32"
+      "detail": "got=52 want=52"
     },
     {
       "check": "loft.quads_triangles.fbx_histogram_match",
       "ok": true,
-      "detail": "got={4: 32} want={4: 32}"
+      "detail": "got={4: 52} want={4: 52}"
     },
     {
       "check": "loft.ngons.polygons_sum",
       "ok": true,
-      "detail": "got=32 want=32"
+      "detail": "got=52 want=52"
     },
     {
       "check": "loft.ngons.engine_from_sides",
       "ok": true,
-      "detail": "got=64 want=64"
+      "detail": "got=104 want=104"
     },
     {
       "check": "loft.ngons.tri_plus_quad_plus_ngon",
       "ok": true,
-      "detail": "got=32 want=32"
+      "detail": "got=52 want=52"
     },
     {
       "check": "loft.ngons.triangles_are_side3",
@@ -975,12 +975,12 @@
     {
       "check": "loft.ngons.quads_are_side4",
       "ok": true,
-      "detail": "got=32 want=32"
+      "detail": "got=52 want=52"
     },
     {
       "check": "loft.ngons.engine_equals_variant",
       "ok": true,
-      "detail": "got=64 want=64"
+      "detail": "got=104 want=104"
     },
     {
       "check": "loft.ngons.fbx_structure",
@@ -990,27 +990,27 @@
     {
       "check": "loft.ngons.fbx_engine_matches",
       "ok": true,
-      "detail": "got=64 want=64"
+      "detail": "got=104 want=104"
     },
     {
       "check": "loft.ngons.fbx_polygons_match",
       "ok": true,
-      "detail": "got=32 want=32"
+      "detail": "got=52 want=52"
     },
     {
       "check": "loft.ngons.fbx_histogram_match",
       "ok": true,
-      "detail": "got={4: 32} want={4: 32}"
+      "detail": "got={4: 52} want={4: 52}"
     },
     {
       "check": "loft.geometry_stable",
       "ok": true,
-      "detail": "got=64 want=64"
+      "detail": "got=104 want=104"
     },
     {
       "check": "loft.vertices_stable",
       "ok": true,
-      "detail": "got=56 want=56"
+      "detail": "got=81 want=81"
     },
     {
       "check": "loft.same_geometry_key",
@@ -1025,22 +1025,22 @@
     {
       "check": "fillet_box.triangles.polygons_sum",
       "ok": true,
-      "detail": "got=68 want=68"
+      "detail": "got=44 want=44"
     },
     {
       "check": "fillet_box.triangles.engine_from_sides",
       "ok": true,
-      "detail": "got=68 want=68"
+      "detail": "got=44 want=44"
     },
     {
       "check": "fillet_box.triangles.tri_plus_quad_plus_ngon",
       "ok": true,
-      "detail": "got=68 want=68"
+      "detail": "got=44 want=44"
     },
     {
       "check": "fillet_box.triangles.triangles_are_side3",
       "ok": true,
-      "detail": "got=68 want=68"
+      "detail": "got=44 want=44"
     },
     {
       "check": "fillet_box.triangles.quads_are_side4",
@@ -1050,7 +1050,7 @@
     {
       "check": "fillet_box.triangles.engine_equals_variant",
       "ok": true,
-      "detail": "got=68 want=68"
+      "detail": "got=44 want=44"
     },
     {
       "check": "fillet_box.triangles.fbx_structure",
@@ -1060,47 +1060,47 @@
     {
       "check": "fillet_box.triangles.fbx_engine_matches",
       "ok": true,
-      "detail": "got=68 want=68"
+      "detail": "got=44 want=44"
     },
     {
       "check": "fillet_box.triangles.fbx_polygons_match",
       "ok": true,
-      "detail": "got=68 want=68"
+      "detail": "got=44 want=44"
     },
     {
       "check": "fillet_box.triangles.fbx_histogram_match",
       "ok": true,
-      "detail": "got={3: 68} want={3: 68}"
+      "detail": "got={3: 44} want={3: 44}"
     },
     {
       "check": "fillet_box.quads_triangles.polygons_sum",
       "ok": true,
-      "detail": "got=49 want=49"
+      "detail": "got=33 want=33"
     },
     {
       "check": "fillet_box.quads_triangles.engine_from_sides",
       "ok": true,
-      "detail": "got=68 want=68"
+      "detail": "got=44 want=44"
     },
     {
       "check": "fillet_box.quads_triangles.tri_plus_quad_plus_ngon",
       "ok": true,
-      "detail": "got=49 want=49"
+      "detail": "got=33 want=33"
     },
     {
       "check": "fillet_box.quads_triangles.triangles_are_side3",
       "ok": true,
-      "detail": "got=30 want=30"
+      "detail": "got=22 want=22"
     },
     {
       "check": "fillet_box.quads_triangles.quads_are_side4",
       "ok": true,
-      "detail": "got=19 want=19"
+      "detail": "got=11 want=11"
     },
     {
       "check": "fillet_box.quads_triangles.engine_equals_variant",
       "ok": true,
-      "detail": "got=68 want=68"
+      "detail": "got=44 want=44"
     },
     {
       "check": "fillet_box.quads_triangles.fbx_structure",
@@ -1110,32 +1110,32 @@
     {
       "check": "fillet_box.quads_triangles.fbx_engine_matches",
       "ok": true,
-      "detail": "got=68 want=68"
+      "detail": "got=44 want=44"
     },
     {
       "check": "fillet_box.quads_triangles.fbx_polygons_match",
       "ok": true,
-      "detail": "got=49 want=49"
+      "detail": "got=33 want=33"
     },
     {
       "check": "fillet_box.quads_triangles.fbx_histogram_match",
       "ok": true,
-      "detail": "got={4: 19, 3: 30} want={3: 30, 4: 19}"
+      "detail": "got={4: 11, 3: 22} want={3: 22, 4: 11}"
     },
     {
       "check": "fillet_box.ngons.polygons_sum",
       "ok": true,
-      "detail": "got=26 want=26"
+      "detail": "got=18 want=18"
     },
     {
       "check": "fillet_box.ngons.engine_from_sides",
       "ok": true,
-      "detail": "got=68 want=68"
+      "detail": "got=44 want=44"
     },
     {
       "check": "fillet_box.ngons.tri_plus_quad_plus_ngon",
       "ok": true,
-      "detail": "got=26 want=26"
+      "detail": "got=18 want=18"
     },
     {
       "check": "fillet_box.ngons.triangles_are_side3",
@@ -1145,12 +1145,12 @@
     {
       "check": "fillet_box.ngons.quads_are_side4",
       "ok": true,
-      "detail": "got=24 want=24"
+      "detail": "got=16 want=16"
     },
     {
       "check": "fillet_box.ngons.engine_equals_variant",
       "ok": true,
-      "detail": "got=68 want=68"
+      "detail": "got=44 want=44"
     },
     {
       "check": "fillet_box.ngons.fbx_structure",
@@ -1160,27 +1160,27 @@
     {
       "check": "fillet_box.ngons.fbx_engine_matches",
       "ok": true,
-      "detail": "got=68 want=68"
+      "detail": "got=44 want=44"
     },
     {
       "check": "fillet_box.ngons.fbx_polygons_match",
       "ok": true,
-      "detail": "got=26 want=26"
+      "detail": "got=18 want=18"
     },
     {
       "check": "fillet_box.ngons.fbx_histogram_match",
       "ok": true,
-      "detail": "got={4: 24, 12: 2} want={12: 2, 4: 24}"
+      "detail": "got={4: 16, 8: 2} want={8: 2, 4: 16}"
     },
     {
       "check": "fillet_box.geometry_stable",
       "ok": true,
-      "detail": "got=68 want=68"
+      "detail": "got=44 want=44"
     },
     {
       "check": "fillet_box.vertices_stable",
       "ok": true,
-      "detail": "got=72 want=72"
+      "detail": "got=48 want=48"
     },
     {
       "check": "fillet_box.same_geometry_key",
@@ -1240,7 +1240,7 @@
     {
       "check": "plate.ngons_exist",
       "ok": true,
-      "detail": "{'5': 1, '16': 1, '18': 1, '20': 1, '21': 1, '4': 29}"
+      "detail": "{'12': 1, '17': 1, '18': 1, '19': 1, '4': 25}"
     },
     {
       "check": "plate.holes_keep_splits",
@@ -1250,7 +1250,7 @@
     {
       "check": "torus.ngons_have_ngons",
       "ok": true,
-      "detail": "{'4': 169}"
+      "detail": "{'4': 256}"
     }
   ],
   "data": {
@@ -1375,13 +1375,13 @@
       },
       "torus": {
         "triangles": {
-          "polygons": 338,
-          "triangles": 338,
+          "polygons": 512,
+          "triangles": 512,
           "quads": 0,
           "ngons": 0,
-          "engine": 338,
+          "engine": 512,
           "histogram": {
-            "3": 338
+            "3": 512
           },
           "scope": {
             "selected": [
@@ -1395,13 +1395,13 @@
           }
         },
         "quads_triangles": {
-          "polygons": 169,
+          "polygons": 256,
           "triangles": 0,
-          "quads": 169,
+          "quads": 256,
           "ngons": 0,
-          "engine": 338,
+          "engine": 512,
           "histogram": {
-            "4": 169
+            "4": 256
           },
           "scope": {
             "selected": [
@@ -1413,13 +1413,13 @@
           }
         },
         "ngons": {
-          "polygons": 169,
+          "polygons": 256,
           "triangles": 0,
-          "quads": 169,
+          "quads": 256,
           "ngons": 0,
-          "engine": 338,
+          "engine": 512,
           "histogram": {
-            "4": 169
+            "4": 256
           },
           "scope": {
             "selected": [
@@ -1433,13 +1433,13 @@
       },
       "slot": {
         "triangles": {
-          "polygons": 28,
-          "triangles": 28,
+          "polygons": 20,
+          "triangles": 20,
           "quads": 0,
           "ngons": 0,
-          "engine": 28,
+          "engine": 20,
           "histogram": {
-            "3": 28
+            "3": 20
           },
           "scope": {
             "selected": [
@@ -1453,13 +1453,13 @@
           }
         },
         "quads_triangles": {
-          "polygons": 14,
+          "polygons": 10,
           "triangles": 0,
-          "quads": 14,
+          "quads": 10,
           "ngons": 0,
-          "engine": 28,
+          "engine": 20,
           "histogram": {
-            "4": 14
+            "4": 10
           },
           "scope": {
             "selected": [
@@ -1471,14 +1471,14 @@
           }
         },
         "ngons": {
-          "polygons": 10,
+          "polygons": 8,
           "triangles": 0,
-          "quads": 8,
+          "quads": 6,
           "ngons": 2,
-          "engine": 28,
+          "engine": 20,
           "histogram": {
-            "8": 2,
-            "4": 8
+            "6": 2,
+            "4": 6
           },
           "scope": {
             "selected": [
@@ -1492,13 +1492,13 @@
       },
       "plate_holes": {
         "triangles": {
-          "polygons": 128,
-          "triangles": 128,
+          "polygons": 108,
+          "triangles": 108,
           "quads": 0,
           "ngons": 0,
-          "engine": 128,
+          "engine": 108,
           "histogram": {
-            "3": 128
+            "3": 108
           },
           "scope": {
             "selected": [
@@ -1512,14 +1512,14 @@
           }
         },
         "quads_triangles": {
-          "polygons": 82,
-          "triangles": 36,
-          "quads": 46,
+          "polygons": 67,
+          "triangles": 26,
+          "quads": 41,
           "ngons": 0,
-          "engine": 128,
+          "engine": 108,
           "histogram": {
-            "3": 36,
-            "4": 46
+            "3": 26,
+            "4": 41
           },
           "scope": {
             "selected": [
@@ -1531,18 +1531,17 @@
           }
         },
         "ngons": {
-          "polygons": 34,
+          "polygons": 29,
           "triangles": 0,
-          "quads": 29,
-          "ngons": 5,
-          "engine": 128,
+          "quads": 25,
+          "ngons": 4,
+          "engine": 108,
           "histogram": {
-            "5": 1,
-            "16": 1,
+            "12": 1,
+            "17": 1,
             "18": 1,
-            "20": 1,
-            "21": 1,
-            "4": 29
+            "19": 1,
+            "4": 25
           },
           "scope": {
             "selected": [
@@ -1556,13 +1555,13 @@
       },
       "loft": {
         "triangles": {
-          "polygons": 64,
-          "triangles": 64,
+          "polygons": 104,
+          "triangles": 104,
           "quads": 0,
           "ngons": 0,
-          "engine": 64,
+          "engine": 104,
           "histogram": {
-            "3": 64
+            "3": 104
           },
           "scope": {
             "selected": [
@@ -1576,13 +1575,13 @@
           }
         },
         "quads_triangles": {
-          "polygons": 32,
+          "polygons": 52,
           "triangles": 0,
-          "quads": 32,
+          "quads": 52,
           "ngons": 0,
-          "engine": 64,
+          "engine": 104,
           "histogram": {
-            "4": 32
+            "4": 52
           },
           "scope": {
             "selected": [
@@ -1594,13 +1593,13 @@
           }
         },
         "ngons": {
-          "polygons": 32,
+          "polygons": 52,
           "triangles": 0,
-          "quads": 32,
+          "quads": 52,
           "ngons": 0,
-          "engine": 64,
+          "engine": 104,
           "histogram": {
-            "4": 32
+            "4": 52
           },
           "scope": {
             "selected": [
@@ -1614,13 +1613,13 @@
       },
       "fillet_box": {
         "triangles": {
-          "polygons": 68,
-          "triangles": 68,
+          "polygons": 44,
+          "triangles": 44,
           "quads": 0,
           "ngons": 0,
-          "engine": 68,
+          "engine": 44,
           "histogram": {
-            "3": 68
+            "3": 44
           },
           "scope": {
             "selected": [
@@ -1634,14 +1633,14 @@
           }
         },
         "quads_triangles": {
-          "polygons": 49,
-          "triangles": 30,
-          "quads": 19,
+          "polygons": 33,
+          "triangles": 22,
+          "quads": 11,
           "ngons": 0,
-          "engine": 68,
+          "engine": 44,
           "histogram": {
-            "3": 30,
-            "4": 19
+            "3": 22,
+            "4": 11
           },
           "scope": {
             "selected": [
@@ -1653,14 +1652,14 @@
           }
         },
         "ngons": {
-          "polygons": 26,
+          "polygons": 18,
           "triangles": 0,
-          "quads": 24,
+          "quads": 16,
           "ngons": 2,
-          "engine": 68,
+          "engine": 44,
           "histogram": {
-            "12": 2,
-            "4": 24
+            "8": 2,
+            "4": 16
           },
           "scope": {
             "selected": [
@@ -1677,5 +1676,5 @@
   "findings": [],
   "passed": 250,
   "failed": 0,
-  "seconds": 139.75
+  "seconds": 156.96
 }

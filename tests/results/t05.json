@@ -235,17 +235,17 @@
     {
       "check": "plate_holes.glb_report_instance_weighted",
       "ok": true,
-      "detail": "got=128 want=128"
+      "detail": "got=108 want=108"
     },
     {
       "check": "plate_holes.glb_report_vertices",
       "ok": true,
-      "detail": "got=124 want=124"
+      "detail": "got=104 want=104"
     },
     {
       "check": "plate_holes.glb_unique_triangles",
       "ok": true,
-      "detail": "got=128 want=128"
+      "detail": "got=108 want=108"
     },
     {
       "check": "plate_holes.glb_nodes",
@@ -300,12 +300,12 @@
     {
       "check": "plate_holes.fbx_engine_unique",
       "ok": true,
-      "detail": "got=128 want=128"
+      "detail": "got=108 want=108"
     },
     {
       "check": "plate_holes.fbx_report_instance_weighted",
       "ok": true,
-      "detail": "got=128 want=128"
+      "detail": "got=108 want=108"
     },
     {
       "check": "plate_holes.fbx_geometry_per_variant",
@@ -642,42 +642,41 @@
     "plate_holes": {
       "nodes": 1,
       "glb": {
-        "triangles": 128,
-        "vertices": 124,
+        "triangles": 108,
+        "vertices": 104,
         "meshes": 1,
         "materials": 0
       },
       "fbx": {
         "geometries": 1,
         "models": 2,
-        "polygons": 34,
-        "controls": 58
+        "polygons": 29,
+        "controls": 48
       },
       "glb_result": {
-        "vertices": 124,
-        "engine_triangles": 128,
-        "triangles": 128,
+        "vertices": 104,
+        "engine_triangles": 108,
+        "triangles": 108,
         "quads": 0,
         "ngons": 0,
-        "polygons": 128,
+        "polygons": 108,
         "side_histogram": {
-          "3": 128
+          "3": 108
         }
       },
       "fbx_result": {
-        "vertices": 58,
-        "engine_triangles": 128,
+        "vertices": 48,
+        "engine_triangles": 108,
         "triangles": 0,
-        "quads": 29,
-        "ngons": 5,
-        "polygons": 34,
+        "quads": 25,
+        "ngons": 4,
+        "polygons": 29,
         "side_histogram": {
-          "5": 1,
-          "16": 1,
+          "12": 1,
+          "17": 1,
           "18": 1,
-          "20": 1,
-          "21": 1,
-          "4": 29
+          "19": 1,
+          "4": 25
         }
       }
     },
@@ -687,7 +686,7 @@
         "triangles": 36,
         "vertices": 52,
         "meshes": 2,
-        "materials": 2
+        "materials": 0
       },
       "fbx": {
         "geometries": 2,
@@ -725,7 +724,7 @@
         "triangles": 12,
         "vertices": 24,
         "meshes": 1,
-        "materials": 1
+        "materials": 0
       },
       "fbx": {
         "geometries": 1,
@@ -798,5 +797,5 @@
   "findings": [],
   "passed": 112,
   "failed": 0,
-  "seconds": 90.74
+  "seconds": 95.49
 }

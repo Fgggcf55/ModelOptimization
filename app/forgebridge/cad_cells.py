@@ -73,6 +73,15 @@ MOI_DEFAULT_ANGLE = 12.0
 _TURN_MEAN = bool(os.environ.get("FB_TURN_MEAN"))
 _TURN_PCT = float(os.environ.get("FB_TURN_PCT", 90.0))
 
+# How far a trim's interior may sit off the surface, in multiples of the mean
+# chord its own rim already carries.  A trim face is meshed as a real face (see
+# ``_trim_surface_mesh``), so this is BRepMesh's linear deflection.  Hull4 face
+# 24 has a 22.6 m rim in 110 segments -- 205 mm a chord -- so 0.4 asks for 82 mm,
+# which fills its 7 m2 middle with 400 triangles at a p90 of 8 mm; the sliver fan
+# it replaces missed by 106.  Below that the count climbs fast (1,421 triangles at
+# 5 mm) for a tail the rim's own chords already set at 63.6 mm.
+_TRIM_SAG = float(os.environ.get("FB_TRIM_SAG", 0.4))
+
 
 # How far a trim edge may sit from the iso line it is supposed to be, in
 # millimetres.  A pcurve fitted to a BSpline surface is an approximation: on a
@@ -3444,6 +3453,89 @@ def _slab(rings, low, high, tol):
     return cut
 
 
+def _trim_wire(surface, ring):
+    """One closed wire in (u, v), lifted onto the surface through its pcurves.
+
+    The segments have to be 2D lines *on the surface*: a 3D polyline of chords
+    does not lie on a curved surface, so MakeFace refuses it and no deflection
+    yields a single triangle.
+    """
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeWire
+    from OCP.Geom2d import Geom2d_Line
+    from OCP.gp import gp_Dir2d, gp_Pnt2d
+
+    wire = BRepBuilderAPI_MakeWire()
+    pair = np.roll(ring, -1, axis=0)
+    for (u0, v0), (u1, v1) in zip(ring, pair):
+        du, dv = float(u1 - u0), float(v1 - v0)
+        span = math.hypot(du, dv)
+        if span <= 1e-12:
+            # A repeated sample is a zero-length edge, which no wire accepts.
+            continue
+        line = Geom2d_Line(gp_Pnt2d(float(u0), float(v0)),
+                           gp_Dir2d(du / span, dv / span))
+        edge = BRepBuilderAPI_MakeEdge(line, surface, 0.0, span)
+        if not edge.IsDone():
+            raise UnsupportedSurface("trim pcurve does not lift")
+        wire.Add(edge.Edge())
+    if not wire.IsDone():
+        raise UnsupportedSurface("trim pcurve wire does not close")
+    return wire.Wire()
+
+
+def _trim_surface_mesh(surf, rings, sag):
+    """Mesh a trim as a real face, so BRepMesh has a sag to chase.
+
+    A planar copy of the domain returns its boundary and nothing else: there is
+    no sag to satisfy, so Hull4's 7 m2 side strip comes out as a zigzag of
+    slivers, one chord 3.8 m long, missing the surface by 106 mm in the middle.
+    The very same wire lifted onto the surface through its pcurves is a genuine
+    trimmed face, and BRepMesh then fills the middle to `sag` while keeping every
+    boundary vertex -- those are the wire's own corners, so the walls still weld
+    to the samples they were cut from.
+    """
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+    from OCP.BRepMesh import BRepMesh_IncrementalMesh
+    from OCP.BRep import BRep_Tool
+
+    surface = surf.Surface().Surface() if isinstance(surf, BRepAdaptor_Surface) else surf
+    maker = None
+    for ring in rings:
+        wire = _trim_wire(surface, ring)
+        if maker is None:
+            maker = BRepBuilderAPI_MakeFace(surface, wire, True)
+        else:
+            maker.Add(wire)
+    if maker is None or not maker.IsDone():
+        raise UnsupportedSurface("trim face did not build on its surface")
+    face = maker.Face()
+    mesh = None
+    step = sag
+    for _ in range(4):
+        BRepMesh_IncrementalMesh(face, step, False, 0.5, False)
+        mesh = BRep_Tool.Triangulation_s(face, TopLoc_Location())
+        if mesh is not None and mesh.NbTriangles():
+            break
+        step *= 4.0
+    if mesh is None or not mesh.NbTriangles() or not mesh.HasUVNodes():
+        raise UnsupportedSurface("trim face did not triangulate")
+    uv = np.array([mesh.UVNode(i).Coord() for i in range(1, mesh.NbNodes() + 1)])
+    # Every rim sample has to still be a node.  A wire reaching past the
+    # surface's own parameter rectangle builds a face that meshes happily while
+    # its boundary follows the rectangle instead of the trim, and the walls would
+    # part company there; that case has to fall back to the flat domain.
+    limit = 1e-7 * (float(np.max(np.ptp(np.vstack(rings), axis=0))) or 1.0)
+    for ring in rings:
+        gap = np.min(np.hypot(uv[None, :, 0] - ring[:, None, 0],
+                              uv[None, :, 1] - ring[:, None, 1]), axis=1)
+        if (gap > limit).any():
+            raise UnsupportedSurface("trim wire left the surface's own rectangle")
+    tri = np.array(
+        [mesh.Triangle(i).Get() for i in range(1, mesh.NbTriangles() + 1)]
+    ) - 1
+    return uv, tri
+
+
 def _trim_domain(rings):
     """Triangulate one closed domain in its own parameter plane."""
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon
@@ -3482,17 +3574,13 @@ def _trim_domain(rings):
     return uv, tri
 
 
-def _trim_mesh(surf, bounds, reverse, loops, samples):
-    """Triangulate a curved face in its own parameter space.
+def _trim_planar(rings):
+    """Triangulate the parameter domain as a flat face, the pre-surface way.
 
-    A cone or cylinder whose trim crosses its UV rectangle has no iso grid, and
-    building the face from the sample wires and letting BRepMesh mesh it does not
-    work either: the wire runs across the parametric seam, the face comes out
-    invalid and no deflection yields a single triangle.  The trim is therefore
-    mapped to (u, v), closed into a planar domain there, triangulated, and mapped
-    back onto the surface.  Every node lands on the surface by construction, and
-    the boundary keeps the very samples the neighbouring faces use, so the part
-    stays watertight instead of leaving a T-junction along the seam.
+    BRepMesh returns the boundary of a planar domain and nothing else, so the
+    result is a fan of slivers with no interior node; this is the fallback for a
+    trim the surface route cannot build (a wire that leaves the surface's own
+    parameter rectangle, i.e. one that crosses a parametric seam).
 
     The domain is cut into strips at the trim's own vertices before it is
     triangulated.  A through hole unrolls into a rectangle whose left and right
@@ -3501,16 +3589,8 @@ def _trim_mesh(surf, bounds, reverse, loops, samples):
     subdividing — 816 triangles for one r = 1.25 hole.  Cutting at the rim's
     samples bounds every chord without introducing a boundary vertex.
     """
-    chains = []
-    for loop in loops:
-        pieces = [samples[k][::-1] if rev else samples[k] for k, rev in loop]
-        chains.append(np.vstack([p if not i else p[1:] for i, p in enumerate(pieces)]))
-    rings = [np.asarray(ring, dtype=float) for ring in _surface_uv(surf, bounds, chains)]
     flat = np.vstack(rings)
     span_u, span_v = float(np.ptp(flat[:, 0])), float(np.ptp(flat[:, 1]))
-    extent = max(span_u, span_v)
-    if extent <= 1e-9:
-        raise UnsupportedSurface("trim domain is degenerate")
     tol_u, tol_v = span_u * 1e-9, max(span_v * 1e-9, 1e-12)
     columns = _cut_columns(rings, tol_u, tol_v)
     narrow = span_u * 1e-3
@@ -3545,22 +3625,68 @@ def _trim_mesh(surf, bounds, reverse, loops, samples):
         starts.append(low)
         low = walls[index]
         index += 1
+    if not pieces:
+        raise UnsupportedSurface("trim domain is empty")
     uv, tri, offset = [], [], 0
     for piece in pieces:
         uv.append(piece[0])
         tri.append(piece[1] + offset)
         offset += len(piece[0])
-    if not uv:
-        raise UnsupportedSurface("trim domain is empty")
-    uv = np.vstack(uv)
-    tri = np.vstack(tri)
+    if os.environ.get("FB_WIRE_DEBUG"):
+        print("[trim-planar] %d rings, %d columns, %d points -> %d triangles"
+              % (len(rings), len(columns), offset, sum(len(t) for t in tri)))
+    return np.vstack(uv), np.vstack(tri)
+
+
+def _trim_mesh(surf, bounds, reverse, loops, samples):
+    """Triangulate a curved face in its own parameter space.
+
+    A cone or cylinder whose trim crosses its UV rectangle has no iso grid, so
+    the trim is mapped to (u, v), closed into a planar domain there, triangulated
+    and mapped back onto the surface.  Every node lands on the surface by
+    construction, and the boundary keeps the very samples the neighbouring faces
+    use, so the part stays watertight instead of leaving a T-junction along the
+    seam.
+
+    Running that planar domain through BRepMesh gives back its boundary and not
+    one node more -- a plane has no sag to satisfy -- so the middle of a wide
+    face is covered by slivers whose chords leave the surface by 106 mm on
+    Hull4's side strip.  The wire is therefore lifted onto the surface through
+    its pcurves and meshed as the real face it is; BRepMesh then chases a real
+    sag and fills the middle, while the boundary vertices stay the wire's own
+    corners.  Only a wire the surface cannot hold (one that crosses a parametric
+    seam) falls back to the flat domain.
+
+    The sag is taken from the trim's own chord length, so a face whose rim is
+    sampled finely also gets a fine middle and never a finer one.
+    """
+    chains = []
+    for loop in loops:
+        pieces = [samples[k][::-1] if rev else samples[k] for k, rev in loop]
+        chains.append(np.vstack([p if not i else p[1:] for i, p in enumerate(pieces)]))
+    rings = [np.asarray(ring, dtype=float) for ring in _surface_uv(surf, bounds, chains)]
+    flat = np.vstack(rings)
+    span_u, span_v = float(np.ptp(flat[:, 0])), float(np.ptp(flat[:, 1]))
+    extent = max(span_u, span_v)
+    if extent <= 1e-9:
+        raise UnsupportedSurface("trim domain is degenerate")
+    rim = sum(float(np.linalg.norm(np.roll(chain, -1, axis=0) - chain, axis=1).sum())
+              for chain in chains)
+    chord = rim / max(sum(len(chain) for chain in chains), 1)
+    uv = tri = None
+    try:
+        uv, tri = _trim_surface_mesh(surf, rings, _TRIM_SAG * chord)
+    except UnsupportedSurface as exc:
+        if os.environ.get("FB_WIRE_DEBUG"):
+            print("[trim] surface route refused: %s" % exc)
+        uv, tri = _trim_planar(rings)
     tolerance = max(3.0 * _boundary_sag(surf, rings), 1e-3 * extent, 1e-4)
     before = len(tri)
     uv, tri = _split_long(surf, uv, tri, tolerance, cap=4 * len(flat))
     if os.environ.get("FB_WIRE_DEBUG"):
         print(
-            "[trim] %d rings, %d boundary points, %d columns, %d -> %d triangles, tol %.4f, uv span %s"
-            % (len(rings), len(flat), len(columns), before, len(tri), tolerance,
+            "[trim] %d rings, %d boundary points, %d -> %d triangles, sag %.1f mm, uv span %s"
+            % (len(rings), len(flat), before, len(tri), _TRIM_SAG * chord,
                np.round([span_u, span_v], 2).tolist())
         )
     pos, normal = _surface_points(surf, uv[:, 0], uv[:, 1], reverse)
