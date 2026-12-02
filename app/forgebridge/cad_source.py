@@ -51,6 +51,17 @@ def label_name(label):
     return attr.Get().ToExtString() if label.FindAttribute(TDataStd_Name.GetID_s(), attr) else ''
 
 
+def generated_occurrence(name):
+    """A name OCCT invented because the STEP file left the occurrence unnamed.
+
+    ``NAUO`` is the assembler's "next assembly usage occurrence" placeholder, and
+    270 is its running index, not part of the part's identity: the same number is
+    reused under every parent (Hull4 appears twice as NAUO270).  Nobody types it;
+    it must never reach a tree row or an exported node.
+    """
+    return name.startswith('NAUO') and name[4:].isdigit()
+
+
 class UndiscretizedPart(ValueError):
     """A part whose CAD surfaces could not be fully discretised."""
 
@@ -169,6 +180,11 @@ def describe_assembly(source, folder, notify):
         if inst_name.startswith('=>['):
             # A reference path, not a name: fall back to the referenced product.
             inst_name = ''
+        elif generated_occurrence(inst_name):
+            # Hull4's two occurrences both arrive as "NAUO270".  The product name is
+            # the name the part has in the STEP and the one MoI shows; keep the
+            # generator's name only for an assembly node that has no product name.
+            inst_name = ref_name or inst_name
         # SolidWorks shows a component as "<part>-<instance>"; STEP keeps the part
         # name on the referenced label and the running index on the occurrence.
         if inst_name.isdecimal():

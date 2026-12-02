@@ -23,8 +23,10 @@ def mesh_document(tool, roots, linear, angle, emit, diagnostics=None, cad_candid
     def collect(label):
         ref=TDF_Label()
         if tool.GetReferredShape_s(label,ref):
+            from .cad_source import generated_occurrence
             pname,rname=name(label),name(ref)
-            if rname and pname.isdecimal():TDataStd_Name.Set_s(label,TCollection_ExtendedString(rname,True))
+            if rname and (pname.isdecimal() or generated_occurrence(pname)):
+                TDataStd_Name.Set_s(label,TCollection_ExtendedString(rname,True))
             label=ref
         key=entry(label)
         if key in active:raise ValueError('装配引用存在循环：'+key)

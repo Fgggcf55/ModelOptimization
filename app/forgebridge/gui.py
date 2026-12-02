@@ -736,7 +736,11 @@ class Window(QMainWindow):
             text=('100% · 按曲面角度布线，不做额外减面。' if mode in ('quads_triangles','ngons')
                   else '100% · 保留基础网格，不减面。')
         else:
-            text=f'网格目标 {value:.0%} · 自动曲面角度 {slider_angle(value):g}°。'
+            # The angle is a search result now, not a slider reading: the mesher
+            # walks 12 deg up to the coarsest step and keeps the finest one that
+            # still fits the target, so quoting one fixed angle here was a lie.
+            text=(f'网格目标 {value:.0%} · 在 12°–{slider_angle(0):g}° 间自动取角，'
+                  '尽量用满这个目标。')
         self.retain_note.setText(text)
         self.rate_slider.setToolTip(text)
     def choose(self):

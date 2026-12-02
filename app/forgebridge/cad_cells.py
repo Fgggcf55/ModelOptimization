@@ -62,6 +62,10 @@ class UnsupportedSurface(ValueError):
 # the MoI default instead of inheriting the slider's 3-degree dense endpoint.
 MOI_DEFAULT_ANGLE = 12.0
 
+# How a line is judged against that angle: MoI budgets the whole line, we used
+# to budget its worst cell.  Experiment switch while the two are compared.
+_TURN_MEAN = bool(os.environ.get("FB_TURN_MEAN"))
+
 
 # How far a trim edge may sit from the iso line it is supposed to be, in
 # millimetres.  A pcurve fitted to a BSpline surface is an approximation: on a
@@ -461,7 +465,13 @@ def _curve_count(curve, a, b, angle, small, rough, budget):
             bend = _turn(vectors).reshape(n, 4).sum(axis=1)
             peak = float(np.max(bend))
             limit = math.radians(0.95 * angular_limit(angle, rough, small, length / n))
-            if peak < limit:
+            # MoI's 12 deg is a budget for the line, not for its worst cell: on
+            # Hull4's bow strip one 54 deg roll in the last 114 mm of a 913 mm row
+            # is what pushes this count from 8 to 64, and MoI still paves 8.  The
+            # mean keeps a true sweep (a cylinder spends its 360 deg evenly) while
+            # letting one roll ride inside a cell.
+            judged = float(np.mean(bend)) if _TURN_MEAN else peak
+            if judged < limit:
                 return n
             # Same one-crease rule as the surface rows: a single sub-span over
             # the angle pins the maximum and doubling only moves it along.
@@ -644,7 +654,13 @@ def _axis_count(surf, bounds, axis, policy, budget, tag=-1):
             # hull at 12 deg came out at 9.5k triangles against the source's
             # 232k -- a visibly faceted boat.
             chord = float(os.environ.get("FB_CHORD_MM", "0")) / 1000.0
-            if chord > 0:
+            if _TURN_MEAN:
+                # Same budget reading as _curve_count: the line, not its worst
+                # cell.  The bow strip turns 86 deg in total over 913 mm and MoI
+                # spends 8 cells on it; judging the 54 deg roll alone spent 64.
+                if float(np.mean(turn)) <= float(np.max(limit)) + 1e-9:
+                    break
+            elif chord > 0:
                 sag = 0.5 * span * np.tan(np.radians(turn) / 4.0)
                 if np.all(turn <= limit + 1e-9) and np.all(sag <= chord + 1e-12):
                     break
@@ -4066,6 +4082,39 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
         trace["angle"] = policy[0]
         # Every probe overwrites the per-side cell counts, and the last probe may be
         # a rejected one; re-read the accepted policy so counts and cells agree.
+        counts, estimate = _grid_counts(faces, edges, policy, budget, extras)
+    elif angle == 0 and initial > MOI_DEFAULT_ANGLE + 0.5 and estimate < 0.8 * target:
+        # The slider curve is a guess at how MoI's density dial maps onto a
+        # retention ratio, and it is a coarse one: on Hull4 at 1% it asks for
+        # 34.54 deg, whose 772 triangles is a third of the 2,325 the ratio allows.
+        # The bow then reads as a chamfered hexagon where MoI keeps its curve.
+        # When the step leaves that much of the budget unspent, spend it: search
+        # downwards for the finest step whose cell count still fits.  A manual
+        # angle never reaches here (angle != 0), and 12 deg is the floor because
+        # it is the finest step MoI itself uses.
+        lo, hi = MOI_DEFAULT_ANGLE, initial
+        fcounts, festimate = _grid_counts(
+            faces, edges, (lo, small, rough), budget, extras
+        )
+        if festimate <= target * 0.98:
+            # Even the finest permitted step fits: take it, do not bisect.  The
+            # cell count is not smooth in the angle (12.1 deg can count fewer
+            # cells than 12.0), so a bisection that stops just above the floor
+            # would answer 3,252 where 12 deg itself gives 3,508.
+            hi, counts, estimate = lo, fcounts, festimate
+        else:
+            while hi - lo > 0.25:
+                mid = (lo + hi) * 0.5
+                candidate, size = _grid_counts(
+                    faces, edges, (mid, small, rough), budget, extras
+                )
+                if size <= target * 0.98:
+                    hi, counts, estimate = mid, candidate, size
+                else:
+                    lo = mid
+        policy = (hi, small, rough)
+        trace["angle"] = policy[0]
+        trace["refined_for_budget"] = True
         counts, estimate = _grid_counts(faces, edges, policy, budget, extras)
     # The estimate is an upper bound.  Splitting an opening outline gives the
     # planar faces the vertex MoI puts on their mid-line, which can raise the bound
