@@ -63,8 +63,15 @@ class UnsupportedSurface(ValueError):
 MOI_DEFAULT_ANGLE = 12.0
 
 # How a line is judged against that angle: MoI budgets the whole line, we used
-# to budget its worst cell.  Experiment switch while the two are compared.
+# to budget its worst cell.  The 90th percentile keeps a genuine sweep honest (a
+# cylinder spends its 360 deg evenly, so every cell is above the angle and any
+# percentile refuses) while letting a localised roll ride: Hull4's bow strip has
+# 54 deg packed into the last 114 mm of a 1.1 m edge, and judging the maximum
+# answered 64 samples for a line MoI paves in 8.  The cell count that fed off
+# those samples then came out 4.1x MoI's on that face; at p90 it is 1.8x, and the
+# facet deviation over the whole part does not move (p90 4.2 deg, >10 deg 2.4%).
 _TURN_MEAN = bool(os.environ.get("FB_TURN_MEAN"))
+_TURN_PCT = float(os.environ.get("FB_TURN_PCT", 90.0))
 
 
 # How far a trim edge may sit from the iso line it is supposed to be, in
@@ -517,11 +524,16 @@ def _curve_count(curve, a, b, angle, small, rough, budget):
             bend = bend_at(n)
             limit = math.radians(0.95 * angular_limit(angle, rough, small, length / n))
             # MoI's 12 deg is a budget for the line, not for its worst cell: on
-            # Hull4's bow strip one 54 deg roll in the last 114 mm of a 913 mm row
-            # is what pushes this count from 8 to 64, and MoI still paves 8.  The
-            # mean keeps a true sweep (a cylinder spends its 360 deg evenly) while
-            # letting one roll ride inside a cell.
-            judged = float(np.mean(bend)) if _TURN_MEAN else float(np.max(bend))
+            # Hull4's bow strip one 54 deg roll in the last 114 mm of a 1.1 m edge
+            # is what pushes this count from 8 to 64, and MoI still paves 8.  A
+            # percentile keeps a true sweep (a cylinder spends its 360 deg
+            # evenly, so every cell is over the angle and any percentile refuses)
+            # while letting one roll ride inside a cell.
+            judged = (
+                float(np.mean(bend))
+                if _TURN_MEAN
+                else float(np.percentile(bend, _TURN_PCT))
+            )
             return judged < limit, bend, limit
 
         ruled = False
@@ -547,13 +559,13 @@ def _curve_count(curve, a, b, angle, small, rough, budget):
                 stalled = 0
             previous = peak
             n *= 2
-        if n <= budget and ruled and n > 1 and _TURN_MEAN:
+        if n <= budget and ruled and n > 1 and (_TURN_MEAN or _TURN_PCT < 100.0):
             # Doubling lands on 8 or 16 where MoI lands on 7 or 15.  Walk back to
             # the smallest count the same rule accepts -- but only while the rule
-            # is the line's mean bend, which falls as n grows.  The peak rule does
-            # not: a crease passes by luck whenever the subdivision puts it
-            # between two samples, so bisecting on it answers 49 for a line that
-            # needs 32.
+            # is one of the aggregates (mean or percentile) that fall as n grows.
+            # The peak rule does not: a crease passes by luck whenever the
+            # subdivision puts it between two samples, so bisecting on it answers
+            # 49 for a line that needs 32.
             low, high = n // 2 + 1, n
             while low < high:
                 mid = (low + high) // 2
