@@ -63,6 +63,12 @@ def dismiss_mesh_dialog(pid, user32):
     if not hit:
         return False
     handle = hit[0]
+    # The mesh dialog is Qt, not a native dialog: its buttons are not child
+    # windows, so BM_CLICK never lands.  A posted Enter does.
+    user32.PostMessageW(handle, 0x0100, 0x0D, 0)   # WM_KEYDOWN VK_RETURN
+    time.sleep(0.05)
+    user32.PostMessageW(handle, 0x0101, 0x0D, 0)   # WM_KEYUP   VK_RETURN
+    time.sleep(0.3)
     for child, text in _buttons(user32, handle):
         if text.strip() in ("确定", "OK", "&OK"):
             user32.PostMessageW(child, 0x00F5, 0, 0)   # BM_CLICK
@@ -84,6 +90,11 @@ def run(src, dst, timeout):
         h.write(TEMPLATE.format(src=src, dst=dst))
     with open(os.path.join(profile, "Moi", "moi.ini"), "w", encoding="utf-8", newline="\n") as h:
         h.write("[Mesh Export]\nOutputType=ngons\n")
+        angle = os.environ.get("FB_MOI_ANGLE")
+        if angle:
+            # The meshing angle MoI itself would use.  Written into this child's
+            # private profile, so the user's own moI.ini is never touched.
+            h.write("Angle=%s\n" % angle)
 
     env = os.environ.copy()
     env["APPDATA"] = profile

@@ -654,18 +654,19 @@ def _axis_count(surf, bounds, axis, policy, budget, tag=-1):
             # hull at 12 deg came out at 9.5k triangles against the source's
             # 232k -- a visibly faceted boat.
             chord = float(os.environ.get("FB_CHORD_MM", "0")) / 1000.0
-            if _TURN_MEAN:
-                # Same budget reading as _curve_count: the line, not its worst
-                # cell.  The bow strip turns 86 deg in total over 913 mm and MoI
-                # spends 8 cells on it; judging the 54 deg roll alone spent 64.
-                if float(np.mean(turn)) <= float(np.max(limit)) + 1e-9:
-                    break
-            elif chord > 0:
+            # MoI's 12 deg is a budget for the row, not for its worst cell.  Hull4's
+            # bow strip turns 86 deg in total over 913 mm and MoI spends 8 cells on
+            # it; judging the 54 deg roll alone spent 64, and every grid face on the
+            # part came out four to sixteen times MoI's cell count because of it.
+            # The mean keeps a true sweep honest (a cylinder spends its 360 deg
+            # evenly) while letting one rolled lip ride inside a cell -- which is
+            # exactly what MoI's own 1 x n strips do.
+            if float(np.mean(turn)) <= float(np.max(limit)) + 1e-9:
+                break
+            if chord > 0:
                 sag = 0.5 * span * np.tan(np.radians(turn) / 4.0)
                 if np.all(turn <= limit + 1e-9) and np.all(sag <= chord + 1e-12):
                     break
-            elif np.all(turn <= limit + 1e-9):
-                break
             # One cell over the angle is a crease or a rolled lip, not a reason
             # to divide the whole face again: on Hull4's bow a single cell keeps
             # 88 deg at every step, and chasing it took the patch to 32 by 32
