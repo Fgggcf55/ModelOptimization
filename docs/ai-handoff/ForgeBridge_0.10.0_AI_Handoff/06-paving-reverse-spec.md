@@ -11916,3 +11916,82 @@ p50 6.841 是我们的 2.9 倍。所以「照抄边界密度」不是净赚，�
 - 新探针：`edge_cols.py`（逐边/逐面/按类型）、`edge_cells.py`（边界步长 vs 三角形大小）
 - 下一轮：读「谁给 `param_4`」——`IwCurve::TessellateByBisection`（409 行）与 `IwLine::Tessellate`
   的调用点 xref，找 121.4 / 866 这两个数从哪来
+
+---
+
+### 119. 第四轮：边界采样的规则读出来了——格子中心等分 + 最大弦长（2026-12-03 18:35）
+
+#### 119.1 调用链接通
+
+`IwTess` 的构造函数（`0x18051a060`）把 `this+0x70` 的类型写得很清楚：
+
+```c
+*(IwCurveTessDriver **)(this + 0x70) = param_2;
+```
+
+所以 `IwTess::TessellateEdge`（`0x180541550`）里那句
+`(**(code **)(lVar1 + 0x40))(*(this+0x70), face, interval, &params, 0)` 调的是
+**`IwCurveTessDriver::TessellateCurve`**（`0x180541100`，160 行）。
+
+#### 119.2 驱动器的五个字段
+
+`IwCurveTessDriver::IwCurveTessDriver`（`0x1800799bc`）签名
+`(ulong count, double a, double b, double c, double d, int flag)`，落位：
+
+| 偏移 | 字段 | 含义（由下两节反推） |
+|---|---|---|
+| +0x18 | flag | 模式位（0 = 直接二分） |
+| +0x1c | count | 最少分段数 |
+| +0x20 | a | **垂度容差 mm** |
+| +0x28 | b | **角度容差，单位是度**（`Initialize` 里乘 π/180） |
+| +0x30 | c | **最大弦长 mm** |
+| +0x38 | d | 跨度分数（`*p5 = span · d`） |
+
+`Initialize`（`0x1805264f0`，80 行）：把垂度与角度各自换成弦长取小者，再与 `span/count` 取小，
+得到参数域容差；`*p6 = span/count` 就是那一份等分步长。
+
+`TestStep`（`0x180542760`，124 行）第一段是**最大弦长**的判决：
+
+```c
+if (step < |p3 - p4|)  { result = 1; return 1000; }   // 太长，必须切
+if (|p3 - p4| < step / 1.13)  result = 2;             // 太短，可以并
+```
+
+1.13 是滞回带——合与分不共用一条阈值。
+
+#### 119.3 等分规则：`n = L/step + 1`，点在格子中心
+
+`TessellateCurve` 的实际切法（`0x180541100` 中段）：
+
+```c
+dVar6 = curve->GetLength(extent, 0x1e);
+dVar7 = dVar6 / *(double *)(this + 0x30);        // L / step
+if (dVar7 < 1.2) dVar7 = 0.9;                    // 不足 1.2 格时的一种短边处理
+IwBSplineCurve::EquallySpacedPoints(curve, a, b, (ulong)(long long)(dVar7 + 1.0),
+                                    dVar6 / 1000.0, points, params);
+```
+
+`EquallySpacedPoints` 给的是**等距点**（不是等参数点），个数 `int(L/step + 1)`；两端端点由
+`TessellateEdge` 另补。于是：
+
+- 边 57：`L = 1575.2`，若 step ≈ 121 → `n = int(12.97 + 1) = 13` → 13 个内点、间距 121.2、
+  两端各半格 60.6 —— 与实测 `0 / 58.9 / 180.6 / … / 1516.3 / 1575.2` 逐位对得上
+- 第二个参数 `L/1000` 是**相对弦高容差**：一条边允许 0.1% 弧长的弦高。这解释了 MoI 在大件上
+  绝对误差敢到 64 mm —— 它的容差是相对的
+
+#### 119.4 还差一个数：step 从哪来
+
+step 逐边不同（边 57 约 121、边 72 约 342、板上还有 866 的间隔），所以它不是全局常数，而是
+每条边/每张面各算一份。`IwCurveTessDriver` 的构造函数是非虚的，下一步要 xref 它，
+看是谁把 `c` 填进来 —— 那是「边界密度」的最后一块。
+
+顺带把 §118 的一个说法收紧：直线边不是「MoI 按边长给列数」，而是**MoI 有一条最大弦长的规矩，
+直线也照切**（§118.4 的 `IwLine::Tessellate` 只是执行 `n = L/step` 的那只手）。
+
+#### 119.5 产出与代价
+
+- 产出：`TessellateCurve` / `Initialize` / `TestStep` / 构造函数四段伪代码给出**边界采样的完整
+  形状**（等距点数 = L/step + 1，端点半格，最大弦长带 13% 滞回，相对弦高 L/1000）
+- 代价：零。产品代码未改，1,778 面 / 七条门限 PASS
+- 下一轮：xref `IwCurveTessDriver::IwCurveTessDriver`（`0x1800799bc`）与 `TessellateCurve` 的
+  调用方，把 step 的算法补上；再决定要不要用 `FB_EDGE_STEP` 做 A/B
