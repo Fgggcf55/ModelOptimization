@@ -91,6 +91,17 @@ _TURN_PCT = float(os.environ.get("FB_TURN_PCT", 100.0))
 # so 1.5 keeps every leaf the part still needs and nothing else.
 _TRIM_SAG = float(os.environ.get("FB_TRIM_SAG", 1.5))
 
+# The angular deflection the same first mesh is given, in radians.  BRepMesh
+# takes both a linear and an angular bound and honours whichever asks for more
+# triangles, which is why the linear number above is not monotone (§111.2): at
+# 0.5 rad the angular bound is the one that decides.  Measured (§112): 0.5 gives
+# 2,150 triangles and faces 24/25 at 369/366, 0.7 gives 2,138 and 363/360 with
+# p50 1.314 -> 1.235, p99 10.459 -> 10.108, max 11.377 -> 11.209.  Every other
+# trim face reads the same to the third decimal -- their first mesh was already
+# set by the linear bound -- and 0.7/1.0/1.4 are identical, so 0.7 is where the
+# linear bound takes over and the angular one stops cutting.
+_TRIM_ANG = float(os.environ.get("FB_TRIM_ANG", "0.7"))
+
 # How far a trim *boundary* may sit off its curve, in the same units.  This used
 # to be read straight off ``_TRIM_SAG``, which made one number answer two
 # questions and coupled them: asking the interior for a coarser fill also told
@@ -3811,7 +3822,7 @@ def _trim_wire(surface, ring):
     return wire.Wire()
 
 
-def _trim_surface_mesh(surf, rings, sag):
+def _trim_surface_mesh(surf, rings, sag, angle=None):
     """Mesh a trim as a real face, so BRepMesh has a sag to chase.
 
     A planar copy of the domain returns its boundary and nothing else: there is
@@ -3840,7 +3851,7 @@ def _trim_surface_mesh(surf, rings, sag):
     mesh = None
     step = sag
     for _ in range(4):
-        BRepMesh_IncrementalMesh(face, step, False, 0.5, False)
+        BRepMesh_IncrementalMesh(face, step, False, _TRIM_ANG if angle is None else angle, False)
         mesh = BRep_Tool.Triangulation_s(face, TopLoc_Location())
         if mesh is not None and mesh.NbTriangles():
             break

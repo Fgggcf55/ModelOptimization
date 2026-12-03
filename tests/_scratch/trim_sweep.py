@@ -51,8 +51,10 @@ def probes(A):
 
 for spec in SPEC.split(","):
     parts = spec.split("@")
-    sag, tol, mm = parts[0], parts[1] if len(parts) > 1 else "1.0", parts[2] if len(parts) > 2 else "6.0"
+    sag, tol = parts[0], parts[1] if len(parts) > 1 else "1.0"
+    ang, mm = parts[2] if len(parts) > 2 else "0.5", parts[3] if len(parts) > 3 else "6.0"
     C._TRIM_SAG = float(sag)
+    C._TRIM_ANG = float(ang)
     os.environ["FB_TRIM_TOL"] = tol
     os.environ["FB_TRIM_MM"] = mm
     rows = []
@@ -71,8 +73,8 @@ for spec in SPEC.split(","):
     per = np.concatenate([r[2] for r in rows])
     area = np.concatenate([r[3] for r in rows])
     trim = [r for r in rows if r[1] >= 50]
-    print("sag %-4s tol %-4s mm %-4s | tris %5d  area %.2f  p50 %.3f p90 %.3f p99 %.3f max %.3f"
-          % (sag, tol, mm, len(per), area.sum() / 1e6,
+    print("sag %-4s tol %-4s ang %-4s | tris %5d  area %.2f  p50 %.3f p90 %.3f p99 %.3f max %.3f"
+          % (sag, tol, ang, len(per), area.sum() / 1e6,
              *np.percentile(per, [50, 90, 99, 100])))
     print("   " + "  ".join("%d:%d/%.2f/%.2f" % (r[0], r[1], float(np.percentile(r[2], 50)),
                                                  float(r[2].max())) for r in trim))
