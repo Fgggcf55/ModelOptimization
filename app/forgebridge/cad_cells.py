@@ -173,6 +173,24 @@ _EDGE_MM = float(os.environ.get("FB_EDGE_MM", 8.0))
 # ``FB_EDGE_STEP=125`` before any of it is trusted.
 _EDGE_STEP = float(os.environ.get("FB_EDGE_STEP", "0"))
 
+# The second tolerance the same driver carries, and the one that actually binds
+# on a curved edge: the 5th argument of ``EquallySpacedPoints`` is ``L/1000``
+# (``0x180541100``, line 111 -> ``0x18013a2fc``, line 119, ``N_curesp(curve, a,
+# b, count, tol, points, params)``).  It is *relative* -- 0.1% of the edge's own
+# arc length -- so a 9.5 m edge is allowed 9.5 mm of chord height and a 184 mm
+# edge 0.18 mm.  Measured over the 74 CAD edges MoI lays >= 3 chords on, the
+# largest chord sag per edge sits at 1.06 x L/1000 (median; p10 0.00, p90 2.08),
+# across five decades of length -- that is the confirmation that the tolerance
+# is relative and not an absolute millimetre figure.
+#
+# ``count = int(L / MaxEdgeLength + 1)`` is only the floor under it: on edge 56
+# (184 mm) that floor is 3 points while MoI lays 20, because 0.18 mm of sag on
+# the 59 mm radius corner needs 9 mm chords.  This switch applies the ceiling
+# half (raise the count until the chord sag is inside ``factor * L/1000``); the
+# floor half (step) is ``FB_EDGE_STEP``.  0 = off, which is the default: every
+# added node costs triangles and gate 1 has 134 of them of headroom.
+_REL_SAG = float(os.environ.get("FB_REL_SAG", "0"))
+
 # How lopsided a cell has to be before the sag of its interior is judged in
 # millimetres as well as in degrees.  The twelve-degree rule counts how far a row
 # turns between two samples, which equals how far the surface stands off the
@@ -804,6 +822,62 @@ def _curve_count(curve, a, b, angle, small, rough, budget):
         if n <= budget:
             return n
     raise UnsupportedSurface("curve exceeds the source mesh budget")
+
+
+def _max_chord_sag(curve, a, b, n, per=9):
+    """Largest distance from the curve to its own n-chord polyline.
+
+    Measured against the curve itself, not against a control polygon: the edge
+    is a B-spline and the sag that matters is the one the cell outline inherits.
+    """
+    ts = np.linspace(a, b, n + 1)
+    pts = np.array([curve.Value(float(t)).Coord() for t in ts])
+    worst = 0.0
+    for i in range(n):
+        mid = np.array(
+            [
+                curve.Value(float(t)).Coord()
+                for t in np.linspace(float(ts[i]), float(ts[i + 1]), per + 2)[1:-1]
+            ]
+        )
+        span = pts[i + 1] - pts[i]
+        area = float(span @ span)
+        if area <= 1e-18:
+            continue
+        frac = np.clip(((mid - pts[i]) @ span) / area, 0.0, 1.0)
+        worst = max(
+            worst,
+            float(np.linalg.norm(mid - (pts[i] + frac[:, None] * span), axis=1).max()),
+        )
+    return worst
+
+
+def _sag_refine(curve, a, b, n, factor, budget=512):
+    """Raise ``n`` until the chord sag is inside ``factor * L / 1000``.
+
+    Same law as MoI's boundary sampler (§121): the tolerance scales with the
+    edge's own length, so the answer is not "12 deg everywhere" but "0.1% of this
+    edge's arc, spread over as many chords as that needs".  Only raises: the
+    count that comes in is the angle rule's, and a relative ceiling that also
+    lowered counts would be a second, unreviewed coarsening rule.
+    """
+    length = GCPnts_AbscissaPoint.Length_s(curve, a, b)
+    if not math.isfinite(length) or length <= _ZERO_LENGTH:
+        return n
+    tol = factor * length / 1000.0
+    if tol <= 0.0:
+        return n
+    sag = _max_chord_sag(curve, a, b, n)
+    for _ in range(4):
+        if sag <= tol or n >= budget:
+            return n if sag <= tol else n
+        # Sag falls as 1/n^2 on a smooth stretch; one extrapolation plus the
+        # re-reads below land on the smallest passing count far more cheaply
+        # than doubling would.
+        grown = int(math.ceil(n * math.sqrt(sag / tol)))
+        n = min(max(grown, n + 1), budget)
+        sag = _max_chord_sag(curve, a, b, n)
+    return n
 
 
 def _iso(surf, bounds, axis, cross_fraction):
@@ -5132,6 +5206,15 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
         counts[key] = _curve_count(
             curve, curve.FirstParameter(), curve.LastParameter(), *policy, budget
         )
+        if _REL_SAG > 0.0 and int(curve.GetType()) != GeomAbs_Line:
+            counts[key] = _sag_refine(
+                curve,
+                curve.FirstParameter(),
+                curve.LastParameter(),
+                counts[key],
+                _REL_SAG,
+                budget,
+            )
         if os.environ.get("FB_DEBUG_EDGE"):
             length = GCPnts_AbscissaPoint.Length_s(
                 curve, curve.FirstParameter(), curve.LastParameter()
