@@ -13915,3 +13915,109 @@ puVar7 = (undefined8 *)(**(code **)(*(longlong *)param_1 + 0x160))(param_1,local
   `(ctx, uCount, vCount, flag, out, out)` 且 NMTLib 内零调用者 ⇒ 计数由调用方（moi_lib 的网格
   请求）给。查 `IwMeshContainer` 在 `+0x198`（MaxEdgeLength）周围还有哪些字段被搬进
   `IwTess`/驱动，以及导出对话框的「格宽/密度」落到哪个字段。别再在 NMTLib 里找 n。
+
+### 135. 导出请求里根本没有「列数」：4 个 double、2 个 int、2 个硬零（2026-12-04 07:35，第十九轮）
+
+§134 把 n 的去向推给「moi_lib 的网格请求」。本轮直接查这条：moi_lib 的导入表、包装层的
+构造函数、以及导出路径本体的伪代码。结论是把这条**否掉**——请求里没有 n 这种量存在。
+
+#### 135.1 缺口没变，但问题的形状变了
+
+V1 的类型差还是老样子（`moi_per_face` 今日复算）：23/27 我们 `22x3` 对 MoI **15**、26/28 `22x3`
+对 **13**、22/30 `32x1` 对 **17**、15/31 `1x3` 对 **7**。差的还是那个整数 n（§133.4、§134.5）。
+§134.7 给的判据是「n 由 moi_lib 的网格请求给定」，所以本轮只做一件事：把「请求」这一层
+真正读到手，看它到底带几个数。
+
+#### 135.2 先证伪：moi_lib 一个细分入口都不导入
+
+`inspect-pe-imports` 读 `moi_lib.dll`（36 个 DLL、IAT 首条 `?Add@?$IwTArray@H@@…`），
+其中来自 `NMTLib.dll` 的具名导入 **1,160 条**，逐条看过：
+
+| 形态 | 条数 | 例子 |
+|---|---|---|
+| `Tessellate` | **4** | `IwCurve::Tessellate`、`IwBSplineCurve::Tessellate`、`IwLine::Tessellate`、`IwCurve::TessellateByBisection` |
+| `IwTess*` | **0** | — |
+| `IwMeshContainer*` | **0** | — |
+| `BuildUVCurveGrid` / `EquallySpacedPoints` | **0** | — |
+
+moi_lib 只调**曲线级**细分，而且那 4 个函数的 `uint n` 是「这条曲线要几个采样点」，
+与面内基列无关。⇒ §134.7 的前提（「moi_lib 送一张网格请求进来」）在导入表上不存在。
+`IwMeshContainer` 在 moi_lib 侧也只出现在 `IwBrepData::ReadPartFromFile` 的返回数组里
+（读文件时带出来的存档网格，不是现算的）。
+
+#### 135.3 真入口是 `hw_nmtlib_core.dll`，导出路径是 `ExportBrep`
+
+`hw_nmtlib_core.dll`（IntegrityWare 的 HwTSLib 包装层）从 NMTLib 导入 **912 条**，其中就有
+细分全家桶：`IwTess::IwTess(ctx, curve&, surface&)`、`Phase1SetupBrep`、`Phase2CreateFacePolygons`、
+`OutputFacePolygons`、`Phase3DeleteFacePolygons`，以及两条 driver 的构造函数。
+
+导出路径本体是 **`HwPolygonExportingReceptacle::ExportBrep`（`hw_nmtlib_core 0x1801ca1d4`，296 行）**：
+
+- `:103` `IwBrep::ShrinkGeometry` → `:104` 取面表 → `:162` **500 张面一批** → `:172`
+  `Phase1SetupBrep` → 逐面 `Phase2CreateFacePolygons` / `OutputFacePolygons` / `Phase3DeleteFacePolygons`。
+- `:107–112` 参数只有四个 double 和一个 int：
+
+| 成员 | 去向 | 值 |
+|---|---|---|
+| `this+0x20` | 面驱动 `+0x20`，曲线驱动 `+0x20` | 由调用方给 |
+| `this+0x28` | 面驱动 `+0x28`，曲线驱动 `+0x28` | 由调用方给 |
+| `this+0x30` | 面驱动 `+0x30`，曲线驱动 `+0x30` | **125**（= `MaxEdgeLength`，§120 实证） |
+| `this+0x38` | 面驱动 **`+0x48`**（§123 记作长宽比） | 由调用方给 |
+| — | 面驱动 `+0x38`（最小边长）、`+0x40`（合并步长） | **硬写 0.0**（`:151–152`） |
+| — | 曲线驱动 `+0x38` | **硬写 1e-5**（`:148–149`） |
+
+字段落位用两条构造函数校准过：`IwSurfaceTessDriver(d1..d6)` 逐位落
+`+0x20/+0x28/+0x30/+0x38/+0x40/+0x48`（`NMTLib 0x18007c844:23–30`）；
+`IwCurveTessDriver(u,d1..d4,i)` 落 `+0x20/+0x28/+0x30/+0x38` 与 `+0x18/+0x1c`
+（`NMTLib 0x1800799bc:23–29`）。所以 `+0x30 = 125` 这条在两个驱动上同时成立（§120 只读过曲线侧）。
+
+**这四个 double 从哪来**：`HwPolygonExportingReceptacle(ctx, iface, logger, d, d, d, d, int, int, units)`
+（`0x1801c3d58`）把它们直接落进 `+0x20/+0x28/+0x30/+0x38`（`:12–15`），另两个标量落 `+0x40`
+（int）与 `+0x44`（`param_9==1`），`+0x48` 存 units。**没有第五个数**，也没有数组、没有指针参数。
+
+MoI 侧能给的也正好是四个：`ui/MeshDialog.htm` 的网格对话框只有「角度」（滑块 `:70`，
+`min=35.0 mid=12.0 max=3.0`，与 `:111` 的 `angle` 双向绑定）、「Divide larger than」+
+适用面（curved/planes/all，`:116–123`）、「Avoid smaller than」（`:129`）、
+「Aspect ratio limit」（`:134`）。12° 就是那条滑块的 `mid`，用户给的数在这里落地。
+
+#### 135.4 于是「n 由请求给定」被否
+
+- 请求的全部数值输入 = **4 个 double + 2 个 int + units**；驱动要 **6 个 double**，导出路径上
+  两个恒 0 ⇒ 实际自由度只有四个。
+- 全链路（moi_lib 1,160 + hw_nmtlib_core 912 两条导入表 + 两个构造函数）**没有任何**
+  count / density / columns / steps 形态的入参。
+- ⇒ n 是细分器内部从（曲面，四个数）**派生**出来的量。§134.5 的「n ∈ 6–11，与长度/角度/跨度/
+  poles 全不符」不能再拿「请求给定」解释；§134.7 的正面结论作废，只有它那句
+  「别再在 NMTLib 里找 n」需要反过来读：**只能在 NMTLib 里找**，但找的不是「谁传进来」，
+  而是「弦高为 0 时初始网格怎么来」。
+
+#### 135.5 附带钉死的一件事：>800 环触发整件降级
+
+`ExportBrep:126–136` 在批量循环里对每张面 `GetLoops`，一旦某张面的环数 **> 800**，就把
+四个 dword 覆写成 `(0, 0, 0, 0x404e0000)` —— 即弦高 = 0、角度 = **60.0**（double 高位
+`0x404e0000`）。四个 dword 在循环外初始化、循环内不还原 ⇒ **只要 brep 里有一张面超 800 环，
+整件都按 60° 走**。这是 MoI 自己的「这件太碎，退回粗档」开关，也解释了 §129 里 60.0 的另一个去处
+（那里是「两方向都 <3 段」的近平面面）。本件触不触发未测（面 24/25 的 77 个多边形远低于 800），
+但它说明：MoI 的角度不是一条恒定曲线，先整体定档、再逐面细分。
+
+#### 135.6 判定与产出
+
+- `deviation` 9 12.0：**1,778 面** / 61.37 m² / 面积加权 **2.326 · 6.254 · 12.047** / max **13.330**
+- `outline` 9 12.0：worst **15.42** / p90 6.50 / 中位 0.44（MoI 16.40 / 3.70 / 0.20）
+- `moi_per_face` 9：23/27 **15**、26/28 **13**、15/31 **7**、22/30 **17**、21/29 **18**
+- `def_tris` 6,7,8,9,11：**876 / 692 / 9,360 / 1,778 / 56,428**（逐位不动）
+- t03 **81/81**（211.55 s，前两次都在 `os.replace(part.glb.axes.tmp)` 上 `WinError 5`，
+  第三次过——老文件锁，不是代码问题）、t16–t22 **7/7**、`ref_origin` **14/14** + PASS、
+  `phase_order` PASS
+- 产出：① moi_lib 对 NMTLib 的 1,160 条导入里**没有**任何面细分入口（4 条曲线级、0 条 `IwTess*`）；
+  ② 导出路径 = `HwPolygonExportingReceptacle::ExportBrep`，输入 4 个 double，其中
+  最小边长/合并步长硬写 0；③ 两条 driver 的字段落位用构造函数校准，`+0x30 = 125` 在面/曲线
+  两侧同时成立；④ 请求里**没有 n**，§134.7 的推断作废；⑤ >800 环 ⇒ 整件 60°。
+- 取证：`D:/工具/rea-moi/export-receptacle/`（2 份导入表全文 + 4 份伪代码 + 构造函数证据 + README）
+- 代价：产品码零改动（拿到的是负结果：没有可开的开关），七条门限逐位不动
+- 下一轮：**弦高为 0 时初始网格怎么来**。`ExportBrep` 把 `this+0x20` 当弦高交给驱动，
+  而 MoI 的对话框里没有弦高这一项 ⇒ 它必须由代码派生。§132 已记显示缓存用 `size/40`、
+  `size/15` 两个相对量，若 tess 侧同构，`size` 就是「该面外接盒」，11 列 = 9,386 ÷ (size/k)。
+  先读 `IwSurfaceCache::ComputeSizeTolerances`（`0x180498e7c`）与 `ComputeNetConstants`
+  对 `+0x20 == 0` 的处理，再回 `TestAgainstTolerances`（`0x180541890`）看 `+0x20` 为 0 时
+  那个 sf 比较会不会短路。
