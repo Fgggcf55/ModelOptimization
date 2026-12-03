@@ -4554,6 +4554,244 @@ def _grade_trim_edges(faces, counts, edges):
         counts[key] = n
 
 
+def _distance_to_surface(surf, points, us, vs):
+    """Distance from each point to the surface, walked in from its own (u, v).
+
+    ``GeomAPI_ProjectPointOnSurf`` does a global search and costs 350 us a point;
+    a cell measurement needs thousands of them and the whole part goes from 4 s
+    to 7 s.  Every point here is the middle of a known cell, so its (u, v) is a
+    start within a millimetre of the answer and three Gauss-Newton steps land on
+    the same minimum the export would -- and on the *local* one, which is the
+    error this cell owns, not the distance to some other branch of a rolled strip.
+    """
+    us = np.asarray(us, dtype=float).copy()
+    vs = np.asarray(vs, dtype=float).copy()
+    points = np.asarray(points, dtype=float)
+    point, du, dv = gp_Pnt(), gp_Vec(), gp_Vec()
+    span_u = max(float(np.ptp(us)), 1e-9)
+    span_v = max(float(np.ptp(vs)), 1e-9)
+    for _ in range(3):
+        for i in range(len(points)):
+            surf.D1(float(us[i]), float(vs[i]), point, du, dv)
+            r = np.subtract(point.Coord(), points[i])
+            t1, t2 = np.asarray(du.Coord()), np.asarray(dv.Coord())
+            aa, bb, cc = t1 @ t1, t1 @ t2, t2 @ t2
+            g1, g2 = r @ t1, r @ t2
+            det = aa * cc - bb * bb
+            if abs(det) <= 1e-30:
+                continue
+            us[i] += float(np.clip(-(cc * g1 - bb * g2) / det, -span_u, span_u))
+            vs[i] += float(np.clip(-(aa * g2 - bb * g1) / det, -span_v, span_v))
+    out = np.empty(len(points))
+    for i in range(len(points)):
+        landed = surf.Value(float(us[i]), float(vs[i])).Coord()
+        out[i] = np.linalg.norm(np.subtract(landed, points[i]))
+    return out
+
+
+def _cell_measure(surf, bounds, reverse, nu, nv):
+    """Worst chord sag and facet tilt of an ``nu`` by ``nv`` cell grid.
+
+    The counts the settle produces answer "how far does this row turn between two
+    samples", which is a statement about normals, not about the mesh.  What the
+    export is graded on is distance, measured inside a triangle -- its centroid
+    and its three edge midpoints -- to the face it belongs to (``deviation.py``).
+    The same points on a grid cell are its four edge midpoints, the diagonal's
+    midpoint and the two centroids of each way of cutting it, and the ruler is
+    the export's own: project the point onto the surface and take the distance.
+
+    Projecting rather than sampling the surface at the same (u, v) matters here.
+    On a strip whose parameterisation is skewed, the surface point a cell's
+    middle (u, v) names can stand 17 mm from the cell, while the cell itself is
+    1.9 mm off the surface somewhere else along it -- the export would never see
+    the 17.
+
+    Both diagonals are measured and the better one is reported, because
+    ``_grid_mesh`` picks the better one per cell.  The tilt is the same reading
+    ``_grid_mesh`` uses to pick it: the triangle's plane against the normals its
+    three corners carry.
+    """
+    line, a, b = _iso(surf, bounds, 0, 0.5)
+    us = _parameters(line, nu, a, b)
+    line, a, b = _iso(surf, bounds, 1, 0.5)
+    vs = _parameters(line, nv, a, b)
+    uu, vv = np.meshgrid(us, vs, indexing="xy")
+    pos, normal = _surface_points(surf, uu.ravel(), vv.ravel(), reverse)
+    P = pos.reshape(nv + 1, nu + 1, 3)
+    N = normal.reshape(nv + 1, nu + 1, 3)
+    I, J = np.meshgrid(np.arange(nv), np.arange(nu), indexing="ij")
+    A, B, C, D = P[I, J], P[I, J + 1], P[I + 1, J + 1], P[I + 1, J]
+    nA, nB, nC, nD = N[I, J], N[I, J + 1], N[I + 1, J + 1], N[I + 1, J]
+    # The five probes both diagonals share, then each diagonal's own centroids.
+    ref = [(A + B) * 0.5, (B + C) * 0.5, (C + D) * 0.5, (D + A) * 0.5, (A + C) * 0.5,
+           (A + B + C) / 3.0, (A + C + D) / 3.0,
+           (B + C + D) / 3.0, (B + D + A) / 3.0]
+    u0, u1 = uu[I, J], uu[I, J + 1]
+    v0, v1 = vv[I, J], vv[I + 1, J]
+    um, vm = (u0 + u1) * 0.5, (v0 + v1) * 0.5
+    pu = [um, u1, um, u0, um, (u0 + 2 * u1) / 3.0, (2 * u0 + u1) / 3.0,
+          (2 * u1 + u0) / 3.0, (u1 + 2 * u0) / 3.0]
+    pv = [v0, vm, v1, vm, vm, (2 * v0 + v1) / 3.0, (v0 + 2 * v1) / 3.0,
+          (v0 + 2 * v1) / 3.0, (2 * v0 + v1) / 3.0]
+    points = np.stack(ref).reshape(len(ref), -1, 3)
+    gap = _distance_to_surface(
+        surf, points.reshape(-1, 3),
+        np.stack(pu).reshape(-1), np.stack(pv).reshape(-1),
+    ).reshape(len(ref), nv, nu)
+    edge = gap[:5].max(0)
+    sag = np.minimum(
+        np.maximum(edge, np.maximum(gap[5], gap[6])),
+        np.maximum(edge, np.maximum(gap[7], gap[8])),
+    )
+    # Same two numbers ``_grid_mesh`` compares, per diagonal.
+    def tilt(p0, p1, p2, n0, n1, n2):
+        axis = np.cross(p1 - p0, p2 - p0).reshape(-1, 3)
+        anchor = (n0 + n1 + n2).reshape(-1, 3)
+        cosine = np.einsum("ij,ij->i", axis, anchor) / np.maximum(
+            np.linalg.norm(axis, axis=1) * np.linalg.norm(anchor, axis=1), 1e-30
+        )
+        return np.degrees(np.arccos(np.clip(np.abs(cosine), -1.0, 1.0)))
+
+    along_ac = np.maximum(tilt(A, B, C, nA, nB, nC), tilt(A, C, D, nA, nC, nD))
+    along_bd = np.maximum(tilt(B, C, D, nB, nC, nD), tilt(B, D, A, nB, nD, nA))
+    better = (along_ac <= along_bd).reshape(-1)
+    return float(sag.max()), float(np.percentile(np.where(better, along_ac, along_bd), 90))
+
+
+def _coarsen(faces, counts, policy, extras):
+    """Hand back cells whose sag says they were never needed.
+
+    The settle reads normals, and a strip that twists without bowing makes it
+    spend columns on a surface that is straight in the ruler's sense.  Hull4's
+    deck strip 12 keeps 32 columns at 0.13 mm where MoI spends 8 at 1.88, and the
+    16 columns §107 traced on 13/14 buy nothing in distance either.  So after the
+    settle each grid face walks each direction back by halves and keeps the last
+    count whose cells still sit inside half of ``_SAG_MM`` -- the absolute floor
+    ``_sag_floor`` stops *refining* at, read the other way round and halved, since
+    a mesh that sits exactly on the floor everywhere has nowhere left to go.
+
+    Two guards keep this from trading away what the settle bought.  A direction
+    is only walked back while the cell's own tilt, measured the way ``_grid_mesh``
+    chooses its diagonal, stays inside the policy angle: past that the strip is
+    visibly banded, and MoI's own 24 deg on 13 is not a target to copy.  And a
+    key shared with a trim face or carrying explicit lattice parameters is left
+    alone -- those samples are read by a boundary, not by this grid.
+    """
+    if os.environ.get("FB_NO_COARSEN"):
+        return
+    owners = {}
+    for ti, (_, _, _, loops, _) in enumerate(faces):
+        for loop in loops:
+            for key, _ in loop:
+                owners.setdefault(key, set()).add(ti)
+    angle = float(policy[0])
+    # Handing a cell back has to leave a margin: ``_SAG_MM`` says "no longer worth
+    # refining", and a grid that sits exactly on that floor everywhere would leave
+    # nothing for the next feature, so the walk-back stops at half of it.  Hull4's
+    # deck strip 22 is what the margin is for -- 32 columns read 1.18 mm against
+    # MoI's 0.75 at 34 triangles, and dropping straight to 16 columns would read
+    # 4.53, a face worse than MoI's at half its triangles.
+    limit = 0.5 * _SAG_MM
+
+    # First pass: what each face would hand back.  Nothing is written yet, because
+    # an edge belongs to more than one face and a count one face does not need
+    # may be the only thing holding its neighbour's sag down.
+    wanted = {}
+    moves = []
+    for ti, (surf, bounds, reverse, _, sides) in enumerate(faces):
+        if not sides or any(sides[k]["pole"] for k in (2, 3)):
+            continue
+        settled = [sides[2]["cells"], sides[0]["cells"]]
+        cells = list(settled)
+        if max(cells) < 2:
+            continue
+        try:
+            sag, tilt = _cell_measure(surf, bounds, reverse, cells[0], cells[1])
+        except (UnsupportedSurface, ZeroDivisionError, ValueError):
+            continue
+        # Coarsening can only raise the sag, so a face already past the floor has
+        # nothing to give back and must not pay for the measurements.
+        if sag > limit:
+            continue
+        base = tilt
+        for axis in (1, 0):
+            while cells[axis] > 1:
+                trial = list(cells)
+                trial[axis] = cells[axis] - cells[axis] // 2
+                try:
+                    sag, tilt = _cell_measure(
+                        surf, bounds, reverse, trial[0], trial[1]
+                    )
+                except (UnsupportedSurface, ZeroDivisionError, ValueError):
+                    break
+                if os.environ.get("FB_DEBUG_COARSEN"):
+                    print("  try %d x %d  sag %.3f  tilt %.1f  (base %.1f)"
+                          % (trial[0], trial[1], sag, tilt, base),
+                          file=__import__("sys").stderr)
+                if sag > limit or tilt > max(angle, base):
+                    break
+                cells = trial
+        if cells == settled:
+            continue
+        for axis in (0, 1):
+            if cells[axis] >= settled[axis]:
+                continue
+            keys = []
+            for side in ((2, 3) if axis == 0 else (0, 1)):
+                entry = sides[side]
+                _, sizes = _side_cells(entry, cells[axis])
+                if len(sizes) != len(entry["segs"]):
+                    break
+                for (key, _), size in zip(entry["segs"], sizes):
+                    keys.append(key)
+                    wanted[(ti, key)] = max(wanted.get((ti, key), 0), size)
+            else:
+                moves.append((ti, axis, keys))
+                continue
+            # A side that could not be split cannot be handed back.
+            for key in keys:
+                wanted.pop((ti, key), None)
+        if os.environ.get("FB_DEBUG_COARSEN"):
+            print("COARSEN face %d %d x %d -> %d x %d"
+                  % (ti + 1, settled[0], settled[1], cells[0], cells[1]),
+                  file=__import__("sys").stderr)
+    # Second pass: an edge only gives way when every face on it gave way too.  A
+    # trim face reads its boundary samples straight from ``counts``, and a grid
+    # face that kept its count is asking for them at that count, so either one
+    # holds the edge.  The decision is taken per *axis*, not per edge: opposite
+    # sides of the same cell grid are different CAD edges, and lowering one while
+    # the other stands leaves ``_grid_mesh`` with two counts on one grid (def 7's
+    # face 2 hit exactly that).  So one held edge cancels the whole direction.
+    # Holding a direction can hold another face's direction, so the survivors are
+    # settled by repetition, exactly like the counts themselves.  Where two faces
+    # did hand a shared edge back, the larger answer keeps both grids consistent
+    # -- ``_grid_mesh`` rebuilds each side from the sums.
+    live = set(range(len(moves)))
+    while True:
+        drop = {
+            i for i in live
+            if any(key in extras for key in moves[i][2])
+            or any(
+                not any(
+                    j in live and moves[j][0] == other and key in moves[j][2]
+                    for j in live
+                )
+                for key in moves[i][2]
+                for other in owners.get(key, ())
+            )
+        }
+        if not drop:
+            break
+        live -= drop
+    plan = {}
+    for i in live:
+        ti, _, keys = moves[i]
+        for key in keys:
+            plan[key] = max(plan.get(key, 0), wanted[(ti, key)])
+    for key, size in plan.items():
+        counts[key] = size
+
+
 def _grid_counts(faces, edges, policy, budget, extras=None):
     if extras is not None:
         extras.clear()
@@ -4715,6 +4953,7 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
         _raise_paving_edges(
             faces, counts, edges, extras if extras is not None else {}
         )
+    _coarsen(faces, counts, policy, extras if extras is not None else {})
     _grade_trim_edges(faces, counts, edges)
     for _, _, _, _, sides in faces:
         if not sides:
