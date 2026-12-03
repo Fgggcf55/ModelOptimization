@@ -48,7 +48,7 @@ for line in open("D:/moi_capture/_oracle/hull4_moi.obj"):
 V = np.stack([[v[0] for v in V], [-v[2] for v in V], [v[1] for v in V]], axis=1)
 
 
-def sag_along(curve, a, b, t0, t1, n=13):
+def sag_along(curve, a, b, t0, t1, n=None):
     """Worst distance from the true curve between two parameters to the chord."""
     p0 = np.array(curve.Value(t0).Coord())
     p1 = np.array(curve.Value(t1).Coord())
@@ -56,12 +56,24 @@ def sag_along(curve, a, b, t0, t1, n=13):
     length = float(np.linalg.norm(d))
     if length < 1e-9:
         return 0.0, 0.0
+    if n is None:
+        # 25 mm per sample: a 9.5 m MoI chord needs ~400, a 50 mm one needs 13.
+        n = int(np.clip(length / 25.0, 13, 401))
     ts = np.linspace(t0, t1, n)[1:-1]
     pts = np.array([list(curve.Value(float(t)).Coord()) for t in ts])
     rel = pts - p0
     along = np.clip(rel @ d / (length * length), 0.0, 1.0)
     off = np.linalg.norm(rel - along[:, None] * d, axis=1)
     return float(off.max()), length
+
+
+def seg_dist(P, A, B):
+    d = B - A
+    L2 = float(d @ d)
+    if L2 < 1e-18:
+        return np.linalg.norm(P - A, axis=1)
+    t = np.clip(((P - A) @ d) / L2, 0.0, 1.0)
+    return np.linalg.norm(P - (A + t[:, None] * d), axis=1)
 
 
 def polyline(curve, a, b, n):
@@ -87,13 +99,51 @@ def project(curve, a, b, ts0, pts0, p, window):
     return t, float(np.linalg.norm(np.array(curve.Value(float(t)).Coord()) - p))
 
 
+FAILED = []
+
+
+def exact(curve, a, b, p):
+    """Exact nearest distance from p to the curve on [a, b].
+
+    The ternary search above has a floor around 0.02-0.10 mm on a 9.5 m edge
+    (18 iterations over a (b-a)/32 window), which is *above* the 0.05 mm we used
+    to decide "this vertex is on the edge".  That made every long edge look like
+    MoI put nothing on it (§114.3, §116.4); edge_bind.py showed 30 vertices on
+    edge 72 at 0.0000 mm.  So MoI's vertices are bound with the exact solver.
+    """
+    try:
+        proj = GeomAPI_ProjectPointOnCurve(gp_Pnt(float(p[0]), float(p[1]), float(p[2])),
+                                           curve.Curve().Curve(), a, b)
+        if proj.NbPoints():
+            return float(proj.LowerDistance()), float(proj.LowerDistanceParameter())
+    except Exception:
+        pass
+    FAILED.append(1)
+    ts = np.linspace(a, b, 1001)
+    pts = np.array([list(curve.Value(float(t)).Coord()) for t in ts])
+    j = int(np.argmin(np.linalg.norm(pts - p, axis=1)))
+    lo = ts[max(j - 2, 0)]
+    hi = ts[min(j + 2, len(ts) - 1)]
+    for _ in range(60):
+        m1 = lo + (hi - lo) / 3.0
+        m2 = hi - (hi - lo) / 3.0
+        d1 = np.linalg.norm(np.array(curve.Value(float(m1)).Coord()) - p)
+        d2 = np.linalg.norm(np.array(curve.Value(float(m2)).Coord()) - p)
+        if d1 < d2:
+            hi = m2
+        else:
+            lo = m1
+    t = 0.5 * (lo + hi)
+    return float(np.linalg.norm(np.array(curve.Value(float(t)).Coord()) - p)), t
+
+
 rows = []
 for k, pts in samples.items():
     edge = edges.FindKey(k)
     curve = BRepAdaptor_Curve(TopoDS.Edge_s(edge))
     a, b = curve.FirstParameter(), curve.LastParameter()
-    ts0, pts0 = polyline(curve, a, b, 33)
-    window = (b - a) / 32.0
+    ts0, pts0 = polyline(curve, a, b, 401)
+    window = (b - a) / 400.0
     # Ours: the samples the mesher itself lays along this edge, in parameter
     # order, so no projection is needed to find the chord spans.
     ours_sag, ours_len, prev = 0.0, 0.0, None
@@ -106,13 +156,21 @@ for k, pts in samples.items():
         s_, ln = sag_along(curve, a, b, float(our_ts[i]), float(our_ts[i + 1]))
         ours_sag = max(ours_sag, s_)
         ours_len = max(ours_len, ln)
-    # MoI: every OBJ vertex that lands on this edge, in parameter order.
-    d = np.linalg.norm(pts0[None, :, :] - V[:, None, :], axis=2)
-    near = np.where(d.min(axis=1) < 5.0)[0]
+    # MoI: every OBJ vertex that lands on this edge, in parameter order.  Bound
+    # exactly.  The old version kept vertices within 5 mm of a *sample point* and
+    # then within 0.05 mm of a ternary-search minimum, both of which fail on a
+    # 9.5 m edge: edge_bind.py finds 30 vertices at 0.0000 mm on edge 72 where
+    # that ruler found 0.
+    lo = pts0.min(axis=0) - 3.0
+    hi = pts0.max(axis=0) + 3.0
+    idx = np.where(np.all((V > lo) & (V < hi), axis=1))[0]
+    dmin = np.full(len(idx), np.inf)
+    for i in range(len(pts0) - 1):
+        dmin = np.minimum(dmin, seg_dist(V[idx], pts0[i], pts0[i + 1]))
     moi_ts = []
-    for i in near:
-        t, dist = project(curve, a, b, ts0, pts0, V[i], window)
-        if dist < 5e-2:
+    for i in idx[dmin < 2.0]:
+        dist, t = exact(curve, a, b, V[i])
+        if dist < 1e-3:
             moi_ts.append(t)
     moi_ts = np.sort(np.asarray(moi_ts))
     if len(moi_ts) > 1:
@@ -138,8 +196,10 @@ paired = [(r[2], r[5], r[1], r[4]) for r in rows if r[4] > 0]
 if paired:
     o = np.array([p[0] for p in paired])
     m = np.array([p[1] for p in paired])
-    print("%d carry MoI chords: ours worst %.2f median %.2f | MoI worst %.2f median %.2f"
-          % (len(paired), o.max(), np.median(o), m.max(), np.median(m)))
+    print("%d carry MoI chords: ours worst %.2f p90 %.2f median %.2f |"
+          " MoI worst %.2f p90 %.2f median %.2f"
+          % (len(paired), o.max(), np.percentile(o, 90), np.median(o),
+             m.max(), np.percentile(m, 90), np.median(m)))
     still = [r for r in rows if r[7] <= 1]
 print("edges with at most one MoI vertex (%d): %s"
       % (len(still), " ".join("%d(%d chords, %.1f mm)"
