@@ -1,0 +1,148 @@
+"""How far the mesh's *outline* sits from the CAD edges, ours against MoI's.
+
+    python tests/_scratch/outline.py [def] [angle]
+
+deviation.py measures triangles against the face they belong to, which cannot
+see the boundary: a chord that cuts a corner of a wavy edge still has every
+point of its interior on the surface, so the distance ruler reads zero while the
+silhouette is 100 mm off.  Both tessellators spend columns on the edge they
+share with the next face, and none of the numbers so far say whether those
+columns buy anything.
+
+For every CAD edge, this walks the chords each mesh lays along it and measures
+how far the true curve strays from each chord.  Ours come from the same edge
+samples the mesher uses; MoI's are found by projecting every OBJ vertex onto the
+edge and keeping the ones that land on it, so a polygon edge running 300 mm
+inside the face cannot be mistaken for a boundary chord.
+"""
+import sys
+
+sys.path.insert(0, "tests")
+sys.path.insert(0, "app")
+import numpy as np
+from pathlib import Path
+
+from forgebridge import cad_cells as C, cad_source
+from OCP.BRepAdaptor import BRepAdaptor_Curve
+from OCP.GeomAPI import GeomAPI_ProjectPointOnCurve
+from OCP.XCAFDoc import XCAFDoc_ShapeTool
+from OCP.gp import gp_Pnt
+from OCP.TopoDS import TopoDS
+
+IDENT = int(sys.argv[1]) if len(sys.argv) > 1 else 9
+ANGLE = float(sys.argv[2]) if len(sys.argv) > 2 else 12.0
+STORE = Path("tests/runs/hull4/out/USSnathonjames01assem.glb.cad")
+doc, label = cad_source.read_definition(STORE / ("%d.xbf" % IDENT))
+shape = XCAFDoc_ShapeTool.GetShape_s(label)
+faces, edges = C._faces(shape, tolerant=True)
+counts, est = C._grid_counts(faces, edges, (ANGLE, 0.0, 35.0), 480000, {})
+samples = {k: np.asarray(C._edge_samples(edges.FindKey(k), n, None), float)
+           for k, n in counts.items()}
+
+V, F = [], []
+for line in open("D:/moi_capture/_oracle/hull4_moi.obj"):
+    if line.startswith("v "):
+        V.append([float(x) for x in line.split()[1:4]])
+    elif line.startswith("f "):
+        F.append([int(t.split("/")[0]) - 1 for t in line.split()[1:]])
+V = np.stack([[v[0] for v in V], [-v[2] for v in V], [v[1] for v in V]], axis=1)
+
+
+def sag_along(curve, a, b, t0, t1, n=13):
+    """Worst distance from the true curve between two parameters to the chord."""
+    p0 = np.array(curve.Value(t0).Coord())
+    p1 = np.array(curve.Value(t1).Coord())
+    d = p1 - p0
+    length = float(np.linalg.norm(d))
+    if length < 1e-9:
+        return 0.0, 0.0
+    ts = np.linspace(t0, t1, n)[1:-1]
+    pts = np.array([list(curve.Value(float(t)).Coord()) for t in ts])
+    rel = pts - p0
+    along = np.clip(rel @ d / (length * length), 0.0, 1.0)
+    off = np.linalg.norm(rel - along[:, None] * d, axis=1)
+    return float(off.max()), length
+
+
+def polyline(curve, a, b, n):
+    ts = np.linspace(a, b, n)
+    return ts, np.array([list(curve.Value(float(t)).Coord()) for t in ts])
+
+
+def project(curve, a, b, ts0, pts0, p, window):
+    """Nearest parameter to p on the adaptor curve, seeded by the coarse grid."""
+    best = float(ts0[int(np.argmin(np.linalg.norm(pts0 - p, axis=1)))])
+    lo = max(a, best - window)
+    hi = min(b, best + window)
+    for _ in range(18):
+        m1 = lo + (hi - lo) / 3.0
+        m2 = hi - (hi - lo) / 3.0
+        d1 = np.linalg.norm(np.array(curve.Value(float(m1)).Coord()) - p)
+        d2 = np.linalg.norm(np.array(curve.Value(float(m2)).Coord()) - p)
+        if d1 < d2:
+            hi = m2
+        else:
+            lo = m1
+    t = 0.5 * (lo + hi)
+    return t, float(np.linalg.norm(np.array(curve.Value(float(t)).Coord()) - p))
+
+
+rows = []
+for k, pts in samples.items():
+    edge = edges.FindKey(k)
+    curve = BRepAdaptor_Curve(TopoDS.Edge_s(edge))
+    a, b = curve.FirstParameter(), curve.LastParameter()
+    ts0, pts0 = polyline(curve, a, b, 33)
+    window = (b - a) / 32.0
+    # Ours: the samples the mesher itself lays along this edge, in parameter
+    # order, so no projection is needed to find the chord spans.
+    ours_sag, ours_len, prev = 0.0, 0.0, None
+    our_ts = []
+    for p in pts:
+        t, _ = project(curve, a, b, ts0, pts0, p, window)
+        our_ts.append(t)
+    our_ts = np.sort(np.asarray(our_ts))
+    for i in range(len(our_ts) - 1):
+        s_, ln = sag_along(curve, a, b, float(our_ts[i]), float(our_ts[i + 1]))
+        ours_sag = max(ours_sag, s_)
+        ours_len = max(ours_len, ln)
+    # MoI: every OBJ vertex that lands on this edge, in parameter order.
+    d = np.linalg.norm(pts0[None, :, :] - V[:, None, :], axis=2)
+    near = np.where(d.min(axis=1) < 5.0)[0]
+    moi_ts = []
+    for i in near:
+        t, dist = project(curve, a, b, ts0, pts0, V[i], window)
+        if dist < 5e-2:
+            moi_ts.append(t)
+    moi_ts = np.sort(np.asarray(moi_ts))
+    if len(moi_ts) > 1:
+        gap = np.diff(moi_ts)
+        moi_ts = moi_ts[np.concatenate([[True], gap > 1e-3])]
+    moi_sag, moi_len = 0.0, 0.0
+    for i in range(len(moi_ts) - 1):
+        s_, ln = sag_along(curve, a, b, float(moi_ts[i]), float(moi_ts[i + 1]))
+        moi_sag = max(moi_sag, s_)
+        moi_len = max(moi_len, ln)
+    rows.append((k, len(our_ts) - 1, ours_sag, ours_len,
+                 max(len(moi_ts) - 1, 0), moi_sag, moi_len, len(moi_ts)))
+
+rows.sort(key=lambda r: -r[2])
+print("edge  ours: chords  worstSag  longest | MoI: chords  worstSag  longest")
+for k, nc, s, ln, mnc, ms, mln, nv in rows[:24]:
+    print("%4d   %4d  %7.2f  %7.0f  |  %4d  %7.2f  %7.0f"
+          % (k, nc, s, ln, mnc, ms, mln))
+ours = np.array([r[2] for r in rows])
+print("\n%d edges.  ours worst %.2f  p90 %.2f  median %.2f"
+      % (len(rows), ours.max(), np.percentile(ours, 90), np.median(ours)))
+paired = [(r[2], r[5], r[1], r[4]) for r in rows if r[4] > 0]
+if paired:
+    o = np.array([p[0] for p in paired])
+    m = np.array([p[1] for p in paired])
+    print("%d carry MoI chords: ours worst %.2f median %.2f | MoI worst %.2f median %.2f"
+          % (len(paired), o.max(), np.median(o), m.max(), np.median(m)))
+    still = [r for r in rows if r[7] <= 1]
+print("edges with at most one MoI vertex (%d): %s"
+      % (len(still), " ".join("%d(%d chords, %.1f mm)"
+                              % (r[0], r[1], r[2]) for r in still)))
+print("chords on those edges: ours %d, MoI %d"
+          % (sum(p[2] for p in paired), sum(p[3] for p in paired)))

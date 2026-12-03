@@ -45,6 +45,19 @@ def gap(surf, pts):
     return out
 
 
+def wpct(value, weight, q):
+    """Percentile weighted by area: the deviation the *surface* carries.
+
+    The plain percentile counts triangles, so a mesher that starves a big flat
+    panel and floods a small curved one reads low no matter how the panel looks.
+    A cell's error covers its own area, which is what a viewer sees.
+    """
+    order = np.argsort(value)
+    v = np.asarray(value)[order]
+    c = np.cumsum(np.asarray(weight)[order])
+    return float(np.interp(q / 100.0 * c[-1], c, v))
+
+
 def probes(A):
     """Centroid plus the three edge midpoints: inside the triangle, not just corners."""
     return np.concatenate([A.mean(1, keepdims=True),
@@ -79,6 +92,8 @@ alla = np.concatenate([r[4] for r in rows])
 print("ours  tris %d  area %.2f m2" % (len(allp), alla.sum() / 1e6))
 print("  p50 %.3f  p90 %.3f  p99 %.3f  max %.3f mm"
       % tuple(np.percentile(allp, [50, 90, 99, 100])))
+print("  by area: p50 %.3f  p90 %.3f  p99 %.3f mm"
+      % tuple(wpct(allp, alla, q) for q in (50, 90, 99)))
 for lo in (0.1, 0.5, 1.0, 2.0):
     m = allp > lo
     print("  over %.1f mm: %4d tris  %5.1f%% of area"
@@ -124,6 +139,8 @@ print("MoI   tris %d  area %.2f m2  (bound to %d faces)"
       % (len(per), area.sum() / 1e6, len(buckets)))
 print("  p50 %.3f  p90 %.3f  p99 %.3f  max %.3f mm"
       % tuple(np.percentile(per, [50, 90, 99, 100])))
+print("  by area: p50 %.3f  p90 %.3f  p99 %.3f mm"
+      % tuple(wpct(per, area, q) for q in (50, 90, 99)))
 for lo in (0.1, 0.5, 1.0, 2.0):
     m = per > lo
     print("  over %.1f mm: %4d tris  %5.1f%% of area"
