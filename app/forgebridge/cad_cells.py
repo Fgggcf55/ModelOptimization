@@ -3504,17 +3504,57 @@ def _chord_gap(apex, a, b):
     return np.linalg.norm(apex - (a + t[:, None] * d), axis=1)
 
 
-def _boundary_sag(surf, rings):
+def _uv_near(surf, points, us, vs, steps=4, bounds=None):
+    """(u, v) of the surface point nearest each point, walked in from a guess.
+
+    ``_chord_gap`` learned that a parameter midpoint is not a metric midpoint, and
+    measured to the segment instead of to the centre.  The apex it is handed is
+    still the surface at the *parameter* midpoint, which is the same mistake one
+    step earlier: on Hull4's face 24 a 847 mm boundary chord runs from (1, 0.539)
+    to (0.908, 1) while the surface barely moves in v until the very end, so its
+    parameter midpoint at v = 0.769 is nowhere near the chord and the sag reads
+    88.7 mm against a true 4.07.  Three Gauss-Newton steps from that guess land on
+    the point the chord is actually standing off, which is the number both
+    ``_boundary_sag`` and ``_split_long`` are asking for.
+    """
+    points = np.asarray(points, dtype=float)
+    us = np.asarray(us, dtype=float).copy()
+    vs = np.asarray(vs, dtype=float).copy()
+    point, du, dv = gp_Pnt(), gp_Vec(), gp_Vec()
+    for _ in range(steps):
+        for i in range(len(points)):
+            surf.D1(float(us[i]), float(vs[i]), point, du, dv)
+            r = np.subtract(point.Coord(), points[i])
+            t1, t2 = np.asarray(du.Coord()), np.asarray(dv.Coord())
+            aa, bb, cc = t1 @ t1, t1 @ t2, t2 @ t2
+            g1, g2 = r @ t1, r @ t2
+            det = aa * cc - bb * bb
+            if abs(det) <= 1e-30:
+                continue
+            us[i] -= float((cc * g1 - bb * g2) / det)
+            vs[i] -= float((aa * g2 - bb * g1) / det)
+    if bounds is not None:
+        us = np.clip(us, bounds[0], bounds[1])
+        vs = np.clip(vs, bounds[2], bounds[3])
+    return us, vs
+
+
+def _boundary_sag(surf, rings, bounds=None):
     """Worst distance between a trim chord and the surface it chords."""
     worst = 0.0
     for ring in rings:
         ring = np.asarray(ring, dtype=float)
         other = np.roll(ring, -1, axis=0)
-        middle, _ = _surface_points(surf, *((ring + other) * 0.5).T, False)
         ends, _ = _surface_points(
             surf, np.r_[ring[:, 0], other[:, 0]], np.r_[ring[:, 1], other[:, 1]], False
         )
-        gap = _chord_gap(middle, ends[: len(ring)], ends[len(ring) :])
+        start, stop = ends[: len(ring)], ends[len(ring) :]
+        guess = (ring + other) * 0.5
+        us, vs = _uv_near(
+            surf, (start + stop) * 0.5, guess[:, 0], guess[:, 1], bounds=bounds
+        )
+        middle, _ = _surface_points(surf, us, vs, False)
+        gap = _chord_gap(middle, start, stop)
         worst = max(worst, float(gap.max()))
     return worst
 
@@ -3586,7 +3626,12 @@ def _split_long(surf, uv, tri, tol, cap=None, rounds=6):
         place[:] = [np.asarray(p, dtype=float) for p in pos]
         rows = tri[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)
         chord = 0.5 * (points[rows[:, 0]] + points[rows[:, 1]])
-        apex, _ = _surface_points(surf, chord[:, 0], chord[:, 1], False)
+        # The apex is the surface point nearest the edge's own 3D middle, not the
+        # surface at its (u, v) average -- see ``_uv_near``.
+        us, vs = _uv_near(
+            surf, 0.5 * (pos[rows[:, 0]] + pos[rows[:, 1]]), chord[:, 0], chord[:, 1]
+        )
+        apex, _ = _surface_points(surf, us, vs, False)
         sag = _chord_gap(apex, pos[rows[:, 0]], pos[rows[:, 1]])
         pairs = np.sort(rows, axis=1)
         _, inverse, uses = np.unique(
@@ -3937,7 +3982,22 @@ def _trim_mesh(surf, bounds, reverse, loops, samples):
         if os.environ.get("FB_WIRE_DEBUG"):
             print("[trim] surface route refused: %s" % exc)
         uv, tri = _trim_planar(rings)
-    tolerance = max(3.0 * _boundary_sag(surf, rings), 1e-3 * extent, 1e-4)
+    # The interior is graded against two floors.  One is the rim's own worst
+    # chord -- the error this face cannot fix, since those samples are welded to
+    # the walls, so the middle may match it.  The other is the part's absolute
+    # sag floor, ``_SAG_MM``: a trim face has no cell count of its own, so unlike
+    # a grid face nothing was ever holding its middle to that number.  Hull4's
+    # face 24 is a 7.1 m2 panel whose rim stands 5.0 mm off the surface; BRepMesh
+    # was handed a 109 mm deflection and filled it with a handful of plates at
+    # 15.0, where the part's worst deviation lived, and its p99 was 14.3 against
+    # a p50 of 1.4.  Reading the middle against 6 mm instead brings that face to
+    # 7.7 mm and the part to 10.8 for 120 triangles.
+    tolerance = max(
+        float(os.environ.get("FB_TRIM_TOL", "1.0")) * _boundary_sag(surf, rings, bounds),
+        float(os.environ.get("FB_TRIM_MM", "6.0")),
+        1e-3 * extent,
+        1e-4,
+    )
     before = len(tri)
     uv, tri = _split_long(surf, uv, tri, tolerance, cap=4 * len(flat))
     if os.environ.get("FB_WIRE_DEBUG"):
