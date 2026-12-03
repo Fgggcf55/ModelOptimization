@@ -523,7 +523,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.7
+      "export_seconds": 0.67
     },
     "torus.budget": {
       "budget": 746,
@@ -558,7 +558,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.7
+      "export_seconds": 0.67
     },
     "slot.budget": {
       "budget": 27,
@@ -593,7 +593,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.7
+      "export_seconds": 0.66
     },
     "loft.budget": {
       "budget": 118,
@@ -628,7 +628,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.72
+      "export_seconds": 0.64
     },
     "plate_holes.budget": {
       "budget": 125,
@@ -684,7 +684,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.69
+      "export_seconds": 0.67
     },
     "fillet_box.budget": {
       "budget": 52,
@@ -719,7 +719,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.69
+      "export_seconds": 0.67
     },
     "routes": {
       "box": "mesh",
@@ -817,5 +817,5 @@
   ],
   "passed": 79,
   "failed": 0,
-  "seconds": 197.3
+  "seconds": 194.6
 }

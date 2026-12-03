@@ -93,7 +93,32 @@ _TRIM_SAG = float(os.environ.get("FB_TRIM_SAG", 0.8))
 # BRepMesh balances them as it likes; the boundary is the mesh, and a chord 64 mm
 # off its curve is 64 mm wrong with nothing to average it away.  So the boundary
 # keeps its own, tighter, reading (§103).
-_EDGE_SAG = float(os.environ.get("FB_EDGE_SAG", 0.4))
+#
+# 0.4 still left Hull4's trim faces 24/25 -- the only two faces where the part was
+# worse than MoI -- at 16.19 mm, where MoI holds the same two at 13.77/12.28 while
+# spending 257 triangles to our 473/480.  The interior was not the lever: asking
+# it for 0.4 instead of 0.8 added 132 triangles and moved p99 by 0.04.  The
+# boundary was.  Measured sweep (§104):
+#
+#   0.4   24/25 max 16.188  p99 14.509   3,196 tris  p50 0.773  p99 12.276
+#   0.2   24/25 max 16.188  p99 14.509   3,196 tris  p50 0.773  p99 12.276
+#   0.1   24/25 max 15.025  p99 14.272   3,208 tris  p50 0.757  p99 11.808
+#   0.05  24/25 max 15.025  p99 14.272   3,218 tris  p50 0.753  p99 11.808
+#   0.03  24/25 max 15.025  p99 14.272   3,324 tris  p50 0.794  p99 11.743
+#
+# The knee is 0.05: the last 1.16 mm of the part's max for 22 triangles, every
+# percentile down.  Past it the max stops moving -- what is left is a chord
+# shared with a grid face, not a trim boundary -- and the extra points only
+# re-split the fan.
+_EDGE_SAG = float(os.environ.get("FB_EDGE_SAG", 0.05))
+
+# A floor under that budget, in millimetres.  The ratio above is relative to the
+# rim's own mean chord, so on a part whose rims are already fine it asks for a
+# boundary finer still: the machine-gun part went 71,056 -> 80,424 triangles
+# (+13%) for boundary sags nobody measured.  8 mm sits where MoI's own p90 does
+# (8.62), so this is the coarsest a boundary is allowed to ask for, and on Hull4
+# it never bites -- face 24's mean chord is 205 mm, so 0.05 of it is 10.3 mm.
+_EDGE_MM = float(os.environ.get("FB_EDGE_MM", 8.0))
 
 # How lopsided a cell has to be before the sag of its interior is judged in
 # millimetres as well as in degrees.  The twelve-degree rule counts how far a row
@@ -4510,7 +4535,7 @@ def _grade_trim_edges(faces, counts, edges):
                 rim += GCPnts_AbscissaPoint.Length_s(
                     curve, curve.FirstParameter(), curve.LastParameter()
                 )
-            budget = _EDGE_SAG * rim / max(points, 1)
+            budget = max(_EDGE_SAG * rim / max(points, 1), _EDGE_MM)
             for key in loose:
                 edge = TopoDS.Edge_s(edges.FindKey(key))
                 if BRep_Tool.Degenerated_s(edge):
