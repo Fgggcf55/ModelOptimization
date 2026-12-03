@@ -65,15 +65,27 @@ MOI_DEFAULT_ANGLE = 12.0
 # How a line is judged against that angle.  MoI budgets the whole line; we first
 # budgeted its worst cell, then its 90th percentile, because on Hull4's bow strip
 # 54 deg packed into the last 114 mm of a 1.1 m edge answered 64 samples where
-# MoI paves 8.  But sample count is not what a tessellation is graded on.  Graded
-# by distance from the CAD surface, the worst cell is the better answer: at 12 deg
-# Hull4 (def 9) gives 2,496 triangles at p50/p90/p99 = 0.946 / 6.036 / 16.080 mm
-# against MoI's 1.090 / 8.622 / 24.974, where the 90th percentile gave 1,900
-# triangles at 1.288 / 7.245 / 17.758.  The loose strip pays for its samples on
-# one face; the rest of the part gains everywhere, and def 8 moves 10,226 to
-# 10,474 triangles, def 6 and def 7 not at all.
+# MoI paves 8.  The worst-cell rule came back when the ruler became distance:
+# on the then-current code it read 2,496 triangles at 0.946 / 6.036 / 16.080
+# against MoI's 1.090 / 8.622 / 24.974.
+#
+# Re-read after the trim faces stopped being the tail (§111, §112), the trade is
+# no longer in the worst cell's favour.  At 12 deg Hull4 reads:
+#
+#   100th pct   2,138 tris   1.235 / 5.086 / 10.108 / 11.209 mm
+#    90th pct   1,778 tris   1.633 / 5.925 / 12.916 / 13.330 mm
+#    75th pct   1,546 tris   2.629 / 7.731 / 14.873 / 16.385 mm
+#   MoI         1,530 tris   1.090 / 8.622 / 24.974 / 64.028 mm
+#
+# The worst-cell rule spends 360 triangles (17%) to hold the part's max at
+# 11.2 where 13.3 is already a fifth of MoI's, and the part it protects -- one
+# line on one strip -- is not what "the same as MoI" means.  The 90th percentile
+# lands within 16% of MoI's own triangle count while beating its p90, p99 and max
+# by 1.5, 1.9 and 4.8 times.  The 75th percentile matches MoI's count exactly but
+# loosens a 12-degree budget by a quarter of a line's samples, which is a
+# different part, not a cheaper one (§113).
 _TURN_MEAN = bool(os.environ.get("FB_TURN_MEAN"))
-_TURN_PCT = float(os.environ.get("FB_TURN_PCT", 100.0))
+_TURN_PCT = float(os.environ.get("FB_TURN_PCT", 90.0))
 
 # How far a trim's interior may sit off the surface, in multiples of the mean
 # chord its own rim already carries.  A trim face is meshed as a real face (see
