@@ -191,6 +191,29 @@ _EDGE_STEP = float(os.environ.get("FB_EDGE_STEP", "0"))
 # added node costs triangles and gate 1 has 134 of them of headroom.
 _REL_SAG = float(os.environ.get("FB_REL_SAG", "0"))
 
+# The same relative allowance, spent *inside* a grid face instead of along its
+# boundary: a cell may sag up to ``factor * L/1000`` of the row it sits on, and a
+# row that is finer than that gives cells back.  Only lowers, mirroring
+# ``FB_REL_SAG``'s only-raises, so the pair is one law read from both ends and
+# neither can flip a face's count against the other's back.
+#
+# Measured on Hull4's four plate faces (§122): the 22 columns of 23/26/27/28 are
+# not the angle rule's answer -- ``_axis_count`` reads 11 (row 8, local 16,
+# geometric mean 11) and §100's density doubling carries it to 22 by the 2x cap.
+# Read with this law those rows are already 1.25-1.65x *over* it: 15.43 mm of
+# chord sag on 23/27 against 9.39 allowed, 11.58 on 26/28 against 9.27.  The
+# 15.43 is the number ``outline.py`` reports as the part's worst, i.e. it is the
+# boundary the columns are sampled on and gate 7 allows 20 -- 15 columns, which
+# the 1/n^2 extrapolation puts at 33 mm, is outside the red lines twice over.
+# What the pass does reach is the strips: v 3 -> 2 where the band is straight,
+# 1x3 -> 1x2 on the 91 mm ends, face 22's 32 columns -> 21.
+#
+# This is *not* a copy of MoI's interior: ``IwSurfaceTessDriver::TestAgainstTolerances``
+# (0x180541890) splits its parameter domain one direction at a time (a k-d tree,
+# not a quadtree) against absolute driver tolerances, so its interior is a
+# different structure, not this law.  0 = off.
+_GRID_SAG = float(os.environ.get("FB_GRID_SAG", "0"))
+
 # How lopsided a cell has to be before the sag of its interior is judged in
 # millimetres as well as in degrees.  The twelve-degree rule counts how far a row
 # turns between two samples, which equals how far the surface stands off the
@@ -5166,6 +5189,220 @@ def _redistribute(faces, counts, policy, extras):
         counts[key] = size
 
 
+def _row_sag(surf, bounds, axis, fraction, n):
+    """Worst chord sag of one grid row, read on the nodes the grid will use.
+
+    ``_max_chord_sag`` walks the curve in equal parameter steps; a grid walks it
+    in equal arc steps (``_parameters``).  On a 9.4 m BSpline row those are not
+    the same points, and the difference is the whole answer here: the
+    equal-parameter read put face 23's row at 8.5 mm where the nodes the mesh
+    actually builds give **15.43** -- the 15.42 ``outline.py`` reports as the
+    part's worst, which is the number this switch has to respect.
+    """
+    if n < 1:
+        return 0.0
+    curve, a, b = _iso(surf, bounds, axis, fraction)
+    try:
+        knots = _parameters(curve, n, a, b)
+    except UnsupportedSurface:
+        return 0.0
+    ts = np.linspace(a, b, 8 * n + 2)
+    pts = np.array([curve.Value(float(t)).Coord() for t in ts])
+    worst = 0.0
+    for i in range(n):
+        p0 = np.array(curve.Value(float(knots[i])).Coord())
+        p1 = np.array(curve.Value(float(knots[i + 1])).Coord())
+        chord = p1 - p0
+        span = float(np.linalg.norm(chord))
+        if span <= _ZERO_LENGTH:
+            continue
+        step = chord / span
+        inside = pts[(ts >= knots[i]) & (ts <= knots[i + 1])]
+        if not len(inside):
+            continue
+        off = inside - p0
+        along = np.clip(off @ step, 0.0, span)
+        worst = max(
+            worst, float(np.linalg.norm(off - np.outer(along, step), axis=1).max())
+        )
+    return worst
+
+
+def _row_turn(surf, bounds, axis, fraction, n):
+    """Mean normal turn across one cell of a grid row, in degrees.
+
+    The guard against a sag-only coarsening: a row's cell count can be limited by
+    how far the *surface normal* swings across a cell rather than by how far the
+    cell stands off its chord, and those two agree only while the cell is square.
+    Face 23's bound row is the case: its chords are straight (sag 0.00 mm over the
+    1,187 mm width) while the normal swings 33 deg across the band, so the sag law
+    would happily drop the three rows to two and hand the part 16.6 mm of error.
+
+    Read as the *mean* over the row, not the peak: the peak is a crease at the
+    tight end that no count removes (it is one cell wide however many columns the
+    row carries), and judging by it blocks every coarsening -- the plate rows
+    would come back at 22 even where the law and the angle budget both allow 16.
+    """
+    if n < 1:
+        return 0.0
+    curve, a, b = _iso(surf, bounds, axis, fraction)
+    try:
+        knots = _parameters(curve, n, a, b)
+    except UnsupportedSurface:
+        return 0.0
+    other = bounds[(1 - axis) * 2 : (1 - axis) * 2 + 2]
+    fixed = other[0] + fraction * (other[1] - other[0])
+    # A bound row can sit exactly on a pole of the surface, where the normal
+    # vanishes; step just inside it, the same nudge ``_axis_count`` uses.
+    if fraction in (0.0, 1.0) and other[1] != other[0]:
+        fixed += (other[1] - other[0]) * 1e-7 * (1 if fraction == 0.0 else -1)
+    normals = []
+    for knot in knots:
+        us = np.full(1, knot if axis == 0 else fixed)
+        vs = np.full(1, fixed if axis == 0 else knot)
+        try:
+            _, normal, guessed, _ = _surface_points(surf, us, vs, False, report=True)
+        except UnsupportedSurface:
+            return float("inf")
+        if bool(np.any(guessed)):
+            return float("inf")
+        normals.append(np.asarray(normal[0], dtype=float))
+    total = 0.0
+    counted = 0
+    for one, two in zip(normals[:-1], normals[1:]):
+        lengths = np.linalg.norm([one, two], axis=1)
+        if np.any(lengths <= 1e-15):
+            continue
+        cosine = float(one @ two / (lengths[0] * lengths[1]))
+        total += math.degrees(math.acos(max(-1.0, min(1.0, cosine))))
+        counted += 1
+    return total / counted if counted else 0.0
+
+
+def _grid_sag_coarsen(faces, counts, extras, factor, angle):
+    """Give cells back from a grid row that is finer than the relative law allows.
+
+    The ruler is the boundary sampler's own (``FB_REL_SAG``): a chord may stand
+    ``factor * L / 1000`` off the curve it spans, where ``L`` is the arc of the
+    row the cell sits on.  Applied inside the face it is a *ceiling*, so this
+    pass can only lower a count -- raising here would collide with
+    ``_axis_count``, which is the angle rule's answer and the thing §115 was
+    tuned around.
+
+    Why it is worth a switch at all: on Hull4 the four plate faces come out at
+    22 columns from a reading of 11, because §100's density doubling is capped at
+    2x and takes the whole cap.  Reading them with this law is what settled it
+    (§122): the plate rows are already at 1.25-1.65x the allowance -- 15.43 mm of
+    chord sag on faces 23/27 against 9.39, 11.58 on 26/28 against 9.27 -- so there
+    is nothing to give back, and what this pass does coarsen is the strips
+    (v 3 -> 2, 1x3 -> 1x2, face 22's 32 columns).
+
+    Edges carrying explicit parameters (``extras``, written by the paving
+    lattice or by ``_redistribute``) are skipped: their sample arrays are fixed
+    and a lower count would not shorten them.
+
+    A count is only written when *every* face touching those edges agrees on the
+    same lower number.  Coarsening one side of a shared edge alone leaves the
+    other face with a side whose samples no longer match its cells -- face 26's
+    column went to 20 while face 23, whose row is over the allowance and so keeps
+    22, still owned the same edge.
+    """
+    proposals = {}
+    keys_of = {}
+    users = {}
+    for ti, (surf, bounds, _, _, sides) in enumerate(faces):
+        if not sides:
+            continue
+        for axis, pair in ((0, (2, 3)), (1, (0, 1))):
+            n = max(int(sides[pair[0]]["cells"]), int(sides[pair[1]]["cells"]))
+            if n < 2:
+                continue
+            keys = [key for side in pair for key, _ in sides[side]["segs"]]
+            if not keys:
+                continue
+            for key in keys:
+                users.setdefault(key, []).append((ti, axis))
+            keys_of[(ti, axis)] = keys
+            # A split side distributes its count proportionally, so the pieces do
+            # not all land on whole numbers of the same step; leave those alone.
+            if any(len(sides[side]["segs"]) != 1 for side in pair):
+                continue
+            if any(key in extras for key in keys):
+                if os.environ.get("FB_DEBUG_GRID") and n >= 8:
+                    print("GRIDSAG face %2d axis %d %4d pinned by extras"
+                          % (ti + 1, axis, n), file=__import__("sys").stderr)
+                continue
+            curve, a, b = _iso(surf, bounds, axis, 0.5)
+            try:
+                length = GCPnts_AbscissaPoint.Length_s(curve, a, b)
+            except Exception:
+                continue
+            if not math.isfinite(length) or length <= _ZERO_LENGTH:
+                continue
+            tol = factor * length / 1000.0
+            if tol <= 0.0:
+                continue
+            sag = max(
+                _row_sag(surf, bounds, axis, fraction, n)
+                for fraction in (0.0, 0.5, 1.0)
+            )
+            if sag <= 0.0 or sag >= tol:
+                if os.environ.get("FB_DEBUG_GRID") and n >= 8:
+                    print("GRIDSAG face %2d axis %d %4d kept  L=%.0f sag=%.2f tol=%.2f"
+                          % (ti + 1, axis, n, length, sag, tol),
+                          file=__import__("sys").stderr)
+                continue
+            # Sag falls as 1/n^2, so one extrapolation lands near the answer and
+            # the loop below only walks it up until the re-read passes.  Every
+            # candidate is read on all three rows: the bound rows are where a
+            # band rolls up, and a reading that trusts only the midline gave face
+            # 23 two rows instead of three on the first pass.
+            def worst(m):
+                return max(
+                    _row_sag(surf, bounds, axis, fraction, m)
+                    for fraction in (0.0, 0.5, 1.0)
+                )
+
+            def swings(m):
+                return max(
+                    _row_turn(surf, bounds, axis, fraction, m)
+                    for fraction in (0.0, 0.5, 1.0)
+                )
+
+            target = int(math.ceil(n * math.sqrt(sag / tol)))
+            target = max(2, min(n - 1, target))
+            # Two rulers: the relative sag (this switch's law) and the twelve
+            # degrees the count was originally set by.  Giving cells back is only
+            # allowed while both still pass, so this pass can never undo the angle
+            # rule -- it only skips past the density doubling of §100.
+            while target < n and (worst(target) > tol or swings(target) > angle):
+                if swings(target) > angle:
+                    target = n
+                    break
+                target += 1
+            if target >= n:
+                continue
+            proposals[(ti, axis)] = target
+            if os.environ.get("FB_DEBUG_GRID"):
+                print("GRIDSAG face %2d axis %d %4d -> %4d  L=%.0f sag=%.2f tol=%.2f"
+                      % (ti + 1, axis, n, target, length, sag, tol),
+                      file=__import__("sys").stderr)
+    agreed = {}
+    for key, who in users.items():
+        wanted = {proposals.get(one, int(counts.get(key, 1))) for one in who}
+        if len(wanted) == 1:
+            value = wanted.pop()
+            if value < int(counts.get(key, 1)):
+                agreed[key] = value
+    for keys in keys_of.values():
+        values = {agreed.get(key) for key in keys}
+        if len(values) != 1 or None in values:
+            for key in keys:
+                agreed.pop(key, None)
+    for key, n in agreed.items():
+        counts[key] = n
+
+
 def _sync_cells(faces, counts):
     """Read each side's cell count back from the edge counts that carry it.
 
@@ -5357,6 +5594,11 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
     _redistribute(faces, counts, policy, extras if extras is not None else {})
     _grade_trim_edges(faces, counts, edges)
     _sync_cells(faces, counts)
+    if _GRID_SAG > 0.0:
+        _grid_sag_coarsen(
+            faces, counts, extras if extras is not None else {}, _GRID_SAG, policy[0]
+        )
+        _sync_cells(faces, counts)
     estimate = 0
     for i, (surf, bounds, _, loops, sides) in enumerate(faces):
         if sides:
