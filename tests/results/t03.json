@@ -160,12 +160,17 @@
     {
       "check": "torus.cad_faces_covered",
       "ok": true,
-      "detail": "{'angle_deg': 22.637500000000003, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': 30.4, 'budget_adjusted': True, 'target_unreachable': False, 'grid_faces': 1, 'plane_faces': 0}"
+      "detail": "{'angle_deg': 6.0, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': None, 'budget_adjusted': False, 'target_unreachable': False, 'grid_faces': 1, 'plane_faces': 0, 'angle_refined_from_deg': 12.0, 'angle_refined_by': 'a face could not be triangulated at the requested step'}"
     },
     {
       "check": "torus.cad_angle_recorded",
       "ok": true,
-      "detail": "{'angle_deg': 22.637500000000003, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': 30.4, 'budget_adjusted': True, 'target_unreachable': False, 'grid_faces': 1, 'plane_faces': 0}"
+      "detail": "{'angle_deg': 6.0, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': None, 'budget_adjusted': False, 'target_unreachable': False, 'grid_faces': 1, 'plane_faces': 0, 'angle_refined_from_deg': 12.0, 'angle_refined_by': 'a face could not be triangulated at the requested step'}"
+    },
+    {
+      "check": "torus.budget_respected",
+      "ok": true,
+      "detail": "512 > 746"
     },
     {
       "check": "slot.has_triangles",
@@ -205,17 +210,17 @@
     {
       "check": "loft.has_triangles",
       "ok": true,
-      "detail": "96"
+      "detail": "10"
     },
     {
       "check": "loft.not_more_than_base",
       "ok": true,
-      "detail": "96 > 1160"
+      "detail": "10 > 1160"
     },
     {
       "check": "loft.export_matches_variant",
       "ok": true,
-      "detail": "got=96 want=96"
+      "detail": "got=10 want=10"
     },
     {
       "check": "loft.fbx_structure",
@@ -230,12 +235,17 @@
     {
       "check": "loft.cad_faces_covered",
       "ok": true,
-      "detail": "{'angle_deg': 22.925, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': 30.4, 'budget_adjusted': True, 'target_unreachable': False, 'grid_faces': 5, 'plane_faces': 0}"
+      "detail": "{'angle_deg': 60.0, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': None, 'budget_adjusted': False, 'target_unreachable': False, 'grid_faces': 5, 'plane_faces': 0, 'lightest_step_deg': 60.0, 'lightest_triangles': 10, 'steps_tried_deg': [0.0, 60.0, 90.0]}"
     },
     {
       "check": "loft.cad_angle_recorded",
       "ok": true,
-      "detail": "{'angle_deg': 22.925, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': 30.4, 'budget_adjusted': True, 'target_unreachable': False, 'grid_faces': 5, 'plane_faces': 0}"
+      "detail": "{'angle_deg': 60.0, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': None, 'budget_adjusted': False, 'target_unreachable': False, 'grid_faces': 5, 'plane_faces': 0, 'lightest_step_deg': 60.0, 'lightest_triangles': 10, 'steps_tried_deg': [0.0, 60.0, 90.0]}"
+    },
+    {
+      "check": "loft.budget_respected",
+      "ok": true,
+      "detail": "10 > 118"
     },
     {
       "check": "plate_holes.has_triangles",
@@ -418,7 +428,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.69
+      "export_seconds": 0.72
     },
     "cylinder.budget": {
       "budget": 26,
@@ -488,7 +498,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.69
+      "export_seconds": 0.66
     },
     "cone.budget": {
       "budget": 56,
@@ -523,12 +533,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.67
-    },
-    "torus.budget": {
-      "budget": 746,
-      "got": 512,
-      "angle": 22.637500000000003
+      "export_seconds": 0.69
     },
     "torus": {
       "route": "cad",
@@ -538,14 +543,16 @@
       "vertices": 256,
       "ratio_actual": 0.0688,
       "surface_parameters": {
-        "angle_deg": 22.637500000000003,
+        "angle_deg": 6.0,
         "small_mm": 0.0,
         "rough_angle_deg": 35.0,
-        "slider_angle_deg": 30.4,
-        "budget_adjusted": true,
+        "slider_angle_deg": null,
+        "budget_adjusted": false,
         "target_unreachable": false,
         "grid_faces": 1,
-        "plane_faces": 0
+        "plane_faces": 0,
+        "angle_refined_from_deg": 12.0,
+        "angle_refined_by": "a face could not be triangulated at the requested step"
       },
       "cad_fallback": null,
       "scope": {
@@ -593,29 +600,31 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.66
-    },
-    "loft.budget": {
-      "budget": 118,
-      "got": 96,
-      "angle": 22.925
+      "export_seconds": 0.7
     },
     "loft": {
       "route": "cad",
       "cad_faces": 5,
       "base": 1160,
-      "triangles": 96,
-      "vertices": 76,
-      "ratio_actual": 0.0828,
+      "triangles": 10,
+      "vertices": 14,
+      "ratio_actual": 0.0086,
       "surface_parameters": {
-        "angle_deg": 22.925,
+        "angle_deg": 60.0,
         "small_mm": 0.0,
         "rough_angle_deg": 35.0,
-        "slider_angle_deg": 30.4,
-        "budget_adjusted": true,
+        "slider_angle_deg": null,
+        "budget_adjusted": false,
         "target_unreachable": false,
         "grid_faces": 5,
-        "plane_faces": 0
+        "plane_faces": 0,
+        "lightest_step_deg": 60.0,
+        "lightest_triangles": 10,
+        "steps_tried_deg": [
+          0.0,
+          60.0,
+          90.0
+        ]
       },
       "cad_fallback": null,
       "scope": {
@@ -628,7 +637,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.64
+      "export_seconds": 0.66
     },
     "plate_holes.budget": {
       "budget": 125,
@@ -684,7 +693,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.67
+      "export_seconds": 0.66
     },
     "fillet_box.budget": {
       "budget": 52,
@@ -719,7 +728,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.67
+      "export_seconds": 0.64
     },
     "routes": {
       "box": "mesh",
@@ -815,7 +824,7 @@
       "detail": "shell_box 基础 28 三角面，ratio=0.10 结果仍为 28 面；variant 的 surface_parameters 与 cad_fallback 都是 null，与『本来就没减面』无法区分。文档 04 说候选被拒时保留上一步候选，但整件失败时没有可用信号，脚本与界面上都看不出减面失败。"
     }
   ],
-  "passed": 79,
+  "passed": 81,
   "failed": 0,
-  "seconds": 194.6
+  "seconds": 218.51
 }
