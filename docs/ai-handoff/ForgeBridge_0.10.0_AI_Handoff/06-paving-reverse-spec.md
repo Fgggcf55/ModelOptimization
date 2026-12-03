@@ -11995,3 +11995,34 @@ step 逐边不同（边 57 约 121、边 72 约 342、板上还有 866 的间隔
 - 代价：零。产品代码未改，1,778 面 / 七条门限 PASS
 - 下一轮：xref `IwCurveTessDriver::IwCurveTessDriver`（`0x1800799bc`）与 `TessellateCurve` 的
   调用方，把 step 的算法补上；再决定要不要用 `FB_EDGE_STEP` 做 A/B
+
+#### 119.6 追加（18:50）：驱动器的三个容差是公开 API 的参数
+
+xref `0x1800799bc` 只回一个引用点 `0x18066ded0`（在 .rdata，反编译拒绝），于是改在语料里
+搜构造：`IwCurveTessDriver::_vftable_` 出现在四处，最干净的一处是
+`Brep_to_PolyBrep_Conversion`（`0x180088bd0`）：
+
+```c
+local_3e0 = param_7;   // +0x18 count
+local_3d8 = param_3;   // +0x20 垂度
+local_3d0 = param_4;   // +0x28 角度
+local_3c8 = param_5;   // +0x30 最大弦长
+local_3c0 = 0x3f1a36e2eb1c432d;  // +0x38 = 1e-4
+```
+
+即导出接口的签名是
+`Brep_to_PolyBrep_Conversion(ctx, brep, tol_deg, tol_mm, step_mm, 1e-4, count, …)`。
+`IwMeshContainer::TessellateIntoTriangles`（`0x180335748`）里则是从 `this+0x178/0x180/0x188/
+0x198/0x1a0` 抄这五个值，并硬编码 `0.1`、`3.0`、`1e-4` 三处常量。
+
+**所以 step 是整件的参数，不是逐面的。** 那 §119.3 里「逐边 121 / 342 / 866」就要拆成两件事：
+
+- **单面用到的边**（如边 57，只有面 20 用）→ 干净的 121.2 等分，直接反映 `step`
+- **两面共享的边**（如边 72，面 23 与 25 都用）→ gap 从 43 到 867，说明一条边上的顶点还来自
+  **面内部的格子线打到边界**（`IwTess::CreateFaceUVSegments` / `RefineFaceUVSegments`），
+  866 那一串就是面 23 的格距
+
+这半边还没读，留给下一轮；但它不改结论：**边界节点 = 曲线等分点 ∪ 面的格子落点**，
+而我们的实现两者都没有（直线 return 1，grid 面只在 own cell 上取数）。
+
+- 语料归档：`D:\工具\rea-moi\curve-driver\`（四段伪代码 + README，含本节两个新地址）
