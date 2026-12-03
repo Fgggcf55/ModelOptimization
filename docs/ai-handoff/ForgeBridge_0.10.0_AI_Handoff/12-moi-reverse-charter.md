@@ -65,22 +65,39 @@ REA 6.9.0 在 `D:\工具\rea-cli`，三个限制已经踩过，全部写进包�
 第一次碰一个二进制会先导入 + 分析（分钟级），之后走缓存。**取证产物按主题落盘**到
 `D:\工具\rea-moi\<主题>\`，别堆在临时目录——三天里每轮都要回来读。
 
-## 3 已知：MoI 的细分是两段，我们只仿了第二段
+## 3 已知：细分器是 `IwTess`，不是 `IwGrid`（2026-12-03 16:30 改过一次）
 
-`decomp_note.md` 已经把第一段的骨架写清（`IwPolyFace::TessellateWithQuads`）：
-面栈 + 后进先出、边按 `(平均边长 × 30/tol + 进出角)` 打分、选分最低的边切、切到边数 < 5
-再 `TriangulatePlanar`。**这一段我们完全没有**——我们的 `_grid_mesh` 是张量网格，
-`_coarsen`/`_redistribute` 是在张量网格上做让步。
+**先纠一个错**：我最初把 `IwGrid` 当成「跨面 paving」，实测它根本不是网格器。
+`D:\工具\rea-moi\nmt-IwGrid\functions\` 的 39 个函数全是空间索引：`IwGrid::Setup3DDDA`（252 行）、
+`Step3DDDA`（192）、`AddElement`、`FindVoxelsInBox`、`GetObjectsInBox`、`IwGrid2D::*`。
+那是射线求交/碰撞用的体素加速结构，与细分之一行关系都没有。按它去逆三天会全落空。
 
-MoI 的管线按证据推断是：
+真正的细分器在这三份语料里（**都已反编译，直接读 `.c`，不用再跑 Ghidra**）：
+
+| 语料 | 位置 | 关键函数（行数） |
+|---|---|---|
+| `nmt-IwTess` | `D:\工具\rea-moi\nmt-IwTess\functions\` | `IwTess::OutputFacePolygons`（6,219）、`TriangulateFaceFastest`（3,136）、`TriangulateFace`（3,070） |
+| `nmt-Tessellate` | `D:\工具\rea-moi\nmt-Tessellate\functions\` | `IwMeshContainer::TessellateIntoTriangles`（1,056）、`IwCurveCache::Tessellate`（978），另有 5,312 / 5,148 行的两个匿名大函数 |
+| 既有笔记 | `docs/…/decomp_note.md` | `IwPolyFace::TessellateWithQuads`（`0x1803c2000`）的状态机：面栈后进先出、边按 `(平均边长 × 30/tol + 进出角)` 打分、切到边数 < 5 再 `TriangulatePlanar` |
+
+推断的管线（**每一条都要用证据确认，不要当结论**）：
 
 ```
-IwSurface → IwTess（按 tol 出等参网格） → IwGrid（跨面的格子网络，paving）
-          → IwPolyFace::TessellateWithQuads（多边形化 + 打分切分）→ TriangulatePlanar
+IwSurface ──► IwTess（按 tol 在参数域出网格）──► IwTess::OutputFacePolygons
+          ──► IwPolyFace::TessellateWithQuads（多边形化 + 打分切分）
+          ──► IwTess::TriangulateFace / TriangulatePlanar（出三角形）
 ```
 
-`IwGrid` 就是 §114.3 里「一条 9.5 m 板边上一个顶点都没有」的来源：格子是**跨面**铺的，
-不是每张面各铺各的。这一层是三天的主攻方向。
+### 3.1 「跨面」最可能是**域合并**，不是 paving
+
+§114.3 量到的事实是真的：MoI 在四条 9.5 m 板边（72/80/70/100）上**一个顶点都没有**，
+边 98 上只有一条 8.4 m、垂度 340 mm 的弦。但原因不必是「一张跨面 paving 网络」——
+更可能、也更容易证伪的是：**MoI 把切线连续的面并成一个网格域**，于是 23/26/27/28
+在它眼里是一张面，我们看成四张。
+
+第一轮就验这一条（一小时内出答案）：量 23/26 共享 CAD 边两侧的法向夹角。若夹角接近 0
+（相切），且 MoI 的多边形跨过该边、顶点不落在边上，就是域合并；若夹角明显，跨面另有机制。
+**先测这一条，再决定三天往哪走。**
 
 ## 4 每轮协议（一次只做一轮，做完必须留证据）
 
@@ -108,11 +125,12 @@ IwSurface → IwTess（按 tol 出等参网格） → IwGrid（跨面的格子�
 
 | 轮 | 主题 | 交付 |
 |---|---|---|
-| 1–4 | `IwGrid` 的跨面 paving：格子从哪来、怎么跨过 CAD 边、种子尺寸由谁定 | `06 §116`，`parity.py` 骨架 |
-| 5–8 | `IwTess` 的等参网格与 `tol` 的关系：它的 12° 到底作用在哪一层 | `06 §117`，逐面 V0 对照表 |
-| 9–12 | `TessellateWithQuads` 的打分与切分：把 §decomp_note 的骨架补成可执行规格 | `06 §118`，切分原型 |
-| 13–16 | 用新规格重铺 23/26/27/28，比 V0/V1/V2 | 若 V2 达标就切默认，否则留开关 |
-| 17–21 | 全件回归 + 其余 def（6/7/8/11）+ 门限复核 | `06 §119`，`11` 收官 |
+| 1 | **域合并判据**：量 23/26 共享边两侧法向夹角，决定后面 23 轮走「域合并」还是「别处跨面」 | `06 §116`，一条结论 |
+| 2–5 | `IwTess::OutputFacePolygons`（6,219 行）：网格在参数域怎么排、`tol` 作用在哪一步、边界采样数由谁定 | `06 §117`，`parity.py` 骨架 |
+| 6–9 | `IwPolyFace::TessellateWithQuads` 的打分与切分：把 `decomp_note.md` 的骨架补成可执行规格 | `06 §118`，切分原型 |
+| 10–13 | `TriangulateFace` vs `TriangulateFaceFastest` vs `TriangulatePlanar`：耳切顺序（V3 的前提） | `06 §119` |
+| 14–18 | 按规格实现，先单面（23/26/27/28），再全件；开关默认关，V0/V1/V2 逐级验 | 默认值是否切换 |
+| 19–21 | 全件回归 + 其余 def（6/7/8/11）+ §115 七条门限复核 | 判定全过 |
 | 22–24 | 三天总结：V 级评定、未解项、下一步建议 | `06 §120` |
 
 一天 8 轮、每 3 小时一轮的节奏由自动化驱动：`11` 的 §5 之外单独一条，跑三天自动停。
