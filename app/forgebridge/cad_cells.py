@@ -82,7 +82,42 @@ _TURN_PCT = float(os.environ.get("FB_TURN_PCT", 100.0))
 # which fills its 7 m2 middle with 400 triangles at a p90 of 8 mm; the sliver fan
 # it replaces missed by 106.  Below that the count climbs fast (1,421 triangles at
 # 5 mm) for a tail the rim's own chords already set at 63.6 mm.
-_TRIM_SAG = float(os.environ.get("FB_TRIM_SAG", 0.4))
+_TRIM_SAG = float(os.environ.get("FB_TRIM_SAG", 0.8))
+
+# How far a trim *boundary* may sit off its curve, in the same units.  This used
+# to be read straight off ``_TRIM_SAG``, which made one number answer two
+# questions and coupled them: asking the interior for a coarser fill also told
+# every boundary it may sag as much, and Hull4's edge 82 -- one straight chord
+# 64.2 mm off a 3.4 m curve -- came straight back.  They are not the same
+# measurement.  A trim's interior has a whole face of triangles around it and
+# BRepMesh balances them as it likes; the boundary is the mesh, and a chord 64 mm
+# off its curve is 64 mm wrong with nothing to average it away.  So the boundary
+# keeps its own, tighter, reading (§103).
+_EDGE_SAG = float(os.environ.get("FB_EDGE_SAG", 0.4))
+
+# How lopsided a cell has to be before the sag of its interior is judged in
+# millimetres as well as in degrees.  The twelve-degree rule counts how far a row
+# turns between two samples, which equals how far the surface stands off the
+# chord only while the cell is about square -- and MoI's paving makes square
+# cells: bound to its own faces, its linear edge ratio falls in 0.70-1.32 on every
+# face but three (§95.7).  A tensor grid is not so lucky.  Measured on Hull4 at
+# 12 deg, every grid face lands in 1.02-1.59 except strips 13/14/18/19, which
+# ship 16 cells along a 1.4 m straight row and one along the 886 mm row they
+# actually bend across: cells 5.4 and 6.7 times longer than wide, 8.70 and 13.97
+# mm off their own chords while MoI, which paves the same bands near square, is
+# at 0.42 (§103).
+_ELONGATE = float(os.environ.get("FB_ELONGATE", 3.0))
+
+# The absolute floor under that reading, in millimetres: an elongated cell is
+# only re-read when its chord stands more than this far off the surface.  Without
+# it a thin strip -- 2 m by 30 mm, say -- looks twenty times longer than wide and
+# the rule tries to square it up, which is density no one asked for while the
+# strip's own sag is a twentieth of a millimetre.  Six millimetres is set under
+# MoI's own p90 on Hull4 (8.62), so the rule never asks for finer than the mesh it
+# is being compared with.  Measured effect on the other definitions, with the
+# floor at 6: def 6 1,116 and def 8 10,702 (bit-identical to §102), def 11
+# 71,056 against 71,288 -- the rule is Hull4's, not a general refinement.
+_SAG_MM = float(os.environ.get("FB_SAG_MM", 6.0))
 
 # How many cells a grid axis adds to follow its own curvature, and how sharply
 # the density rises at a bend.  MoI's 12 deg is a budget for the line, so a row
@@ -794,7 +829,68 @@ def _transverse(surf, bounds, axis, fraction):
     return speed[:, 1 - axis] * (other[1] - other[0])
 
 
-def _axis_count(surf, bounds, axis, policy, budget, tag=-1):
+def _sag_floor(measure, n, budget, tag=-1, axis=-1, fraction=0.0, floor=0.0):
+    """Raise a count while an elongated cell's middle stands too far off the surface.
+
+    The twelve-degree rule is scale free: it reads how far a row turns between two
+    samples, and on a near-square cell that is the same as how far the surface
+    stands off the chord.  On a cell many times longer than it is wide it is not.
+    Hull4's strip 13 turns 4.5 deg across its 886 mm row -- comfortably inside the
+    budget -- and the chord still stands 8.70 mm off the surface in the middle,
+    because 4.5 deg spread over 886 mm is a long shallow bow.  MoI paves that band
+    into near-square cells and sits at 0.42 mm.
+
+    So on a cell more than ``_ELONGATE`` times longer than wide, the budget is
+    restated against the cell's *narrow* side: the chord may not sag more than a
+    square cell of that side would at the same angle.  A square cell passes by
+    construction, which is why nothing already near square moves.
+
+    ``measure`` supplies the per-cell turn and arc length along the row and, as
+    its last value, the cell's narrow side across the row -- the transverse
+    extent divided by the cells the *other* axis carries.  That division is the
+    whole point: it is only known once the other direction has settled, which is
+    why ``_grid_counts`` asks every axis a second time before it closes (§103).
+    """
+    entry = n
+    for _ in range(8):
+        turn, limit, span, _, _, narrow = measure(n)
+        # One reading for the row, not one per cell: a cell at a tapered end has
+        # a vanishing narrow side, and reading its sag against that would ask for
+        # a hundred cells on the strength of the last sliver.
+        long_side = float(np.mean(span))
+        short_side = float(np.median(narrow))
+        angle = float(np.mean(turn))
+        rim = float(np.mean(limit))
+        # A row that has collapsed to a sliver has no narrow side to speak of --
+        # the sphere's pole row is the whole cap squeezed onto one point -- and a
+        # cell there looks infinitely long, which asked for the entire budget
+        # (64,121 cells on a 50 mm sphere at 60 deg).  The row is the wrong
+        # resolution to read, so leave it to the angle rule, which already skips
+        # it.  ``floor`` is the same threshold ``_axis_count`` masks a row with.
+        if short_side <= max(floor, 1e-6 * long_side):
+            break
+        if long_side <= _ELONGATE * short_side:
+            break
+        sag = 0.5 * long_side * math.tan(math.radians(angle) / 4.0)
+        cap = 0.5 * short_side * math.tan(math.radians(rim) / 4.0)
+        ratio = sag / max(cap, 1e-12)
+        if os.environ.get("FB_DEBUG_ROW"):
+            print("SAG face=%d axis=%d frac=%.1f n=%d long=%.0f short=%.0f sag=%.2f cap=%.2f"
+                  % (tag + 1, axis, fraction, n, long_side, short_side, sag, cap),
+                  file=__import__("sys").stderr)
+        if ratio <= 1.0 or n >= budget or sag <= _SAG_MM:
+            break
+        # Sag falls with the square of the count, so one square-root step lands
+        # within rounding of the answer and the loop only verifies it.  The step
+        # is capped at three times the angle rule's own reading: a cell twenty
+        # times longer than wide is usually a thin strip, where squaring it up
+        # would ask for absurd density, and the strip's own sag is already small.
+        grown = min(budget, max(n + 1, int(math.ceil(n * math.sqrt(ratio)))))
+        n = min(grown, 3 * entry)
+    return n
+
+
+def _axis_count(surf, bounds, axis, policy, budget, tag=-1, bands=1):
     angle, small, rough = policy
     # The three rows read here are the two bounds and the midline; each one is
     # measured on its own and the survivors are pooled at the end of the
@@ -893,7 +989,20 @@ def _axis_count(surf, bounds, axis, policy, budget, tag=-1):
             )
             local = np.where(cell_w >= 0.10 * max(width), turn, 0.0)
             limit = np.where((small > 0) & (span < small), max(angle, rough), angle)
-            return turn, limit, span, local, alive
+            # The narrow side of each cell: a cell's interior only deviates as
+            # much as its *shorter* span allows, and that is the length the sag
+            # budget in ``_sag_floor`` is stated against.  ``widths`` is the whole
+            # extent across the row, so it is divided by the cells the other axis
+            # carries -- without that every cell looks square and the sag budget
+            # can never fire.
+            cell_short = np.minimum(
+                np.minimum(
+                    widths[:-1].reshape(n, 2).min(axis=1),
+                    widths[1:].reshape(n, 2).min(axis=1),
+                ) / max(int(bands), 1),
+                span,
+            )
+            return turn, limit, span, local, alive, cell_short
 
         # Start from one cell, not from the boundary sampler's answer.  Its count
         # is read with the peak rule, so on a strip whose turn rides in one cell
@@ -902,7 +1011,7 @@ def _axis_count(surf, bounds, axis, policy, budget, tag=-1):
             n = 1
             ruled = False
             while n <= budget:
-                turn, limit, span, local_turn, alive = measure(n)
+                turn, limit, span, local_turn, alive, _ = measure(n)
                 # A row read at one or two cells rests on a single step, so
                 # masking either of its ends reports "no bend" on a surface that
                 # turns 80 deg -- Hull4's strip 13 took one cell along the 1.4 m
@@ -957,7 +1066,7 @@ def _axis_count(surf, bounds, axis, policy, budget, tag=-1):
                 low, high = n // 2 + 1, n
                 while low < high:
                     mid = (low + high) // 2
-                    mid_turn, mid_limit, _, _, _ = measure(mid)
+                    mid_turn, mid_limit, _, _, _, _ = measure(mid)
                     if float(np.mean(mid_turn)) <= float(np.max(mid_limit)) + 1e-9:
                         high = mid
                     else:
@@ -978,6 +1087,13 @@ def _axis_count(surf, bounds, axis, policy, budget, tag=-1):
         local = search("peak", False)
         n = int(round(math.sqrt(row * local))) if local > row else row
         n = min(max(n, row), local)
+        # The angle reading is only as good as the cell is square, and this axis
+        # cannot tell how wide the cell will be until the other one has settled
+        # (§103).  When it has, a cell far longer than wide is re-read in
+        # millimetres; on the first pass ``bands`` is still 1 and the check is
+        # blind by construction, which is what ``_grid_counts``' second settled
+        # round is for.
+        n = _sag_floor(measure, n, budget, tag, axis, fraction, floor)
         if os.environ.get("FB_DEBUG_AXIS"):
             print("  face=%d axis=%d frac=%.1f -> %d  (row %d, local %d)"
                   % (tag, axis, fraction, n, row, local), file=__import__("sys").stderr)
@@ -4394,7 +4510,7 @@ def _grade_trim_edges(faces, counts, edges):
                 rim += GCPnts_AbscissaPoint.Length_s(
                     curve, curve.FirstParameter(), curve.LastParameter()
                 )
-            budget = _TRIM_SAG * rim / max(points, 1)
+            budget = _EDGE_SAG * rim / max(points, 1)
             for key in loose:
                 edge = TopoDS.Edge_s(edges.FindKey(key))
                 if BRep_Tool.Degenerated_s(edge):
@@ -4478,6 +4594,13 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
     # letting each face write its own need in turn made the pair oscillate until
     # the round limit and left the value to chance.
     graded = False
+    # ``_axis_count`` now also judges an elongated cell's sag in millimetres, and
+    # that reading needs the *other* direction's cell width -- which is 1 on the
+    # first pass, so a cell 886 mm long and 88 mm wide looks square and the check
+    # cannot fire.  One extra settled round is what lets it see both widths; the
+    # ratchet is monotone, so the round can only raise a count, never knock one
+    # down, and the loop's own budget still bounds it.
+    rechecked = False
     for _ in range(24):
         settled = True
         want = {}
@@ -4486,7 +4609,9 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
             if not sides:
                 continue
             for axis, pair in ((0, (2, 3)), (1, (0, 1))):
-                need = _axis_count(surf, bounds, axis, policy, budget, ti)
+                other = (0, 1) if axis == 0 else (2, 3)
+                bands = max(1, sides[other[0]]["cells"], sides[other[1]]["cells"])
+                need = _axis_count(surf, bounds, axis, policy, budget, ti, bands)
                 # A side never asks for fewer cells than it already carries: the
                 # ratchet keeps the settle monotone, so it converges.  Opposite
                 # sides share the larger of the two, or the grid has one row of
@@ -4556,6 +4681,9 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
                                 )
                     settled = False
                     continue
+            if not rechecked:
+                rechecked = True
+                continue
             break
 
     if not os.environ.get("FB_NO_LATTICE"):
