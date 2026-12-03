@@ -150,6 +150,29 @@ _EDGE_SAG = float(os.environ.get("FB_EDGE_SAG", 0.05))
 # it never bites -- face 24's mean chord is 205 mm, so 0.05 of it is 10.3 mm.
 _EDGE_MM = float(os.environ.get("FB_EDGE_MM", 8.0))
 
+# MoI's fifth mesh tolerance: the longest chord an edge may be cut into, in
+# millimetres.  It is not ours to invent -- it is a field of the mesh request
+# (``IwMeshContainer + 0x198``), handed to ``IwCurveTessDriver`` at ``+0x30``
+# and printed by the engine's own debug dump as ``MaxEdgeLength`` next to
+# FaceAngleTol / EdgeAngleTol / FaceChordHeightTol (``0x180335748``, pseudocode
+# lines 546-551).  ``TessellateCurve`` divides the edge by it: ``n =
+# int(L / step + 1)`` equally spaced interior points, plus the two endpoints, and
+# when the field is 0 the driver falls back to tolerance-only bisection
+# (``0x180541100``, line 94).
+#
+# A straight edge has no tangent turn and no chord sag, so our ``_curve_count``
+# answers 1 by rule (§118.2): 39 lines carry 71 chords against MoI's 137, and
+# edge 57 -- a 1,575.2 mm line on the planar face 20 -- carries 1 against 14.
+# Its 14 chords pin the export's step to (1,575.2/13, 1,575.2/12] = (121.2,
+# 131.3] mm, and 125 reproduces the 14-gap pattern §118.3 measured (two 58.9 mm
+# half-gaps, twelve 121.4 mm full ones) exactly.
+#
+# Off by default (§120.2): it closes boundary chords towards MoI's 1,163 but the
+# extra nodes are all on faces whose triangles BRepMesh then has to split, and
+# gate 1 has 134 triangles of headroom at 1,778/1,530.  Measure with
+# ``FB_EDGE_STEP=125`` before any of it is trusted.
+_EDGE_STEP = float(os.environ.get("FB_EDGE_STEP", "0"))
+
 # How lopsided a cell has to be before the sag of its interior is judged in
 # millimetres as well as in degrees.  The twelve-degree rule counts how far a row
 # turns between two samples, which equals how far the surface stands off the
@@ -686,6 +709,13 @@ def _turn(vectors):
 def _curve_count(curve, a, b, angle, small, rough, budget):
     kind = curve.GetType()
     if kind == GeomAbs_Line:
+        # MoI caps a chord at the export's MaxEdgeLength even on a line
+        # (``0x180541100``: n = int(L / step + 1) interior points, two endpoints
+        # from the edge itself).  Free when off: a line still answers 1.
+        if _EDGE_STEP > 0.0:
+            length = GCPnts_AbscissaPoint.Length_s(curve, a, b)
+            if math.isfinite(length) and length > _ZERO_LENGTH:
+                return int(length / _EDGE_STEP + 1.0) + 1
         return 1
     length = GCPnts_AbscissaPoint.Length_s(curve, a, b)
     if not math.isfinite(length) or length <= _ZERO_LENGTH:

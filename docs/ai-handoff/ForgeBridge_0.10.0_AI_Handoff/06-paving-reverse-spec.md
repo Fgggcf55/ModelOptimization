@@ -12026,3 +12026,104 @@ local_3c0 = 0x3f1a36e2eb1c432d;  // +0x38 = 1e-4
 而我们的实现两者都没有（直线 return 1，grid 面只在 own cell 上取数）。
 
 - 语料归档：`D:\工具\rea-moi\curve-driver\`（四段伪代码 + README，含本节两个新地址）
+
+---
+
+### 120. 第五轮：MaxEdgeLength 是导出的第五个容差，直线也照切（2026-12-03 19:10）
+
+§119.4 留下的问题是「step 从哪来」。答案是：**它不在细分器里，它是网格请求带进来的一个容差**，
+名字就叫 `MaxEdgeLength`，和角度、垂度并列对外开放。
+
+#### 120.1 名字与落位
+
+`IwMeshContainer::TessellateIntoTriangles`（`0x180335748`）在构造曲线驱动器之前从 `this` 上抄五个数
+（伪代码 344–370 行），栈上从 `local_54b8`（vftable）到 `local_5480` 正好是驱动器的 `+0x00`–`+0x38`：
+
+| 驱动偏移 | 来源 | 含义 |
+|---|---|---|
+| +0x18 | 常量 0 | 模式位 |
+| +0x20 | `this + 0x190` | 垂度容差（`EdgeChordHeightTol`，mm） |
+| +0x28 | `this + 0x180` | 角度容差（`EdgeAngleTol`，**度**） |
+| +0x30 | `this + 0x198` | **`MaxEdgeLength`（mm）= step** |
+| +0x38 | `1e-5` | 跨度分数 |
+
+同一函数 546–551 行的调试落盘把每个字段的名字写死了：
+`FaceAngleTol` / `EdgeAngleTol` / `FaceChordHeightTol` / `EdgeChordHeightTol` / `MaxEdgeLength`
+（最后一行的 `%14.14lf` 少了 vararg，反编译器没恢复出 `this+0x198`，但顺序是唯一的）。
+
+`TessellateCurve`（`0x180541100`）第 94 行给出 step 为 0 时的退路：
+
+```c
+if ((iVar2 == 0) || (*(double *)(this + 0x30) <= 0.0))
+    IwCurve::TessellateByBisection(..., +0x20 垂度, +0x28 角度, +0x30 最大弦长, ...);
+else { dVar7 = L / *(this + 0x30); ... EquallySpacedPoints(..., (ulong)(dVar7 + 1.0), L/1000, ...); }
+```
+
+两条路都受最大弦长约束，所以「直线不切」只在 `MaxEdgeLength = 0` 时成立。
+
+#### 120.2 反解这次导出的 step：125
+
+§118.3 的边 57（直线 1,575.2 mm，只被平面面 20 用）在 MoI 上有 15 个顶点、14 条弦，
+形状是「两个半格 + 十二个整格」。等分点是 `int(L/step + 1)` 个、弦数比它多 1：
+
+- 14 弦 ⇒ `int(1575.2/step + 1) = 13` ⇒ `L/step ∈ [12, 13)` ⇒ **step ∈ (121.2, 131.3] mm**
+- 125 与实测逐位一致：`int(12.60 + 1) = 13` 个内点，间距 121.2，两端半格 60.6（实测 58.9/121.4）
+
+B 样条边给的是**上限**而非定值：边 1（1,815 mm）21 弦 > 125 允许的 16 弦，多出的 5 条是曲率二分；
+反过来边 98（9,478 mm）只有 14 弦（平均 729 mm），远低于上限 —— 它根本没走曲线驱动器，
+是被两张铺格面的边界节点占满（§119.6 的后半）。
+
+#### 120.3 实现：`FB_EDGE_STEP`（默认 0 = 关）
+
+`_curve_count` 的 `GeomAbs_Line` 分支原来 `return 1`，这就是 §118.2 的结构性缺口
+（39 条线 71 弦，MoI 137）。现在在同一个位置：
+
+```python
+if _EDGE_STEP > 0.0:
+    length = GCPnts_AbscissaPoint.Length_s(curve, a, b)
+    if math.isfinite(length) and length > _ZERO_LENGTH:
+        return int(length / _EDGE_STEP + 1.0) + 1
+return 1
+```
+
+只有不被铺格面占用的边会吃到它：`_grid_counts` 把网格边的计数重置为 1 再由 settle 抬起，
+所以收益只落在 trim / 平面面上（面 20 是典型）。
+
+#### 120.4 A/B（`FB_EDGE_STEP=125`）
+
+| 判据 | 默认（关） | 125 | MoI |
+|---|---|---|---|
+| 三角面数 | **1,778** | 1,855（1.212×） | 1,530 |
+| 边界弦（`edge_cols.py`） | **868** | 922 | 1,163 |
+| 直线弦（39 条线） | 71（1.82/边） | **125（3.21/边）** | 137（3.51/边） |
+| 面 20 边界弦 | 66（亏损榜第一，−54） | 掉出前 8（≈120） | 120 |
+| 面积加权 p50/p90/p99 | 2.326 / 6.254 / 12.047 | 一位不动 | 6.841 / 29.904 / 64.028 |
+| max | 13.330 | 13.330 | 64.028 |
+
+开关关着时七条门限与 §115 逐位相同，`t03` 81/81、`t16–t22` 7/7、`ref_origin` 14/14、
+`phase_order` PASS、`outline` worst 15.42、`def_tris` 876/692/9,360/1,778/56,428 全不动。
+
+#### 120.5 为什么默认关
+
++77 个三角形买 54 条边界弦，几何误差一位没动 —— 这是**用 V0 换 V1**：门限 1 的余量从 134 掉到 57，
+而 V0 的判据是「面数与 MoI 差 ≤1%」。直线没有垂度，多出来的节点是拓扑对齐，不是精度。
+要开就和「面内落点」一起开：那时边界密、内部疏是同一笔预算，不是单向加面。
+
+#### 120.6 顺带否掉两条
+
+- `IwTess::CreateFaceUVSegments`（`0x180522d90`，431 行）**不是**「面内网格打到边界」：它给每条
+  edgeuse 修 UV trim 曲线（没有就 `CreateUVTrimCurve`），在曲线中点评估、按两条邻边的容差判是否切成两段。
+- `IwTess::RefineFaceUVSegments`（`0x18053eb20`，114 行）是 `MakePolygon` 之后的自交/嵌套检查
+  （`CheckPolygonIntersections` / `CheckPolygonNesting`），输出「要不要重铺」的标志。
+
+所以边 72 上那串 866 mm 的节点只能来自铺格网络本身（`IwPolyFace::TessellateWithQuads` 那一层），
+不是边界采样器的第二个入口。
+
+#### 120.7 产出与代价
+
+- 产出：step 的字段名与地址（`IwMeshContainer+0x198` → 驱动 `+0x30`）；本次导出 step ∈ (121.2, 131.3]，
+  125 复现 14 弦；`FB_EDGE_STEP` 开关与 A/B；否掉 `CreateFaceUVSegments` / `RefineFaceUVSegments` 两条候选
+- 语料：`D:\工具\rea-moi\max-edge-length\`（README + 伪代码摘录）
+- 代价：默认关，产品数字不变（1,778 面，七条门限 PASS）
+- 下一轮：`IwPolyFace::TessellateWithQuads` 的节点落位（paving 的边界投影），
+  或先 xref `0x180335748` 的调用方，确认导出对话框把 `MaxEdgeLength` 设成什么

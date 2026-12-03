@@ -143,8 +143,8 @@ IwSurface ──► IwTess（按 tol 在参数域出网格）──► IwTess::O
 | 2 ✅ | **排除探查器错**：`outline.py` 改按精确投影绑定 MoI 顶点，重数 70/72/80/100 | **非 0**：四条边各 30 个顶点、0.0000 mm → §114.3 整段作废（`06 §117`） |
 | 3 ✅ | **边界列数（量）**：295 条差按边/面拆开；`IwLine::Tessellate` 证明段数由调用方给 | `06 §118`，`edge_cols.py` / `edge_cells.py` |
 | 4 ✅ | **规则读出来了（`06 §119`）**：`IwCurveTessDriver::TessellateCurve` 给 `n = L/step + 1` 个等距内点、端点半格；`TestStep` 有 13% 滞回；`Initialize` 三容差取小 | `D:\工具\rea-moi\curve-driver\`（4 段伪代码 + README） |
-| 5–7 | **step 从哪来**：xref `IwCurveTessDriver::IwCurveTessDriver`（`0x1800799bc`）与 `TessellateCurve` 的调用方；121/342/866 三个实测值反推公式 | `06 §120`，能否落成 `FB_EDGE_STEP` 开关 |
-| 7–10 | `IwPolyFace::TessellateWithQuads` 的打分与切分：把 `decomp_note.md` 的骨架补成可执行规格 | `06 §118`，切分原型 |
+| 5–7 ✅ | **step 从哪来**：`MaxEdgeLength` 是导出的第五个容差（`IwMeshContainer+0x198` → 驱动 `+0x30`），本次 step ∈ (121.2, 131.3]；`FB_EDGE_STEP=125` 下边界弦 868→922、面数 1,778→1,855 | `06 §120`，开关默认关 |
+| 7–10 | `IwPolyFace::TessellateWithQuads` 的打分与切分：把 `decomp_note.md` 的骨架补成可执行规格；先读「面内落点」（边 72 那串 866 mm） | `06 §121`，切分原型 |
 | 11–13 | `TriangulateFace` vs `TriangulateFaceFastest` vs `TriangulatePlanar`：耳切顺序（V3 的前提） | `06 §119` |
 | 14–18 | 按规格实现，先单面（23/26/27/28），再全件；开关默认关，V0/V1/V2 逐级验 | 默认值是否切换 |
 | 19–21 | 全件回归 + 其余 def（6/7/8/11）+ §115 七条门限复核 | 判定全过 |
