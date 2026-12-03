@@ -3520,22 +3520,41 @@ def _uv_near(surf, points, us, vs, steps=4, bounds=None):
     points = np.asarray(points, dtype=float)
     us = np.asarray(us, dtype=float).copy()
     vs = np.asarray(vs, dtype=float).copy()
+    if bounds is not None:
+        us = np.clip(us, bounds[0], bounds[1])
+        vs = np.clip(vs, bounds[2], bounds[3])
     point, du, dv = gp_Pnt(), gp_Vec(), gp_Vec()
     for _ in range(steps):
         for i in range(len(points)):
             surf.D1(float(us[i]), float(vs[i]), point, du, dv)
             r = np.subtract(point.Coord(), points[i])
+            here = float(r @ r)
             t1, t2 = np.asarray(du.Coord()), np.asarray(dv.Coord())
             aa, bb, cc = t1 @ t1, t1 @ t2, t2 @ t2
             g1, g2 = r @ t1, r @ t2
             det = aa * cc - bb * bb
             if abs(det) <= 1e-30:
                 continue
-            us[i] -= float((cc * g1 - bb * g2) / det)
-            vs[i] -= float((aa * g2 - bb * g1) / det)
-    if bounds is not None:
-        us = np.clip(us, bounds[0], bounds[1])
-        vs = np.clip(vs, bounds[2], bounds[3])
+            step_u = float(-(cc * g1 - bb * g2) / det)
+            step_v = float(-(aa * g2 - bb * g1) / det)
+            # Gauss-Newton on a long, thin cell overshoots: the step it takes is
+            # the one that would minimise a *plane*, and on a strip whose cells
+            # are metres long it lands in a different basin, then reports the
+            # distance it found there.  Hull4's face 11 read 0.63 mm that way
+            # where the export measures 2.19.  A step that does not reduce the
+            # distance is halved and retried, which makes the walk monotone.
+            for _ in range(5):
+                near_u, near_v = us[i] + step_u, vs[i] + step_v
+                if bounds is not None:
+                    near_u = min(max(near_u, bounds[0]), bounds[1])
+                    near_v = min(max(near_v, bounds[2]), bounds[3])
+                landed = surf.Value(float(near_u), float(near_v)).Coord()
+                gap = np.subtract(landed, points[i])
+                if float(gap @ gap) < here:
+                    us[i], vs[i] = near_u, near_v
+                    break
+                step_u *= 0.5
+                step_v *= 0.5
     return us, vs
 
 
@@ -4614,34 +4633,17 @@ def _grade_trim_edges(faces, counts, edges):
         counts[key] = n
 
 
-def _distance_to_surface(surf, points, us, vs):
+def _distance_to_surface(surf, points, us, vs, bounds=None):
     """Distance from each point to the surface, walked in from its own (u, v).
 
     ``GeomAPI_ProjectPointOnSurf`` does a global search and costs 350 us a point;
     a cell measurement needs thousands of them and the whole part goes from 4 s
     to 7 s.  Every point here is the middle of a known cell, so its (u, v) is a
-    start within a millimetre of the answer and three Gauss-Newton steps land on
+    start within a millimetre of the answer and a few Gauss-Newton steps land on
     the same minimum the export would -- and on the *local* one, which is the
     error this cell owns, not the distance to some other branch of a rolled strip.
     """
-    us = np.asarray(us, dtype=float).copy()
-    vs = np.asarray(vs, dtype=float).copy()
-    points = np.asarray(points, dtype=float)
-    point, du, dv = gp_Pnt(), gp_Vec(), gp_Vec()
-    span_u = max(float(np.ptp(us)), 1e-9)
-    span_v = max(float(np.ptp(vs)), 1e-9)
-    for _ in range(3):
-        for i in range(len(points)):
-            surf.D1(float(us[i]), float(vs[i]), point, du, dv)
-            r = np.subtract(point.Coord(), points[i])
-            t1, t2 = np.asarray(du.Coord()), np.asarray(dv.Coord())
-            aa, bb, cc = t1 @ t1, t1 @ t2, t2 @ t2
-            g1, g2 = r @ t1, r @ t2
-            det = aa * cc - bb * bb
-            if abs(det) <= 1e-30:
-                continue
-            us[i] += float(np.clip(-(cc * g1 - bb * g2) / det, -span_u, span_u))
-            vs[i] += float(np.clip(-(aa * g2 - bb * g1) / det, -span_v, span_v))
+    us, vs = _uv_near(surf, points, us, vs, steps=2, bounds=bounds)
     out = np.empty(len(points))
     for i in range(len(points)):
         landed = surf.Value(float(us[i]), float(vs[i])).Coord()
@@ -4659,6 +4661,15 @@ def _cell_measure(surf, bounds, reverse, nu, nv):
     The same points on a grid cell are its four edge midpoints, the diagonal's
     midpoint and the two centroids of each way of cutting it, and the ruler is
     the export's own: project the point onto the surface and take the distance.
+
+    This models the grid from the analytic iso lines, while ``_grid_mesh``
+    replaces a side's vertices with the CAD edge's own samples
+    (``pos[idx] = shared``).  Where the edge is sampled by arc length and the
+    iso line by parameter those disagree, and the model reads high -- 21.6 mm
+    against the export's 10.8 on Hull4's face 23.  High is the safe direction
+    for every guard that reads this, and the faces the redistribution acts on
+    are fans whose whole boundary *is* the mesh, where the two agree to the
+    thousandth.
 
     Projecting rather than sampling the surface at the same (u, v) matters here.
     On a strip whose parameterisation is skewed, the surface point a cell's
@@ -4696,13 +4707,9 @@ def _cell_measure(surf, bounds, reverse, nu, nv):
     points = np.stack(ref).reshape(len(ref), -1, 3)
     gap = _distance_to_surface(
         surf, points.reshape(-1, 3),
-        np.stack(pu).reshape(-1), np.stack(pv).reshape(-1),
+        np.stack(pu).reshape(-1), np.stack(pv).reshape(-1), bounds,
     ).reshape(len(ref), nv, nu)
     edge = gap[:5].max(0)
-    sag = np.minimum(
-        np.maximum(edge, np.maximum(gap[5], gap[6])),
-        np.maximum(edge, np.maximum(gap[7], gap[8])),
-    )
     # Same two numbers ``_grid_mesh`` compares, per diagonal.
     def tilt(p0, p1, p2, n0, n1, n2):
         axis = np.cross(p1 - p0, p2 - p0).reshape(-1, 3)
@@ -4714,8 +4721,14 @@ def _cell_measure(surf, bounds, reverse, nu, nv):
 
     along_ac = np.maximum(tilt(A, B, C, nA, nB, nC), tilt(A, C, D, nA, nC, nD))
     along_bd = np.maximum(tilt(B, C, D, nB, nC, nD), tilt(B, D, A, nB, nD, nA))
-    better = (along_ac <= along_bd).reshape(-1)
-    return float(sag.max()), float(np.percentile(np.where(better, along_ac, along_bd), 90))
+    better = (along_ac <= along_bd).reshape(nv, nu)
+    # The sag has to be the one the mesh keeps: ``_grid_mesh`` builds one
+    # diagonal per cell, so the other one's reading is a number nothing in the
+    # export carries.
+    sag = np.where(better, np.maximum(edge, np.maximum(gap[5], gap[6])),
+                   np.maximum(edge, np.maximum(gap[7], gap[8])))
+    return float(sag.max()), float(np.percentile(
+        np.where(better.reshape(-1), along_ac, along_bd), 90))
 
 
 def _coarsen(faces, counts, policy, extras):
@@ -4850,6 +4863,186 @@ def _coarsen(faces, counts, policy, extras):
             plan[key] = max(plan.get(key, 0), wanted[(ti, key)])
     for key, size in plan.items():
         counts[key] = size
+
+
+def _factor_pairs(product):
+    """Every ``(rows, columns)`` with that product, both ways round."""
+    out = []
+    side = 1
+    while side * side <= product:
+        if product % side == 0:
+            out.append((side, product // side))
+            if side != product // side:
+                out.append((product // side, side))
+        side += 1
+    return out
+
+
+def _redistribute(faces, counts, policy, extras):
+    """Move a face's cells from the direction the ruler does not need into the one it does.
+
+    ``_coarsen`` hands back cells that neither direction needs.  The opposite
+    failure is a grid whose cells are all in the wrong direction.  Hull4's
+    13/14/18/19 are strips that narrow to a point: three rows along the bow and
+    sixteen columns across the fan, because the fan is where the normal turns.
+    The ruler reads the rows, so they come out at 1.588 and 2.031 mm in 93
+    triangles, while 6 x 1 reads 0.416 in 6 and 8 x 1 reads 0.328 in 8.  MoI
+    spends 18 and 19 triangles there for 0.42 and 0.39; after this we spend less
+    than it does and read better.
+
+    The trade is shading, and it is paid openly.  One column across the fan
+    reads 26 deg of facet tilt where sixteen read 0.5.  That is what the export
+    itself shows on 13 (25.8), and less than the 61 it shows on 14, so the cap
+    is the export's level (``FB_REDIST_CAP``, 45 deg) and not the policy angle:
+    holding 12 deg on a 0.6 m2 strip costs fifteen times the triangles for a
+    smoothness nothing else in the part has.
+
+    The target is the reading the export reaches on the same faces, half a
+    millimetre (``FB_REDIST_MM``) -- MoI reads 0.39-0.42 there.  Every accepted
+    grid is also strictly cheaper than the one it replaces, so this never spends
+    a triangle.  Two probes gate it: a rearrangement can only reach what the
+    degenerate all-rows or all-columns grid reaches, and on every other grid
+    face both of those read worse than the settled grid, so nothing is searched.
+    """
+    if os.environ.get("FB_NO_COARSEN") or os.environ.get("FB_NO_REDIST"):
+        return
+    target = float(os.environ.get("FB_REDIST_MM", "0.5"))
+    cap = max(float(policy[0]), float(os.environ.get("FB_REDIST_CAP", "45.0")))
+    owners = {}
+    for ti, (_, _, _, loops, _) in enumerate(faces):
+        for loop in loops:
+            for key, _ in loop:
+                owners.setdefault(key, set()).add(ti)
+
+    def measure(surf, bounds, reverse, rows, cols):
+        try:
+            return _cell_measure(surf, bounds, reverse, rows, cols)
+        except (UnsupportedSurface, ZeroDivisionError, ValueError):
+            return None
+
+    def keeps(entry, count):
+        """Can this side carry ``count`` cells without breaking a junction?"""
+        if not entry["segs"]:
+            return True
+        total, sizes = _side_cells(entry, count)
+        return total == count and len(sizes) == len(entry["segs"])
+
+    wanted = {}
+    moves = []
+    for ti, (surf, bounds, reverse, _, sides) in enumerate(faces):
+        # A pole side is a fan, not a grid, but the fan is exactly where this
+        # pays: 13/14/18/19 are strips that narrow to a point, so the settle
+        # spends 16 columns across the fan and 3 rows along the bow.  One
+        # column across and six rows along reads better in six triangles than
+        # sixteen columns and three rows read in ninety-three.
+        if not sides:
+            continue
+        cells = [sides[2]["cells"], sides[0]["cells"]]
+        total = cells[0] * cells[1]
+        # A rearrangement only pays on a grid small enough that the settle could
+        # have put every cell in one direction; on a 20 by 20 plate both
+        # directions are carrying something and moving cells only trades one
+        # reading for the other.  The cap is also what keeps a part like def 11
+        # (457 grid faces of about 75 cells each) from paying for the search.
+        if min(cells) < 1 or max(cells) < 2 or total < 4 or total > 64:
+            continue
+        here = measure(surf, bounds, reverse, cells[0], cells[1])
+        if here is None or here[0] <= target:
+            continue
+        reach = None
+        for trial in ((total, 1), (1, total)):
+            if trial == tuple(cells):
+                continue
+            got = measure(surf, bounds, reverse, trial[0], trial[1])
+            if got is None or got[0] > target or got[1] > cap:
+                continue
+            if reach is None or got[0] < reach[2]:
+                reach = (trial[0], trial[1], got[0])
+        if reach is None:
+            continue
+        # The cheapest grid that reaches the target, and among the shapes of that
+        # size the one that reads best.  ``reach`` only decided that the search
+        # was worth starting: it is a degenerate grid, and taking it because it
+        # reads lowest would spend cells the face does not need.
+        best = None
+        for product in range(1, total):
+            for trial in _factor_pairs(product):
+                got = measure(surf, bounds, reverse, trial[0], trial[1])
+                if got is None or got[0] > target or got[1] > cap:
+                    continue
+                if best is None or got[0] < best[2]:
+                    best = (trial[0], trial[1], got[0])
+            if best is not None:
+                break
+        if best is None:
+            continue
+        if os.environ.get("FB_DEBUG_COARSEN"):
+            print("REDIST face %d %d x %d (%.3f) -> %d x %d (%.3f)"
+                  % (ti + 1, cells[0], cells[1], here[0],
+                     best[0], best[1], best[2]), file=__import__("sys").stderr)
+        # Both directions have to be representable, not just the one that
+        # moved: a side that cannot carry its share leaves ``_grid_mesh``
+        # building a different grid from the one measured here.
+        if not all(
+            keeps(sides[side], best[axis])
+            for axis in (0, 1)
+            for side in ((2, 3) if axis == 0 else (0, 1))
+        ):
+            continue
+        for axis in (0, 1):
+            if best[axis] == cells[axis]:
+                continue
+            keys = []
+            for side in ((2, 3) if axis == 0 else (0, 1)):
+                entry = sides[side]
+                _, sizes = _side_cells(entry, best[axis])
+                for (key, _), size in zip(entry["segs"], sizes):
+                    keys.append(key)
+                    wanted[(ti, key)] = max(wanted.get((ti, key), 0), size)
+            moves.append((ti, axis, keys))
+    # Same fixed point as the coarsening: an edge only moves when every face on
+    # it moves too, and where two faces agree on a new count the larger one wins
+    # so that ``_grid_mesh`` rebuilds both sides from the same sums.
+    live = set(range(len(moves)))
+    while True:
+        drop = {
+            i for i in live
+            if any(key in extras for key in moves[i][2])
+            or any(
+                not any(
+                    j in live and moves[j][0] == other and key in moves[j][2]
+                    for j in live
+                )
+                for key in moves[i][2]
+                for other in owners.get(key, ())
+            )
+        }
+        if not drop:
+            break
+        live -= drop
+    plan = {}
+    for i in live:
+        ti, _, keys = moves[i]
+        for key in keys:
+            plan[key] = max(plan.get(key, 0), wanted[(ti, key)])
+    for key, size in plan.items():
+        counts[key] = size
+
+
+def _sync_cells(faces, counts):
+    """Read each side's cell count back from the edge counts that carry it.
+
+    ``_grid_mesh`` builds a grid from ``sides[k]["cells"]`` and refuses a side
+    whose shared samples do not match, so the two have to be the same number.
+    The edge counts are the ones the coarsening and the redistribution write, so
+    they are the truth and this is the copy.
+    """
+    for _, _, _, _, sides in faces:
+        if not sides:
+            continue
+        for entry in sides.values():
+            if entry["segs"]:
+                entry["cells"] = sum(counts[key] for key, _ in entry["segs"])
 
 
 def _grid_counts(faces, edges, policy, budget, extras=None):
@@ -5014,13 +5207,10 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
             faces, counts, edges, extras if extras is not None else {}
         )
     _coarsen(faces, counts, policy, extras if extras is not None else {})
+    _sync_cells(faces, counts)
+    _redistribute(faces, counts, policy, extras if extras is not None else {})
     _grade_trim_edges(faces, counts, edges)
-    for _, _, _, _, sides in faces:
-        if not sides:
-            continue
-        for entry in sides.values():
-            if entry["segs"]:
-                entry["cells"] = sum(counts[key] for key, _ in entry["segs"])
+    _sync_cells(faces, counts)
     estimate = 0
     for i, (surf, bounds, _, loops, sides) in enumerate(faces):
         if sides:
