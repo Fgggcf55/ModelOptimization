@@ -78,11 +78,18 @@ _TURN_PCT = float(os.environ.get("FB_TURN_PCT", 100.0))
 # How far a trim's interior may sit off the surface, in multiples of the mean
 # chord its own rim already carries.  A trim face is meshed as a real face (see
 # ``_trim_surface_mesh``), so this is BRepMesh's linear deflection.  Hull4 face
-# 24 has a 22.6 m rim in 110 segments -- 205 mm a chord -- so 0.4 asks for 82 mm,
-# which fills its 7 m2 middle with 400 triangles at a p90 of 8 mm; the sliver fan
-# it replaces missed by 106.  Below that the count climbs fast (1,421 triangles at
-# 5 mm) for a tail the rim's own chords already set at 63.6 mm.
-_TRIM_SAG = float(os.environ.get("FB_TRIM_SAG", 0.8))
+# 24 has a 22.6 m rim at 137 mm a chord, so 0.8 asks for 110 mm and 1.5 for 205.
+#
+# Nothing else in ``_trim_mesh`` sets how many triangles a trim face gets: this
+# number does.  Tightening the tolerance it is then held to bought 104 triangles
+# over the whole 6 -> 12 mm sweep (§111.1), and handing BRepMesh that tolerance
+# as its deflection -- 7.7 mm instead of 110 -- *added* 934, because BRepMesh
+# refines past the sag it is given (§111.2).  Sweeping this multiplier alone
+# (§111.3) gives 2,636 triangles at 0.8, 2,320 at 1.2, 2,280 at 1.5 and 2,320
+# again at 2.0.  The first step drops faces 24/25 from 557/564 to 409/404 while
+# their max stays 7.68 -- the rim's own chord, which no interior mesh can fix --
+# so 1.5 keeps every leaf the part still needs and nothing else.
+_TRIM_SAG = float(os.environ.get("FB_TRIM_SAG", 1.5))
 
 # How far a trim *boundary* may sit off its curve, in the same units.  This used
 # to be read straight off ``_TRIM_SAG``, which made one number answer two
@@ -4005,14 +4012,17 @@ def _trim_mesh(surf, bounds, reverse, loops, samples):
     # chord -- the error this face cannot fix, since those samples are welded to
     # the walls, so the middle may match it.  The other is the part's absolute
     # sag floor, ``_SAG_MM``: a trim face has no cell count of its own, so unlike
-    # a grid face nothing was ever holding its middle to that number.  Hull4's
-    # face 24 is a 7.1 m2 panel whose rim stands 5.0 mm off the surface; BRepMesh
-    # was handed a 109 mm deflection and filled it with a handful of plates at
-    # 15.0, where the part's worst deviation lived, and its p99 was 14.3 against
-    # a p50 of 1.4.  Reading the middle against 6 mm instead brings that face to
-    # 7.7 mm and the part to 10.8 for 120 triangles.
+    # a grid face nothing was ever holding its middle to that number.
+    #
+    # That rim figure is 1.0 of a bound, not a target: the finest the middle can
+    # usefully be, not the size it has to be.  1.5 of it lands on the sag the
+    # grid faces next door already carry at 12 deg (11.4 mm against their 10.8 on
+    # Hull4), so no trim face ends up worse than the wall it welds to, and the
+    # part goes 2,280 -> 2,150 triangles with p50 1.460 -> 1.314 (§111.3).
+    # Past it the count stops moving -- 2.0 gives 2,036 and max 15.3 -- so the
+    # spare tolerance would only show up as a ledge along the seam.
     tolerance = max(
-        float(os.environ.get("FB_TRIM_TOL", "1.0")) * _boundary_sag(surf, rings, bounds),
+        float(os.environ.get("FB_TRIM_TOL", "1.5")) * _boundary_sag(surf, rings, bounds),
         float(os.environ.get("FB_TRIM_MM", "6.0")),
         1e-3 * extent,
         1e-4,
