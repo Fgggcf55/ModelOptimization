@@ -277,6 +277,25 @@ _DENSE_CAP = float(os.environ.get("FB_DENSE_CAP", 2.0))
 # bit-identical, face 22 1.183 -> 2.687 mm.
 _STRIP_DENSE = os.environ.get("FB_STRIP_DENSE", "0") not in ("", "0")
 
+# ``_redistribute`` reshapes a grid to reach a half-millimetre cell sag, and on a
+# one-band strip that means adding rows across the strip's narrow side.  Hull4's
+# 15/31 settle at 7 x 1 -- which is MoI's own type there, seven columns along the
+# strip and one band across -- and the reshape rewrites them as 1 x 3: same count,
+# 0.434 mm instead of 1.170, and six triangles instead of fourteen.
+#
+# That is a trade against V1, not a refinement.  MoI's cell lattice is built as
+# axis-aligned uv rectangles from two interval lists (section 140.3), so a strip
+# is one band by construction and nothing in the tessellator rotates it; the
+# split direction is chosen by comparing the two directions' control-net sag and
+# a ruled direction (sag exactly zero) is never chosen (section 146).  Our own
+# settle already reads one band for the same reason -- the reshape is the only
+# step that disagrees, and it disagrees because the half-millimetre target behind
+# it is ours, not MoI's.
+#
+# ``FB_STRIP_RESHAPE=1`` restores the reshape on one-band strips, which is how the
+# numbers up to section 145 were produced.  Default is off.
+_STRIP_RESHAPE = os.environ.get("FB_STRIP_RESHAPE", "0") not in ("", "0")
+
 
 # How far a trim edge may sit from the iso line it is supposed to be, in
 # millimetres.  A pcurve fitted to a BSpline surface is an approximation: on a
@@ -5468,6 +5487,12 @@ def _redistribute(faces, counts, policy, extras):
         # reading for the other.  The cap is also what keeps a part like def 11
         # (457 grid faces of about 75 cells each) from paying for the search.
         if min(cells) < 1 or max(cells) < 2 or total < 4 or total > 64:
+            continue
+        # A strip that is already one band wide is not reshaped: adding rows
+        # across it changes the type MoI paves there (7 x 1 on Hull4's 15/31)
+        # into one it never produces, and the sag it buys is measured against a
+        # target of ours.  Section 146 has the A/B.
+        if not _STRIP_RESHAPE and min(cells) == 1:
             continue
         here = measure(surf, bounds, reverse, cells[0], cells[1])
         if here is None or here[0] <= target:
