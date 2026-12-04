@@ -258,6 +258,25 @@ _SAG_MM = float(os.environ.get("FB_SAG_MM", 6.0))
 _DENSE_K = float(os.environ.get("FB_DENSE_K", 15.0))
 _DENSE_CAP = float(os.environ.get("FB_DENSE_CAP", 2.0))
 
+# The density grading above is a *column adder*, and on a one-row strip it puts
+# columns where MoI has none: face 22/30 of Hull4 reads 21 columns from the angle
+# rule and the grading takes it to 32, while MoI's own grid there is 16 equal-arc
+# columns plus eight in-cell halvings (section 145).  A strip has no second row to
+# average the skew over -- the same argument that already ruled out placing the
+# cells non-uniformly (see above) -- so the move and the add have to be judged
+# together: whichever way a strip's columns are made non-uniform, a tensor grid
+# stops matching MoI's type (V1), and on this face the added columns buy 1.2 mm of
+# sag where the gate is 19.2.
+#
+# ``FB_STRIP_DENSE=1`` turns the grading back on for strips, which is how the
+# numbers up to section 144 were produced.  Default is off: the grading keeps
+# every key that at least one multi-row face owns, and is dropped only where
+# *every* owner is a one-band strip along that key -- the narrowest form of the
+# rule, so the plate faces (three rows) and the trim faces keep their density.
+# A/B in section 145: tris 1,778 -> 1,734, area-weighted p50/p90/p99 and max
+# bit-identical, face 22 1.183 -> 2.687 mm.
+_STRIP_DENSE = os.environ.get("FB_STRIP_DENSE", "0") not in ("", "0")
+
 
 # How far a trim edge may sit from the iso line it is supposed to be, in
 # millimetres.  A pcurve fitted to a BSpline surface is an approximation: on a
@@ -5899,6 +5918,23 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
                 # runs once and the loop only carries the result outwards.
                 graded = True
                 raised = False
+                # Which faces defend a key's density: the count a key carries is
+                # shared by every face that owns it, so a key is only a strip's if
+                # no multi-row face reads it.  Bands are the *other* axis' cells,
+                # read after the settle so they are the final geometry.
+                backs = {}
+                for _, _, _, _, sides in faces:
+                    if not sides:
+                        continue
+                    for axis, pair in ((0, (2, 3)), (1, (0, 1))):
+                        other = (0, 1) if axis == 0 else (2, 3)
+                        bands = max(
+                            [1] + [max(1, sides[o]["cells"]) for o in other]
+                        )
+                        for side in pair:
+                            for key, _ in sides[side]["segs"]:
+                                if bands > backs.get(key, 0):
+                                    backs[key] = bands
                 for key, read in density.items():
                     n = int(counts.get(key, 0))
                     # A direction that carries one or two cells has no flat
@@ -5906,6 +5942,8 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
                     # end goes 2 to 3 cells for 87 more triangles and the face
                     # beside it gains 0.2 mm.
                     if n < 4:
+                        continue
+                    if not _STRIP_DENSE and backs.get(key, 1) <= 1:
                         continue
                     grown = _dense_count(read, n)
                     if grown > n:
