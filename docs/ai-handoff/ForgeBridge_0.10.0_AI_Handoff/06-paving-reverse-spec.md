@@ -16082,3 +16082,101 @@ int、值 1/3 关掉块支路、0/2 放行。⇒ **`+0xf4` 不是计数，是算
 **别再做**：别再按「moi_lib 没有入口」推「n 在语料外」（§151.1 的 912 条里有）；别再
 把 `+0x418` 当常量 125（它是 `driver+0x30`）；别再说「A 支路不可达」而不限定主语
 （`TriangulateFaceAF` 处可达）。
+
+---
+
+### §152 三个外部来源全部排除：n 必在 NMTLib 内部
+
+> 2026-12-05 01:15（第三十六轮）。产品码**零改动**，门限逐位不动。
+
+§151 留了两个入口：① 读 `+0xf4 == 2` 的两条分支；② 在 hw 侧找
+`EquallySpacedPoints` 的调用点。本轮两个都做完了，**都是否定的**，而这个否定本身把
+搜索空间关到了一个方格里。
+
+#### 152.1 `+0xf4 == 2` 是圆角端点求值，与格子无关
+
+两处（`0x18052cac0:1049` 和 `:1349`）是同一句：
+
+```c
+if (*(int *)(this + 0xf4) == 2) {
+    lVar19 = (**(code **)(*(longlong *)pIVar25 + 0xe8))(pIVar25, &pt, 1, 1, outA, outB);
+```
+
+`:1349` 的上下文可以看清它是什么：`IwEdgeuse::GetVertexuse` → `IwCurveCache::GetCurve`
+→ `IwFilletVertex::GetPoint` 取 6 个 double 到栈上，再判 `*(param_2+0x18) != 0` 才进这个
+分支。⇒ 是**圆角/尖端顶点**的求值，进的是两个 out 数组，**不碰 u 分界**。
+
+#### 152.2 `+0xf4` 恒为 0，所以那两条分支是死代码
+
+`IwTess::IwTess`（`0x18051a060:44`）：
+
+```c
+*(undefined8 *)(this + 0xf0) = 0;      // 8 字节，覆盖 +0xf0..+0xf7，含 +0xf4
+```
+
+唯一的写入口 `IwTess::SetTessellationAlgorithm`（`0x1800e5588`）在 9,168 个函数里
+**零调用者**（`grep` 只命中定义与自身注释）。⇒ `+0xf4 = 0`，`== 2` 永不成立。
+
+**交叉印证**：`cache+0x20` 是从 `IwTess+0xf4` 抄的（`0x180522bf0:52`），所以它是 **0**；
+§137 记的「值 1/3 关掉块支路，0/2 放行」⇒ **0 = 放行**，与 §136「根上走块支路」一致。
+两条独立推算落到同一个结论。
+
+#### 152.3 hw 侧只有一个调用点，点数是硬编码
+
+全量 `decompile-all` 跑不通（15,515 函数，`unreadable_output`），`--name Curve` 也崩。
+于是绕开 Ghidra：新探针 `tests/_scratch/iat_xref.py` 直接解析 PE 的导入目录，取
+`IwBSplineCurve::EquallySpacedPoints` 的真实 IAT 槽位，再扫 `.text` 里所有
+`FF 15 disp32` 的落点。
+
+```
+idx 577  slot 0x18023C910
+control: distinct slots referenced 474, total refs 13189
+target hits 1
+caller 0x18021abc2
+```
+
+对照组（474 个槽位 / 13,189 次引用）证明扫描器是有效的，不是漏扫。**整个 hw 只调它一次**，
+在 `FUN_18021a7fc(param_1, IwAObject*, double)` 里，错误串指向 `HwTSLibTrim.cpp:0x209f`
+——**裁剪库**，不是网格库：
+
+```c
+iVar19 = 10;
+if (IwTArray<IwEdgeuse*>::GetSize(edges) < 3)
+    iVar19 = 40 / GetSize(edges);
+IwBSplineCurve::EquallySpacedPoints(this, t0, t1, iVar19 - 1, param_3, pts, NULL);
+```
+
+点数 `iVar19` 是**硬编码 10**（边用 <3 时 `40/n`），传进去的是 `iVar19 - 1`。
+
+**别把 9 当基列**：面 11/16 的基列确实是 9，但那是 9 **列**（10 个分界点），这里的
+`iVar19 - 1 = 9` 是 9 **个点**（8 段），差一个；而且这是 trim 曲线的边采样，不是面内格。
+§147 已经吃过一次「数字巧合当结论」的亏，这次只当读数记。
+
+#### 152.4 判决：三个外部来源全空，n 只能在 NMTLib 里
+
+| 模块 | 面级计数入口 | 依据 |
+|---|---|---|
+| `moi_lib` | **0** | 1,160 条导入，`IwTess*`/`BuildUVCurveGrid`/`EquallySpacedPoints` 全无（§135） |
+| `hw_nmtlib_core` | **0** | 912 条导入里唯一一条 `EquallySpacedPoints` 只被 trim 库调 1 次、点数硬编码（§152.3） |
+| `NMTLib` 的三个切分支路 | **0** | B 只给 2^-m；A 给 `L/125+1 = 76`；`BuildUVCurveGrid` 零调用者（§134/§138） |
+
+三个外壳都排除了。**n 只能由 NMTLib 内部某个我们还没读到的位置写进去**，而它既不是
+`FindTessellationSplits` 的任何一条支路，也不是 `BuildUVCurveGrid`。
+
+这是本轮真正的收获：搜索空间从「三个 dll + 可能的外部模块」缩到「**NMTLib 9,168 个
+函数里、写节点 u 分界的那一个**」。
+
+#### 152.5 下一轮入口
+
+反过来找：**不追 n，追「谁写节点的 u 方向数组」**。具体三个候选：
+
+1. `IwTessSrfCache` 的哪个字段存 u 分界（`+0x630` 结构里，`+0x400..+0x428` 是容差，
+   剩下的是数组与树），找到字段后反查写点。
+2. `AddQuadBoundaries`（`0x18051a920`）遍历叶子时，叶子的 u 边界是不是此时才被**改写**
+   成等弧长（§124 说它按叶子逐个 `CreateRectangle`）。
+3. `IwTess::SmoothPolygons`（`0x18053f340:445–447`，调用点 `0x18051a920:1348`）在
+   `IwTess+0x3c == 0` 时执行——它是**生成后移动顶点**，比「生成时决定 n」更可疑：
+   如果它把顶点挪到等弧长处，那 11 列就是「先有别的格数、后被抹成等弧长」。
+
+**别再做**：别再猜「n 在 hw 或 moi_lib」（§152.4 已三面排除）；别把 `+0xf4` 当开关去试
+（它恒 0，setter 零调用者）；别把 `iVar19-1 = 9` 当基列 9（一个是点、一个是列）。
