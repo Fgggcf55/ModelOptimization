@@ -41,3 +41,12 @@
 | `plateG-match.png` | 早期脚本 | 完全对上的那块板（08 备份里的正例） |
 | `wire-ngons.png` | 早期脚本 | n-gon 布线导出效果 |
 | `nauo1-desk.png` | 截图 | 桌面版跑 NAUO1 的界面留证 |
+
+## 五、逆向第 33 轮：14/19 的列位置（`06 §149`）
+
+| 图 | 脚本 | 内容与关键数字 |
+|---|---|---|
+| `compare-33-columns-14-19.png` | `fig_r33.py` | 三条刻度共用 u 轴：MoI 8 点 / 7 格（步长 0.50794/7 = 130 mm）、我们改前 9 点 / 8 格、改后 8 点 / 7 格。红点全落在蓝点正中 ⇒ 实测 66.5 mm = 半个格。下方记 7×1 垂度 0.387 已过 0.5、倾斜 45.40° 被旧上限 45.0° 拒，而 MoI 自己发到 69.33° ⇒ `FB_REDIST_CAP` 45 → 70 |
+| `compare-33-whole-hull4.png` | `pair_view.py` → 叠字 | 同一视角上下并排：上 ForgeBridge 1,748 三角 / 1,547 顶点，下 MoI 1,530 多边形（导出 n-gon），面数比 1.14×（门限 1.25×） |
+
+`compare-33-whole-hull4.png` 由 `pair_view.py now9.glb plan 1000` 出图后叠加标签；`now9.glb` 用 `ours9.py 9 now9` 按当前默认重建（1,748 三角）。
