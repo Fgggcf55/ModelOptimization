@@ -5435,9 +5435,18 @@ def _redistribute(faces, counts, policy, extras):
     The trade is shading, and it is paid openly.  One column across the fan
     reads 26 deg of facet tilt where sixteen read 0.5.  That is what the export
     itself shows on 13 (25.8), and less than the 61 it shows on 14, so the cap
-    is the export's level (``FB_REDIST_CAP``, 45 deg) and not the policy angle:
+    is the export's level (``FB_REDIST_CAP``, 70 deg) and not the policy angle:
     holding 12 deg on a 0.6 m2 strip costs fifteen times the triangles for a
     smoothness nothing else in the part has.
+
+    The cap used to read 45 and that was still too tight: 14/19 want MoI's seven
+    columns, seven reads sag 0.387 (the export's own reading on those faces) but
+    tilts 45.40 -- four tenths over a cap that the sentence above already meant to
+    sit at the export's level.  ``moi_tilt.py`` measures what MoI actually ships
+    on this part: 69.33 deg at worst (face 14), 64.06 (19), 31.72 (18), 30.56 (13).
+    The cap is now above all of them, so it refuses only grids MoI never
+    produces; the sag target still does the choosing (at 5 x 1 face 14 reads 0.753
+    and is refused there, not by the tilt).
 
     The target is the reading the export reaches on the same faces, half a
     millimetre (``FB_REDIST_MM``) -- MoI reads 0.39-0.42 there.  Every accepted
@@ -5449,7 +5458,7 @@ def _redistribute(faces, counts, policy, extras):
     if os.environ.get("FB_NO_COARSEN") or os.environ.get("FB_NO_REDIST"):
         return
     target = float(os.environ.get("FB_REDIST_MM", "0.5"))
-    cap = max(float(policy[0]), float(os.environ.get("FB_REDIST_CAP", "45.0")))
+    cap = max(float(policy[0]), float(os.environ.get("FB_REDIST_CAP", "70.0")))
     owners = {}
     for ti, (_, _, _, loops, _) in enumerate(faces):
         for loop in loops:
