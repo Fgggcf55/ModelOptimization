@@ -5205,6 +5205,16 @@ def _coarsen(faces, counts, policy, extras):
     # MoI's 0.75 at 34 triangles, and dropping straight to 16 columns would read
     # 4.53, a face worse than MoI's at half its triangles.
     limit = 0.5 * _SAG_MM
+    # How far one hand-back steps.  Halving is the historical staircase, and it can
+    # only land on the settle value divided by a power of two -- so a face whose
+    # settle reads 16 comes out 8 or 4, never 9 or 7, while MoI's own counts on the
+    # deck strips are 9 and 7 (§143).  ``FB_COARSEN_STEP=1`` walks one cell at a
+    # time instead, and ``FB_COARSEN_MM`` overrides the floor; both are off by
+    # default because the floor is what the deviation gates are held with.
+    _override = os.environ.get("FB_COARSEN_MM")
+    if _override:
+        limit = float(_override)
+    _one = os.environ.get("FB_COARSEN_STEP", "") == "1"
 
     # First pass: what each face would hand back.  Nothing is written yet, because
     # an edge belongs to more than one face and a count one face does not need
@@ -5230,7 +5240,7 @@ def _coarsen(faces, counts, policy, extras):
         for axis in (1, 0):
             while cells[axis] > 1:
                 trial = list(cells)
-                trial[axis] = cells[axis] - cells[axis] // 2
+                trial[axis] = cells[axis] - (1 if _one else cells[axis] // 2)
                 try:
                     sag, tilt = _cell_measure(
                         surf, bounds, reverse, trial[0], trial[1]
