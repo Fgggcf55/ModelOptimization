@@ -210,17 +210,17 @@
     {
       "check": "loft.has_triangles",
       "ok": true,
-      "detail": "10"
+      "detail": "92"
     },
     {
       "check": "loft.not_more_than_base",
       "ok": true,
-      "detail": "10 > 1160"
+      "detail": "92 > 1160"
     },
     {
       "check": "loft.export_matches_variant",
       "ok": true,
-      "detail": "got=10 want=10"
+      "detail": "got=92 want=92"
     },
     {
       "check": "loft.fbx_structure",
@@ -235,17 +235,17 @@
     {
       "check": "loft.cad_faces_covered",
       "ok": true,
-      "detail": "{'angle_deg': 60.0, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': None, 'budget_adjusted': False, 'target_unreachable': False, 'grid_faces': 5, 'plane_faces': 0, 'lightest_step_deg': 60.0, 'lightest_triangles': 10, 'steps_tried_deg': [0.0, 60.0, 90.0]}"
+      "detail": "{'angle_deg': 6.0, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': None, 'budget_adjusted': False, 'target_unreachable': False, 'grid_faces': 5, 'plane_faces': 0, 'angle_refined_from_deg': 12.0, 'angle_refined_by': 'a face could not be triangulated at the requested step'}"
     },
     {
       "check": "loft.cad_angle_recorded",
       "ok": true,
-      "detail": "{'angle_deg': 60.0, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': None, 'budget_adjusted': False, 'target_unreachable': False, 'grid_faces': 5, 'plane_faces': 0, 'lightest_step_deg': 60.0, 'lightest_triangles': 10, 'steps_tried_deg': [0.0, 60.0, 90.0]}"
+      "detail": "{'angle_deg': 6.0, 'small_mm': 0.0, 'rough_angle_deg': 35.0, 'slider_angle_deg': None, 'budget_adjusted': False, 'target_unreachable': False, 'grid_faces': 5, 'plane_faces': 0, 'angle_refined_from_deg': 12.0, 'angle_refined_by': 'a face could not be triangulated at the requested step'}"
     },
     {
       "check": "loft.budget_respected",
       "ok": true,
-      "detail": "10 > 118"
+      "detail": "92 > 118"
     },
     {
       "check": "plate_holes.has_triangles",
@@ -428,7 +428,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.59
+      "export_seconds": 0.45
     },
     "cylinder.budget": {
       "budget": 26,
@@ -463,7 +463,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.64
+      "export_seconds": 0.47
     },
     "sphere.budget": {
       "budget": 187,
@@ -498,7 +498,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.62
+      "export_seconds": 0.47
     },
     "cone.budget": {
       "budget": 56,
@@ -533,7 +533,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.7
+      "export_seconds": 0.47
     },
     "torus": {
       "route": "cad",
@@ -565,7 +565,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.64
+      "export_seconds": 0.47
     },
     "slot.budget": {
       "budget": 27,
@@ -600,17 +600,17 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.67
+      "export_seconds": 0.47
     },
     "loft": {
       "route": "cad",
       "cad_faces": 5,
       "base": 1160,
-      "triangles": 10,
-      "vertices": 14,
-      "ratio_actual": 0.0086,
+      "triangles": 92,
+      "vertices": 77,
+      "ratio_actual": 0.0793,
       "surface_parameters": {
-        "angle_deg": 60.0,
+        "angle_deg": 6.0,
         "small_mm": 0.0,
         "rough_angle_deg": 35.0,
         "slider_angle_deg": null,
@@ -618,13 +618,8 @@
         "target_unreachable": false,
         "grid_faces": 5,
         "plane_faces": 0,
-        "lightest_step_deg": 60.0,
-        "lightest_triangles": 10,
-        "steps_tried_deg": [
-          0.0,
-          60.0,
-          90.0
-        ]
+        "angle_refined_from_deg": 12.0,
+        "angle_refined_by": "a face could not be triangulated at the requested step"
       },
       "cad_fallback": null,
       "scope": {
@@ -637,7 +632,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.58
+      "export_seconds": 0.48
     },
     "plate_holes.budget": {
       "budget": 125,
@@ -672,7 +667,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.64
+      "export_seconds": 0.52
     },
     "shell_box": {
       "route": "mesh",
@@ -693,7 +688,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.64
+      "export_seconds": 0.45
     },
     "fillet_box.budget": {
       "budget": 52,
@@ -728,7 +723,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.61
+      "export_seconds": 0.48
     },
     "routes": {
       "box": "mesh",
@@ -826,5 +821,5 @@
   ],
   "passed": 81,
   "failed": 0,
-  "seconds": 206.15
+  "seconds": 184.31
 }

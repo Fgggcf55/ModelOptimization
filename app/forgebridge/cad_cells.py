@@ -277,6 +277,18 @@ _DENSE_CAP = float(os.environ.get("FB_DENSE_CAP", 2.0))
 # bit-identical, face 22 1.183 -> 2.687 mm.
 _STRIP_DENSE = os.environ.get("FB_STRIP_DENSE", "0") not in ("", "0")
 
+# A direction that is *ruled* needs one cell and no more, whatever its normals
+# do.  The twelve-degree rule reads how fast the normal turns between two
+# samples; on a ruled surface that is not a chord error at all.  Hull4's faces
+# 23/26/27/28 are degree 1 in v: each v line is straight to 0.000001 mm, yet the
+# normal swings 33 deg along it at u_min because dP/du itself changes from one
+# end of the line to the other.  The angle rule spent three rows chasing that
+# twist; MoI paves all four faces one row.  The reading is in millimetres and is
+# deliberately tiny: a direction that stands 1 um off its own chord is exact for
+# any purpose here, and one that does not is left to the rules below.
+_RULED_ROWS = int(float(os.environ.get("FB_RULED_ROWS", "2") or 0))
+_RULED_MM = float(os.environ.get("FB_RULED_MM", "0.001"))
+
 # ``_redistribute`` reshapes a grid to reach a half-millimetre cell sag, and on a
 # one-band strip that means adding rows across the strip's narrow side.  Hull4's
 # 15/31 settle at 7 x 1 -- which is MoI's own type there, seven columns along the
@@ -1108,6 +1120,29 @@ def _sag_floor(measure, n, budget, tag=-1, axis=-1, fraction=0.0, floor=0.0):
         grown = min(budget, max(n + 1, int(math.ceil(n * math.sqrt(ratio)))))
         n = min(grown, 3 * entry)
     return n
+
+
+def _ruled(surf, bounds, axis, fractions=(0.0, 0.5, 1.0), samples=16):
+    """Worst chord deviation of the iso-curves along ``axis``, in metres.
+
+    ``None`` when the axis carries no extent to read.  A direction whose every
+    iso-curve is a straight line comes back at zero, and a cell there is exact
+    however long it is -- which is the one thing the angle rule cannot tell,
+    because the normal turns across a ruled strip even though the surface does
+    not bend (see ``_RULED_ROWS``).
+    """
+    worst = 0.0
+    read = False
+    for fraction in fractions:
+        curve, a, b = _iso(surf, bounds, axis, fraction)
+        if b - a <= 0.0:
+            continue
+        ts = np.linspace(a, b, samples + 1)
+        pts = np.asarray([[float(x) for x in curve.Value(float(t)).Coord()] for t in ts])
+        chord = pts[0] + np.linspace(0.0, 1.0, samples + 1)[:, None] * (pts[-1] - pts[0])
+        worst = max(worst, float(np.linalg.norm(pts - chord, axis=1).max()))
+        read = True
+    return worst if read else None
 
 
 def _axis_count(surf, bounds, axis, policy, budget, tag=-1, bands=1):
@@ -5816,6 +5851,38 @@ def _sync_cells(faces, counts):
                 entry["cells"] = sum(counts[key] for key, _ in entry["segs"])
 
 
+def _collapse_ruled(faces, counts, target=1):
+    """Give one cell to a direction the surface only slides along.
+
+    MoI paves Hull4's faces 22/23/26/27/28 as a single row of columns: every
+    polygon there spans the whole v range, 13 to 17 of them along u.  We were
+    giving those four 22x3 -- 132 triangles where MoI spends 55 -- because the
+    angle rule reads the *normal* turn across v, and on a ruled strip the normal
+    turns 33 deg while the surface itself does not bend: each v line is straight
+    to 0.000001 mm (``_ruled``).  Three rows bought nothing at all.
+
+    Deliberately not applied when the other direction is ruled too: a surface
+    straight both ways is a plane, MoI paves it by size (faces 15/31: seven
+    columns), and that count is not an accuracy reading we should overrule.  It
+    runs after ``_redistribute`` on purpose: face 13's six columns come out of
+    that stage trading cells against its eight rows, so collapsing the rows
+    earlier leaves the face at one cell.
+    """
+    for surf, bounds, _, _, sides in faces:
+        if not sides:
+            continue
+        for axis in (0, 1):
+            ruled = _ruled(surf, bounds, axis)
+            other = _ruled(surf, bounds, 1 - axis)
+            if ruled is None or ruled > _RULED_MM / 1000.0:
+                continue
+            if other is None or other <= _RULED_MM / 1000.0:
+                continue
+            for side in ((2, 3) if axis == 0 else (0, 1)):
+                for key, _ in sides[side]["segs"]:
+                    counts[key] = min(counts.get(key, 1), target)
+
+
 def _grid_counts(faces, edges, policy, budget, extras=None):
     if extras is not None:
         extras.clear()
@@ -6009,6 +6076,9 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
     _coarsen(faces, counts, policy, extras if extras is not None else {})
     _sync_cells(faces, counts)
     _redistribute(faces, counts, policy, extras if extras is not None else {})
+    if _RULED_ROWS:
+        _collapse_ruled(faces, counts, _RULED_ROWS)
+        _sync_cells(faces, counts)
     _grade_trim_edges(faces, counts, edges)
     _sync_cells(faces, counts)
     if _GRID_SAG > 0.0:
