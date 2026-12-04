@@ -4230,6 +4230,150 @@ def _curve_deviation(shared, adaptor):
     return worst
 
 
+def _follow_params(surf, bounds, axis, side, params, edge):
+    """The mid-line column parameters written onto the CAD edge that bounds them.
+
+    A cell in MoI's own export is an axis-aligned uv rectangle (`06` §140.5), so
+    the u value of a column is the same at every v -- the edge carries the
+    mid-line's numbers, not an equal-arc division of its own length.  Face 12 is
+    the measured case: its nine u values are the mid-line equal-arc set to 1e-5
+    in parameter, while equal-arc *along the edge* would give 0.1250 instead of
+    0.1294 (`06` §140.3, 7.4 mm apart in space).
+
+    The numbers live in the surface's parameter space and the edge in its own, so
+    each mid-line column is evaluated on the surface at the edge's boundary row
+    and projected onto the edge curve.  Returns the interior edge parameters, or
+    None when the projection is not usable (a project that fails, a degenerate
+    edge, an order that cannot be kept).
+    """
+    from OCP.GeomAPI import GeomAPI_ProjectPointOnCurve
+
+    if axis == 0:
+        us, vs = np.asarray(params, float), np.full(len(params), bounds[side])
+    else:
+        us, vs = np.full(len(params), bounds[side]), np.asarray(params, float)
+    points = _surface_points(surf, us, vs, False)[0]
+    curve = BRepAdaptor_Curve(TopoDS.Edge_s(edge))
+    first, last = curve.FirstParameter(), curve.LastParameter()
+    geometry = curve.Curve().Curve()
+    ts = []
+    for point in points:
+        projection = GeomAPI_ProjectPointOnCurve(gp_Pnt(*point), geometry, first, last)
+        if not projection.NbPoints():
+            return None
+        ts.append(float(projection.LowerDistanceParameter()))
+    # The two ends are the CAD vertices themselves, which `_edge_samples` writes
+    # from the topology and which must stay first and last.
+    inner = np.sort(np.asarray(ts[1:-1], float))
+    span = last - first
+    if len(inner) != len(params) - 2:
+        return None
+    if np.any(inner <= first + 1e-9 * span) or np.any(inner >= last - 1e-9 * span):
+        return None
+    # The projected set has to stay ordered the same way as the columns, or the
+    # boundary chain would fold back on itself.
+    if np.any(np.diff(inner) <= 0.0):
+        return None
+    return inner.tolist()
+
+
+def _edge_follow(faces, edges, counts, extras):
+    """Let a face with no interior row put its mid-line columns on its edges.
+
+    Measured before writing this (`tests/_scratch/edge_owner.py`, `06` §141):
+    MoI carries **one** sample set per CAD edge and both faces on it use that set
+    -- on all 41 two-face edges every vertex near the edge is used by both
+    faces.  Our samples are already one array per edge, so the structure matches;
+    what differs is *where* the points sit.  On a plate edge MoI's set is the
+    union of the two faces' column crossings (edge 70: 28 points for a 15-column
+    and a 13-column face), which a single tensor grid cannot reproduce.  On a
+    one-row face it is exactly that face's mid-line columns (§140.3).
+
+    So the rule this writes is deliberately narrow: a face with one cell across
+    the edge has no interior row to fall back on -- both of its rows are the
+    boundary -- so both rows must carry the same columns, and the columns it
+    computes are the mid-line ones.  A face with two or more rows across is left
+    alone: it has interior rows, its boundary may legitimately be denser, and
+    MoI's union behaviour there has no single answer to copy.
+
+    `FB_EDGE_FOLLOW` empty = on (verified in §141.5: the seven gates do not move
+    and face 12/17's V2 goes 7.379 -> 0.003 mm); ``0`` turns it off.  First face
+    wins, so the result does not depend on which side is settled first: the face
+    order is the CAD face order, which is stable.
+    """
+    mode = os.environ.get("FB_EDGE_FOLLOW", "")
+    if mode == "0":
+        return 0
+    seen = set()
+    followed = {}
+    for surf, bounds, rev, loops, sides in faces:
+        if not sides:
+            continue
+        for axis, pair in ((0, (2, 3)), (1, (0, 1))):
+            across = max(1, sides[0 if axis == 0 else 2]["cells"])
+            if across != 1:
+                continue
+            n = max(1, sides[pair[0]]["cells"])
+            if n < 2:
+                continue
+            curve, a, b = _iso(surf, bounds, axis, 0.5)
+            params = _parameters(curve, n, a, b)
+            for side in pair:
+                entry = sides[side]
+                if len(entry["segs"]) != 1 or entry["pole"]:
+                    continue
+                key = entry["segs"][0][0]
+                if key in seen or counts.get(key) != n:
+                    continue
+                seen.add(key)
+                ts = _follow_params(
+                    surf, bounds, axis, side, params, edges.FindKey(key)
+                )
+                if ts is not None:
+                    followed[key] = ts
+    for key, ts in followed.items():
+        extras[key] = ts
+    # Every face on a followed edge has to know: its own row is no longer its own
+    # equal-arc division, so `_grid_mesh` must check that the points lie on the
+    # boundary curve instead of matching them one-for-one.  The neighbour is not
+    # an owner and does not get a vote -- it inherits the edge's points, which is
+    # what MoI does too (one sample set per edge, used by both faces).
+    for _, _, _, _, sides in faces:
+        if not sides:
+            continue
+        for entry in sides.values():
+            for key, _ in entry["segs"]:
+                if key in followed:
+                    entry["follow"] = True
+    if os.environ.get("FB_WIRE_DEBUG") and followed:
+        print("[follow] %d edges carry their face's mid-line columns" % len(followed),
+              file=__import__("sys").stderr)
+    return len(followed)
+
+
+def _surface_deviation(surf, points):
+    """Worst distance from a set of points to the face's own surface.
+
+    Used for a followed side (`_edge_follow`).  The points there are mid-line
+    columns projected onto the CAD edge, so they are on the edge by construction;
+    what has to be verified is that the edge they were projected onto is this
+    face's surface, which is the question the point-by-point check used to answer
+    and cannot any more.  Asking the iso curve is not an option here: on face 22
+    the v = v0 iso does not span the side at all (twelve of its 33 shared points
+    project onto nothing), so the curve would report a gap that is not there.
+    """
+    from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
+
+    geometry = surf.Surface().Surface()
+    worst = 0.0
+    for point in points:
+        projection = GeomAPI_ProjectPointOnSurf(gp_Pnt(*point), geometry)
+        if not projection.NbPoints():
+            return np.inf
+        worst = max(worst, projection.LowerDistance())
+    return worst
+
+
 def _grid_mesh(surf, bounds, reverse, sides, samples):
     nv, nu = sides[0]["cells"], sides[2]["cells"]
     axes = []
@@ -4289,11 +4433,18 @@ def _grid_mesh(surf, bounds, reverse, sides, samples):
         tolerance = max(1e-5, np.linalg.norm(np.ptp(shared, axis=0)) * 1e-7)
         # A side split into several trim edges cannot be compared point by point,
         # so verify that every shared CAD point lies on the analytic iso curve.
-        if len(entry["segs"]) == 1:
+        # A followed side (`_edge_follow`) is in the same position for a different
+        # reason: its points are the mid-line columns projected onto the edge, so
+        # they are not this side's equal-arc positions and a point-by-point
+        # difference would read the 7 mm the two rules disagree by as a gap in the
+        # surface.  What still has to hold is that they sit on the boundary curve.
+        if len(entry["segs"]) == 1 and not entry.get("follow"):
             error = np.linalg.norm(points - shared, axis=1)
             if ends:
                 error = np.delete(error, ends)
             error = error.max() if len(error) else 0.0
+        elif entry.get("follow"):
+            error = _surface_deviation(surf, shared)
         else:
             error = _curve_deviation(shared, curve)
         if error > tolerance:
@@ -4303,7 +4454,9 @@ def _grid_mesh(surf, bounds, reverse, sides, samples):
             # shared CAD samples either way, so a disagreement this small is the
             # surface's, not the rebuild's; anything wider is a real gap.
             if error > ISO_FIT:
-                raise UnsupportedSurface("shared edge disagrees with the CAD surface")
+                raise UnsupportedSurface(
+                    "shared edge disagrees with the CAD surface: side %d, %.3e mm%s"
+                    % (k, error, ", followed" if entry.get("follow") else ""))
             if os.environ.get("FB_WIRE_DEBUG"):
                 print(
                     "[grid] side %d%s: worst %.3e, taken as the surface's own fit"
@@ -5433,6 +5586,7 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
             continue
         for entry in sides.values():
             entry["cells"] = 0
+            entry.pop("follow", None)
     counts = {}
     for key in range(1, edges.Size() + 1):
         edge = TopoDS.Edge_s(edges.FindKey(key))
@@ -5599,6 +5753,12 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
             faces, counts, extras if extras is not None else {}, _GRID_SAG, policy[0]
         )
         _sync_cells(faces, counts)
+    if extras is not None:
+        # Last, because every step above may write the same `extras` slots with
+        # its own explicit parameters (paving crossings, coarsening, sag).  A
+        # followed side replaces those rather than merging with them: the count
+        # has to stay `counts[key]`, and a merged list would not.
+        _edge_follow(faces, edges, counts, extras)
     estimate = 0
     for i, (surf, bounds, _, loops, sides) in enumerate(faces):
         if sides:

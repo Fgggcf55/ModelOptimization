@@ -59,8 +59,13 @@ STORE = Path("tests/runs/hull4/out/USSnathonjames01assem.glb.cad")
 doc, label = cad_source.read_definition(STORE / ("%d.xbf" % IDENT))
 shape = XCAFDoc_ShapeTool.GetShape_s(label)
 faces, edges = C._faces(shape, tolerant=True)
-counts, est = C._grid_counts(faces, edges, (ANGLE, 0.0, 35.0), 480000, {})
-samples = {k: C._edge_samples(edges.FindKey(k), n, None) for k, n in counts.items()}
+extras = {}
+counts, est = C._grid_counts(faces, edges, (ANGLE, 0.0, 35.0), 480000, extras)
+# Pass `extras` through: a side can carry explicit parameters (paving crossings,
+# or `FB_EDGE_FOLLOW` mid-line columns), and a probe that drops them measures a
+# grid the product does not build.
+samples = {k: C._edge_samples(edges.FindKey(k), n, extras.get(k))
+           for k, n in counts.items()}
 
 # --- our mesh, per face ------------------------------------------------------
 ours = {}

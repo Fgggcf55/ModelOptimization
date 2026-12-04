@@ -26,8 +26,9 @@ for ident in DEFS:
     doc, label = cad_source.read_definition(STORE / ("%d.xbf" % ident))
     shape = XCAFDoc_ShapeTool.GetShape_s(label)
     faces, edges = C._faces(shape, tolerant=True)
-    counts, est = C._grid_counts(faces, edges, (ANGLE, 0.0, 35.0), 480000, {})
-    samples = {k: C._edge_samples(edges.FindKey(k), n, None) for k, n in counts.items()}
+    extras = {}
+    counts, est = C._grid_counts(faces, edges, (ANGLE, 0.0, 35.0), 480000, extras)
+    samples = {k: C._edge_samples(edges.FindKey(k), n, extras.get(k)) for k, n in counts.items()}
     total = 0
     for i, (surf, bounds, rev, loops, sides) in enumerate(faces):
         if sides:

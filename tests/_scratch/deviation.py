@@ -30,8 +30,9 @@ STORE = Path("tests/runs/hull4/out/USSnathonjames01assem.glb.cad")
 doc, label = cad_source.read_definition(STORE / ("%d.xbf" % IDENT))
 shape = XCAFDoc_ShapeTool.GetShape_s(label)
 faces, edges = C._faces(shape, tolerant=True)
-counts, est = C._grid_counts(faces, edges, (ANGLE, 0.0, 35.0), 480000, {})
-samples = {k: C._edge_samples(edges.FindKey(k), n, None) for k, n in counts.items()}
+extras = {}
+counts, est = C._grid_counts(faces, edges, (ANGLE, 0.0, 35.0), 480000, extras)
+samples = {k: C._edge_samples(edges.FindKey(k), n, extras.get(k)) for k, n in counts.items()}
 
 
 def gap(surf, pts):
