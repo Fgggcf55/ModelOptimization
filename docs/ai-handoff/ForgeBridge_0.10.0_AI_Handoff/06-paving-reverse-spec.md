@@ -15974,3 +15974,111 @@ BRepMesh」两套判据解耦的架构（`cad_cells.py:4157` 的 docstring 写�
 （而不是反推值）；若它和我一样是 0.27，那 18 段只能来自它的面内格，21/29 就该按架构差结案。
 
 其余照旧：21/29 之外只剩 **三天总结**（12-06 17:30）。
+
+---
+
+### §151 基列数 n 的入口：hw 侧有一条带 n 的导入，但 11 不在任何一条支路上
+
+> 2026-12-05 00:55（第三十五轮）。产品码**零改动**，门限逐位不动。
+
+§134–§138 把 n 的结论推到「NMTLib 内没有入口、moi_lib 侧 1,160 条导入全是曲线级」。
+本轮换两条没走过的路：① 查 **`hw_nmtlib_core`** 的 912 条导入（§135 只查了 moi_lib，
+没查 hw 自己）；② 把 `cache+0x418` 的出处闭合，逐位验证 A 支路到底可不可达。
+
+#### 151.1 `hw_nmtlib_core` 显式导入了带点数参数的等弧长取点
+
+`export-receptacle/imports_hw_nmtlib_core_from_NMTLib.txt`：
+
+```
+?EquallySpacedPoints@IwBSplineCurve@@QEBAJNNKNPEAV?$IwTArray@VIwVector3d@@@@PEAV?$IwTArray@N@@@Z
+```
+
+`NNKN` 解出来是 `(double, double, ulong, double)`，第 3 个参数就是**点数 n**。实现
+（`NMTLib 0x18013a2fc`）开头 `if (param_3 < 2)` 的特判证实这一点。
+
+§135 的「moi_lib 侧没有计数入口」只覆盖 1,160 条，**hw 侧这 912 条里有一条**。所以
+「n 一定不在调用方」这个判断，本轮撤回一半：至少有**一个**带 n 的面级候选在 hw 手里。
+
+`analyze` 报 hw 有 **15,515** 个函数。全量 `decompile-all` **失败**（2m45s 后
+`execution_failure: unreadable_output`，只落 50 个文件，`cleanup: incomplete`）⇒
+这条路不能一次跑完，下一轮改用 `--name`/`--address-start/--address-end` 分批（每批 ≤500），
+或从 IAT 槽位反查引用。**本轮不给 hw 侧的结论**，只记下这条导入存在。
+
+#### 151.2 `cache+0x418` 不是常量，是 `driver+0x30`
+
+`CreateFaceTessCache`（`0x180522bf0:41–51`）构造 `IwTessSrfCache` 的实参：
+
+| 缓存字段 | ← 驱动字段 | 含义 | 导出侧值 |
+|---|---|---|---|
+| `+0x400` | `driver+0x20` | 弦高 | **0** |
+| `+0x408` | `driver+0x28 × π/180` | 角度（度→弧度） | **12°** |
+| `+0x418` | `driver+0x30` | **MaxEdgeLength** | **125** |
+| `+0x420` | `driver+0x38` | 最小边长 | 0 |
+| `+0x428` | `driver+0x40` | 合并步长 / 面积下限 | **1e-4** |
+| `+0x410` | `driver+0x48` | （§135 记为 `+0x48`） | 0 |
+
+注意 `+0x410` 拿的是 **param_9**（最后一个），不是 `+0x48` 的顺位第一个——构造函数里
+`+0x410 = param_9`、`+0x418 = param_6`，顺序是打乱的（`0x18051a290:28–32`）。
+§133 只读到 `+0x418 = 125`、`+0x428 = 1e-4` 两个值，本轮补全六个字段的对应。
+
+#### 151.3 A 支路的守卫，与四个调用点
+
+`IwSurface::FindTessellationSplits(paramType, extent, p3, p4, p5, p6, out)` 的 A 支路守卫是：
+
+```c
+if (((0.0 < param_5) && (param_3 == 0.0)) && (param_4 == 0.0))
+```
+
+A 支路里对**五条等参线**（`i/5.0`, i=0..4）各求一次：
+
+```c
+n = (ulong)(lineLength / param_5 + 1.0);
+IwBSplineCurve::EquallySpacedPoints(curve, t0, t1, n, lineLength / 1000.0, NULL, &out);
+```
+
+全语料只有四个调用点（`grep FindTessellationSplits`）：
+
+| 调用点 | 名字 | 实参 (p3,p4,p5,p6) | 走哪条 |
+|---|---|---|---|
+| `0x18049b67c:124/134` | `IwSurfaceCache::SubdivideByBlock` | `(driver+0x20=0, 12°, 125, 跨度×1e-4)` | **B**（p4≠0） |
+| `0x180549490:105/111` | `IwTess::TriangulateFaceAF` | `(0.0, 0.0, cache+0x418=125, 0.0)` | **A** |
+| `0x180523f10:171/225` | `IwTess::FindIsoLineSplits` | 见 §139（叶子投影 / 125 等距两条） | 视 `IwTess+0x3c` |
+
+**所以 §137 的「A 支路不可达」只对块支路成立**。`TriangulateFaceAF` 传的是 `(0,0,125,0)`，
+守卫三个条件全满足，A 支路在**三角化阶段**是活的。这一条要改 §137 的措辞。
+
+#### 151.4 判决：11 不来自任何一条支路
+
+面 23/27 的 u 中线长 9,383 mm，实测基列 11 列。三个候选：
+
+| 来源 | 该来源能给的 n | 与 11 的关系 |
+|---|---|---|
+| B 支路（块支路必经） | 参数 2^-m ⇒ **1/2/4/8/16/32** | 11 不是 2 的幂 ⇒ **不可能** |
+| A 支路（`TriangulateFaceAF`） | `9383/125 + 1` = **76** | 差 6.9 倍 ⇒ **不可能** |
+| 实测 | 11（弧长 k/11，残差 0.009 mm） | 出处不明 |
+
+两条支路都被排除。所以 n **既不是块支路给的、也不是三角化辅助线的副产物**，而是第三个
+位置写进去的。这把 §138 的「n 由 moi_lib 侧给」改判为「**n 在语料内，但不在已读的切分
+路径上**」——不是找不到文件，是走错了函数。
+
+#### 151.5 新线索：算法类型是一个枚举
+
+`IwTess::SetTessellationAlgorithm(IwTessAlgorithmType)`（`0x1800e5588`，整个函数体就是
+`this+0xf4 = param_1`），另有 `IwSurfaceCache::SetTessellationAlgorithm`（`0x180019dc0`）。
+`OutputFacePolygons`（`0x18052cac0`）在 `:1049` 和 `:1349` 两处判 `this+0xf4 == 2`。
+
+`cache+0x20` 正是从 `IwTess+0xf4` 抄来的（`0x180522bf0:52`），而 §137 已证它是个 4 字节
+int、值 1/3 关掉块支路、0/2 放行。⇒ **`+0xf4` 不是计数，是算法枚举；`==2` 那条分支
+至今没读过。** 这是下一轮最便宜的一刀。
+
+#### 151.6 下一轮入口
+
+1. **`+0xf4 == 2` 的两条分支**（`0x18052cac0:1049/:1349`）——只读代码，不需要新二进制。
+2. **hw 侧分批反编译**（全量一次跑不通，见 151.1）：先 `--name Tess` / `--name Polygon`
+   / `--name Subdivide`，再按 `--address-start/--address-end` 扫区间，grep
+   `EquallySpacedPoints` 的调用点，判它的 n 是曲线路径（边界）还是面路径（基列）。
+3. 三天总结（12-06 17:30）。
+
+**别再做**：别再按「moi_lib 没有入口」推「n 在语料外」（§151.1 的 912 条里有）；别再
+把 `+0x418` 当常量 125（它是 `driver+0x30`）；别再说「A 支路不可达」而不限定主语
+（`TriangulateFaceAF` 处可达）。
