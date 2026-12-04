@@ -428,7 +428,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.69
+      "export_seconds": 0.77
     },
     "cylinder.budget": {
       "budget": 26,
@@ -463,7 +463,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.69
+      "export_seconds": 0.75
     },
     "sphere.budget": {
       "budget": 187,
@@ -498,7 +498,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.7
+      "export_seconds": 0.78
     },
     "cone.budget": {
       "budget": 56,
@@ -533,7 +533,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.66
+      "export_seconds": 0.78
     },
     "torus": {
       "route": "cad",
@@ -565,7 +565,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.61
+      "export_seconds": 0.86
     },
     "slot.budget": {
       "budget": 27,
@@ -600,7 +600,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.62
+      "export_seconds": 0.75
     },
     "loft": {
       "route": "cad",
@@ -637,7 +637,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.67
+      "export_seconds": 0.7
     },
     "plate_holes.budget": {
       "budget": 125,
@@ -672,7 +672,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.62
+      "export_seconds": 0.72
     },
     "shell_box": {
       "route": "mesh",
@@ -693,7 +693,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.62
+      "export_seconds": 0.73
     },
     "fillet_box.budget": {
       "budget": 52,
@@ -728,7 +728,7 @@
         "computed": 1,
         "reused": 0
       },
-      "export_seconds": 0.69
+      "export_seconds": 0.75
     },
     "routes": {
       "box": "mesh",
@@ -826,5 +826,5 @@
   ],
   "passed": 81,
   "failed": 0,
-  "seconds": 211.55
+  "seconds": 231.85
 }
