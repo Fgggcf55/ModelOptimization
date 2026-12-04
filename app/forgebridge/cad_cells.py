@@ -276,6 +276,9 @@ _DENSE_CAP = float(os.environ.get("FB_DENSE_CAP", 2.0))
 # A/B in section 145: tris 1,778 -> 1,734, area-weighted p50/p90/p99 and max
 # bit-identical, face 22 1.183 -> 2.687 mm.
 _STRIP_DENSE = os.environ.get("FB_STRIP_DENSE", "0") not in ("", "0")
+# ``FB_DENSITY=0`` drops the whole grading stage, so an A/B can say whether a
+# count it raised was load-bearing or was spent and then thrown away.
+_DENSITY = os.environ.get("FB_DENSITY", "1") not in ("", "0")
 
 # A direction that is *ruled* needs far fewer cells than its normals suggest.
 # The twelve-degree rule reads how fast the normal turns between two samples; on
@@ -5886,6 +5889,22 @@ def _collapse_ruled(faces, counts, target=1):
                     counts[key] = min(counts.get(key, 1), target)
 
 
+def _dbg_cells(faces, tag):
+    """One line per stage of ``_grid_counts``: columns x rows on every grid face.
+
+    Read only when ``FB_DEBUG_CELLS`` is set.  The cell counts are the answer to
+    "which stage moved them", and reading it from the outside means re-running the
+    whole settle; see section 155.
+    """
+    if not os.environ.get("FB_DEBUG_CELLS"):
+        return
+    out = []
+    for i, (_, _, _, _, sides) in enumerate(faces):
+        if sides:
+            out.append("%d:%dx%d" % (i + 1, sides[2]["cells"], sides[0]["cells"]))
+    print("CELLS %-16s %s" % (tag, " ".join(out)), file=__import__("sys").stderr)
+
+
 def _grid_counts(faces, edges, policy, budget, extras=None):
     if extras is not None:
         extras.clear()
@@ -6039,7 +6058,7 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
                             for key, _ in sides[side]["segs"]:
                                 if bands > backs.get(key, 0):
                                     backs[key] = bands
-                for key, read in density.items():
+                for key, read in (density.items() if _DENSITY else ()):
                     n = int(counts.get(key, 0))
                     # A direction that carries one or two cells has no flat
                     # stretch to preserve and no room to grade: face 26's short
@@ -6072,18 +6091,26 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
                 continue
             break
 
+    _dbg_cells(faces, "settled")
     if not os.environ.get("FB_NO_LATTICE"):
         _raise_paving_edges(
             faces, counts, edges, extras if extras is not None else {}
         )
+    _dbg_cells(faces, "lattice")
     _coarsen(faces, counts, policy, extras if extras is not None else {})
+    _dbg_cells(faces, "coarsen")
     _sync_cells(faces, counts)
+    _dbg_cells(faces, "sync1")
     _redistribute(faces, counts, policy, extras if extras is not None else {})
+    _dbg_cells(faces, "redist")
     if _RULED_ROWS:
         _collapse_ruled(faces, counts, _RULED_ROWS)
         _sync_cells(faces, counts)
+    _dbg_cells(faces, "ruled")
     _grade_trim_edges(faces, counts, edges)
+    _dbg_cells(faces, "trim")
     _sync_cells(faces, counts)
+    _dbg_cells(faces, "sync2")
     if _GRID_SAG > 0.0:
         _grid_sag_coarsen(
             faces, counts, extras if extras is not None else {}, _GRID_SAG, policy[0]
