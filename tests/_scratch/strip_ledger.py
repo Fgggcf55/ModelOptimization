@@ -81,7 +81,15 @@ owner = np.array(json.loads(
 
 
 def moi_grid(surf, idx):
-    """Rows and columns of MoI's polygons on one face, read in its uv frame."""
+    """Rows and cells of MoI's polygons on one face, read in its uv frame.
+
+    The cell count is the *polygon* count, not "how many distinct u values a row
+    carries": MoI's rectangles absorb the boundary curve's own sample points as
+    extra collinear vertices on their edges (faces 13/14 carry 17 and 21 distinct
+    u on a single row while tiling it with 6 and 7 polygons).  The old reading
+    counted those samples and reported 11/12/9/10 columns for faces whose cells
+    are 6/7/6/7 -- see section 147.
+    """
     pts = np.unique(np.round(np.concatenate([V[F[i]] for i in idx]), 6), axis=0)
     uv = []
     for p in pts:
@@ -91,25 +99,27 @@ def moi_grid(surf, idx):
             uv.append(pr.LowerDistanceParameters())
     uv = np.array(uv)
     rows = np.unique(np.round(uv[:, 1], 4))
-    cols = 0
+    # distinct u per row: the *sample* count, kept only to show the difference
+    samples = 0
     for r in rows:
         sel = np.abs(np.round(uv[:, 1], 4) - r) < 1e-9
-        cols = max(cols, len(np.unique(np.round(uv[sel, 0], 4))))
-    return cols, len(rows)
+        samples = max(samples, len(np.unique(np.round(uv[sel, 0], 4))))
+    return len(idx) + 1, len(rows), samples
 
 
 print("%4s %8s %8s %8s %8s   %s"
-      % ("face", "settle", "coarsen", "redist", "final", "MoI cols x rows"))
+      % ("face", "settle", "coarsen", "redist", "final", "MoI cells x rows (row samples)"))
 ledger = {}
 for i, (surf, bounds, rev, loops, sides) in enumerate(faces):
     if not sides:
         continue
     n = i + 1
     idx = np.where(owner == i)[0]
-    mg = moi_grid(surf, idx) if len(idx) else (0, 0)
-    print("%4d %8s %8s %8s %8s   %dx%d"
+    mg = moi_grid(surf, idx) if len(idx) else (0, 0, 0)
+    print("%4d %8s %8s %8s %8s   %dx%d (%d)"
           % (n, "%dx%d" % settle[n], "%dx%d" % coarse[n], "%dx%d" % full[n],
-             "%dx%d" % full[n], mg[0] - 1 if mg[0] else 0, mg[1] - 1 if mg[1] else 0))
+             "%dx%d" % full[n], mg[0] - 1 if mg[0] else 0, mg[1] - 1 if mg[1] else 0,
+             mg[2]))
     ledger[n] = (settle[n], coarse[n], full[n], mg)
 
 # --- the sag staircase on the three strips ----------------------------------
