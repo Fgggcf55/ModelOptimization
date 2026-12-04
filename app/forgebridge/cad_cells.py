@@ -277,15 +277,18 @@ _DENSE_CAP = float(os.environ.get("FB_DENSE_CAP", 2.0))
 # bit-identical, face 22 1.183 -> 2.687 mm.
 _STRIP_DENSE = os.environ.get("FB_STRIP_DENSE", "0") not in ("", "0")
 
-# A direction that is *ruled* needs one cell and no more, whatever its normals
-# do.  The twelve-degree rule reads how fast the normal turns between two
-# samples; on a ruled surface that is not a chord error at all.  Hull4's faces
-# 23/26/27/28 are degree 1 in v: each v line is straight to 0.000001 mm, yet the
-# normal swings 33 deg along it at u_min because dP/du itself changes from one
-# end of the line to the other.  The angle rule spent three rows chasing that
-# twist; MoI paves all four faces one row.  The reading is in millimetres and is
-# deliberately tiny: a direction that stands 1 um off its own chord is exact for
-# any purpose here, and one that does not is left to the rules below.
+# A direction that is *ruled* needs far fewer cells than its normals suggest.
+# The twelve-degree rule reads how fast the normal turns between two samples; on
+# a ruled surface that is not a chord error at all.  Hull4's faces 23/26/27/28
+# are degree 1 in v: each v line is straight to 0.000001 mm, yet the normal
+# swings 33 deg along it at u_min because dP/du itself changes from one end of
+# the line to the other.  The angle rule spent three rows chasing that twist, and
+# MoI paves all four faces one row.  One row is not enough for us, though: a ruled
+# cell still differs from its bilinear quad by the warp between the two rulings,
+# which costs 32 mm of max deviation at one row and 16.6 at two, so the default
+# keeps two (section 154.5 has the three readings).  The sag test below is in
+# millimetres and deliberately tight: a direction that stands 1 um off its own
+# chord is straight for any purpose here, and one that does not is left alone.
 _RULED_ROWS = int(float(os.environ.get("FB_RULED_ROWS", "2") or 0))
 _RULED_MM = float(os.environ.get("FB_RULED_MM", "0.001"))
 
