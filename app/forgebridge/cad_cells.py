@@ -295,6 +295,20 @@ _DENSITY = os.environ.get("FB_DENSITY", "1") not in ("", "0")
 _RULED_ROWS = int(float(os.environ.get("FB_RULED_ROWS", "2") or 0))
 _RULED_MM = float(os.environ.get("FB_RULED_MM", "0.001"))
 
+# Whole-edge doubling vs per-cell bisection.  Section 155 measured the difference
+# on Hull4: our density step turned face 23's 11 base columns into 22 by doubling
+# the *whole* edge, while MoI bisects single base cells and ends at 15.  Running
+# the same control-net rule (``_net_split``, section 142) from the base grid for
+# two levels gives 15 on 23/27 and 13 on 26/28 without any fitting -- the four
+# plate faces hit MoI's own counts exactly.  It is on by default for the faces it
+# can reach: the axis must own both its edges, and the count it replaces must be
+# the doubled one.  Hull4's faces 11/16 go 8 -> 13 columns against MoI's 14, the
+# triangle count 1,574 -> 1,594 and every deviation quantile stays or improves
+# (section 156).  ``FB_BREAKS=0`` turns it off; the four plate faces still wait on
+# the edge-union rule, because their columns share an edge with a second grid
+# face and one edge carries one sample set.
+_BREAKS = int(float(os.environ.get("FB_BREAKS", "2") or 0))
+
 # ``_redistribute`` reshapes a grid to reach a half-millimetre cell sag, and on a
 # one-band strip that means adding rows across the strip's narrow side.  Hull4's
 # 15/31 settle at 7 x 1 -- which is MoI's own type there, seven columns along the
@@ -4492,6 +4506,103 @@ def _follow_params(surf, bounds, axis, side, params, edge):
     return inner.tolist()
 
 
+def _net_bisect(faces, counts, bases, angle, levels):
+    """Bisect single base cells along a grid axis, the way MoI paves a plate.
+
+    Section 155's finding: MoI's columns are an equal base grid plus per-cell
+    bisection (1 / 2 / 4 / 8), never a whole-edge doubling.  Our density step
+    doubles the whole edge -- face 23's 11 base columns become 22 where MoI
+    spends 15 -- so the layout is wrong even when the triangle count is close.
+
+    This runs the control-net rule from section 142 from the *settled* base count
+    (the number ``_axis_count`` gave before any density step) for ``levels``
+    bisections.  Measured with ``tests/_scratch/breaks_fit.py``: face 23/27 give
+    15 and 26/28 give 13, which is exactly MoI's own count on those four faces,
+    and 11/16 give 13 against MoI's 14.
+
+    The breakpoints are written on both sides of the axis and the boundary
+    samples are projected from them (``_edge_follow``), so the grid rows and the
+    edge chains still line up one-for-one.  Only edges used by a single face side
+    are touched: a shared edge already carries its neighbour's samples, and
+    re-spacing one side of it would tear the seam.
+    """
+    # Only grid faces vote: a trim face reads ``samples[key]`` as a polyline and
+    # makes no assumption about its length (``_trim_mesh``), so it follows a
+    # re-spaced edge without complaint.  A second *grid* face does not: it has
+    # its own columns and ``_sync_cells`` would hand it this edge's count.
+    sides_of_key = {}
+    for _, _, _, _, sides in faces:
+        if not sides:
+            continue
+        for entry in sides.values():
+            for key, _ in entry["segs"]:
+                sides_of_key[key] = sides_of_key.get(key, 0) + 1
+    depth = int(levels)
+    for fi, (surf, bounds, _, _, sides) in enumerate(faces):
+        if not sides:
+            continue
+        net = None
+        for axis, pair in ((0, (2, 3)), (1, (0, 1))):
+            # A pole side collapses to a point and carries no samples, so the
+            # axis can still be re-spaced on its one live side (face 23's lip is
+            # a pole and its columns are still MoI's 15).
+            live = [sides[side] for side in pair if not sides[side]["pole"]]
+            if not live or any(len(entry["segs"]) != 1 for entry in live):
+                continue
+            keys = [entry["segs"][0][0] for entry in live]
+            if len(set(keys)) != len(keys):
+                continue
+            if any(sides_of_key.get(k, 0) != 1 for k in keys):
+                continue
+            # The base grid is the count the density step doubled, not the doubled
+            # one: MoI's extra columns are midpoints of base cells, so bisecting a
+            # count that is already doubled would hand back the same layout.
+            if any(k not in bases for k in keys):
+                continue
+            base_n = max(bases[k] for k in keys)
+            n = base_n
+            # Same floor and ceiling the density step used: one or two cells have
+            # no flat stretch to preserve, and doubling was the most the layout
+            # could grow before the count itself became the wrong answer.
+            if n < 4:
+                continue
+            if net is None:
+                net = _control_net(surf)
+                if net is None:
+                    break
+            curve, a, b = _iso(surf, bounds, axis, 0.5)
+            base = _parameters(curve, n, a, b)
+            geometry = surf.Surface().Surface()
+            v_lo, v_hi = bounds[2], bounds[3]
+            clipped = os.environ.get("FB_NET_CLIP", "1") != "0"
+
+            def turn(lo, hi, _g=geometry, _l=v_lo, _h=v_hi, _n=net, _c=clipped):
+                if _c:
+                    got = _clipped_net_angle(_g, lo, hi, _l, _h)
+                    if got is not None:
+                        return got
+                return _column_net_angle(_n[0], _n[1], lo, hi, range(_n[0].shape[1]))
+
+            cols = _net_split(base, net[0], net[1], angle, depth, turn)
+            grown = len(cols) - 1
+            if os.environ.get("FB_DEBUG_CELLS"):
+                touched = sum(
+                    1 for lo, hi in zip(base[:-1], base[1:])
+                    if any(lo < c < hi for c in cols)
+                )
+                print("BISECT face %d axis %d  %d -> %d, %d of %d base cells cut"
+                      % (fi + 1, axis, n, grown, touched, n),
+                      file=__import__("sys").stderr)
+            if grown <= n or grown > math.ceil(_DENSE_CAP * n):
+                continue
+            for side in pair:
+                sides[side]["cells"] = grown
+            for entry in live:
+                entry["breaks"] = cols
+            for key in keys:
+                counts[key] = grown
+
+
 def _edge_follow(faces, edges, counts, extras, angle=12.0):
     """Let a face with no interior row put its mid-line columns on its edges.
 
@@ -4549,7 +4660,14 @@ def _edge_follow(faces, edges, counts, extras, angle=12.0):
             if n < 2:
                 continue
             curve, a, b = _iso(surf, bounds, axis, 0.5)
-            params = _parameters(curve, n, a, b)
+            breaks = sides[pair[0]].get("breaks")
+            if breaks is not None and len(breaks) - 1 == n:
+                # The axis was bisected per cell, so the boundary samples have to
+                # be projected from those columns and not from an equal-arc
+                # division of the same count (``_net_bisect``).
+                params = np.asarray(breaks, dtype=float)
+            else:
+                params = _parameters(curve, n, a, b)
             if levels > 0:
                 keys = [sides[side]["segs"][0][0] for side in pair
                         if len(sides[side]["segs"]) == 1 and not sides[side]["pole"]]
@@ -4637,7 +4755,15 @@ def _surface_deviation(surf, points):
 def _grid_mesh(surf, bounds, reverse, sides, samples):
     nv, nu = sides[0]["cells"], sides[2]["cells"]
     axes = []
-    for axis, n in ((0, nu), (1, nv)):
+    # An axis may carry explicit breakpoints instead of a count: ``_net_bisect``
+    # writes them after bisecting single base cells, and the boundary samples are
+    # projected from the very same numbers (``_edge_follow``), so the grid rows
+    # and the edge chains still line up one-for-one (section 155.6).
+    for axis, n, owner in ((0, nu, 2), (1, nv, 0)):
+        breaks = sides[owner].get("breaks")
+        if breaks is not None and len(breaks) - 1 == n:
+            axes.append(np.asarray(breaks, dtype=float))
+            continue
         curve, a, b = _iso(surf, bounds, axis, 0.5)
         axes.append(_parameters(curve, n, a, b))
     uu, vv = np.meshgrid(*axes, indexing="xy")
@@ -5371,6 +5497,13 @@ def _coarsen(faces, counts, policy, extras):
             continue
         base = tilt
         for axis in (1, 0):
+            # A direction already bisected per cell has had its layout decided by
+            # the control-net rule; the walk-back here measures an *equal*
+            # division of the same count, so it would be judging a grid that is
+            # not the one being built (face 11: 8 -> 13 by bisection, which this
+            # step would otherwise halve back to 7).
+            if sides[2 if axis == 0 else 0].get("breaks") is not None:
+                continue
             while cells[axis] > 1:
                 trial = list(cells)
                 trial[axis] = cells[axis] - (1 if _one else cells[axis] // 2)
@@ -5920,6 +6053,9 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
         for entry in sides.values():
             entry["cells"] = 0
             entry.pop("follow", None)
+            # ``_net_bisect`` writes explicit columns; a leftover from a finer
+            # probe would keep a stale breakpoint set on the coarser pass.
+            entry.pop("breaks", None)
     counts = {}
     for key in range(1, edges.Size() + 1):
         edge = TopoDS.Edge_s(edges.FindKey(key))
@@ -5980,6 +6116,11 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
     # letting each face write its own need in turn made the pair oscillate until
     # the round limit and left the value to chance.
     graded = False
+    # Edges whose count the density step doubled, and the count before it.  Only
+    # these can be turned from a whole-edge doubling into per-cell bisection
+    # (``_net_bisect``): on an edge the step left alone the settled number is
+    # already the base grid and re-splitting it would only add cells.
+    bases = {}
     # ``_axis_count`` now also judges an elongated cell's sag in millimetres, and
     # that reading needs the *other* direction's cell width -- which is 1 on the
     # first pass, so a cell 886 mm long and 88 mm wide looks square and the check
@@ -6071,6 +6212,10 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
                     grown = _dense_count(read, n)
                     if grown > n:
                         counts[key] = grown
+                        # The base count is what the doubling replaced, and
+                        # ``_net_bisect`` needs it back: MoI bisects single base
+                        # cells rather than the whole edge (section 155.5).
+                        bases[key] = n
                         raised = True
                 if raised:
                     # The faces have to see the new sums before the next round
@@ -6092,6 +6237,9 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
             break
 
     _dbg_cells(faces, "settled")
+    if _BREAKS:
+        _net_bisect(faces, counts, bases, policy[0], _BREAKS)
+        _dbg_cells(faces, "grow")
     if not os.environ.get("FB_NO_LATTICE"):
         _raise_paving_edges(
             faces, counts, edges, extras if extras is not None else {}
