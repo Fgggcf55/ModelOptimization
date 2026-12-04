@@ -4248,21 +4248,11 @@ def _control_net(surf):
     if not hasattr(geometry, "NbUPoles"):
         return None
     try:
-        pu, pv = geometry.NbUPoles(), geometry.NbVPoles()
-        poles = np.array([[(np.array(geometry.Pole(i + 1, j + 1).Coord())
-                            / geometry.Weight(i + 1, j + 1))
-                           for j in range(pv)] for i in range(pu)])
-        knots = []
-        for k, m in zip(list(geometry.UKnots()), list(geometry.UMultiplicities())):
-            knots.extend([float(k)] * int(m))
-        degree = geometry.UDegree()
+        poles, greville = _net_poles(geometry)
     except Exception:
         return None
-    if len(knots) < pu + degree + 1 or len(knots) == 0:
+    if len(greville) < 3:
         return None
-    greville = np.asarray(
-        [float(sum(knots[i + 1:i + degree + 1])) / max(degree, 1) for i in range(pu)]
-    )
     return poles, greville
 
 
@@ -4296,7 +4286,53 @@ def _column_net_angle(poles, greville, a, b, all_rows):
     return _net_turn(poles[idx], all_rows)
 
 
-def _net_split(params, poles, greville, angle, levels):
+def _net_poles(geometry):
+    """Control points (weights divided out) and Greville u of a BSpline surface."""
+    pu, pv = geometry.NbUPoles(), geometry.NbVPoles()
+    poles = np.array([[(np.array(geometry.Pole(i + 1, j + 1).Coord())
+                        / geometry.Weight(i + 1, j + 1))
+                       for j in range(pv)] for i in range(pu)])
+    knots = []
+    for k, m in zip(list(geometry.UKnots()), list(geometry.UMultiplicities())):
+        knots.extend([float(k)] * int(m))
+    return poles, np.asarray(
+        [float(sum(knots[i + 1:i + 1 + max(geometry.UDegree(), 1)]))
+         / max(geometry.UDegree(), 1) for i in range(pu)]
+    )
+
+
+def _clipped_net_angle(geometry, a, b, v0, v1):
+    """Control-net turn of the sub-surface u in [a, b], v in [v0, v1].
+
+    This is the reading `my_compute_net_constants` actually does (`06` §144).
+    It is handed a `gw_surface` that was built per node from that node's
+    `IwExtent2d` (`0x18049c508:318-319` -> `0x18049e970`), and it only walks that
+    net pole by pole (`0x1805c9830:137-170`), using the extent solely to map
+    normalised 0..1 samples.  It never selects poles by abscissa and never clips.
+
+    Selecting the parent's poles whose Greville abscissa falls inside the cell --
+    what this module did until §144 -- is a different number on a narrow cell
+    bounded by a kink: on face 11's eighth column it reads 4.83 deg where the
+    clipped net turns 21.65 deg, so the recursion never fires there and we stop at
+    11 columns instead of MoI's 14.
+    """
+    from OCP.GeomConvert import GeomConvert
+
+    try:
+        sub = GeomConvert.SplitBSplineSurface_s(
+            geometry, float(a), float(b), float(v0), float(v1), True
+        )
+        if sub is None:
+            return None
+        poles, _ = _net_poles(sub)
+    except Exception:
+        return None
+    if len(poles) < 3:
+        return None
+    return _net_turn(poles, range(poles.shape[1]))
+
+
+def _net_split(params, poles, greville, angle, levels, turn=None):
     """Bisect a column while its control-net turn exceeds ``angle``, at most ``levels`` deep.
 
     This is the block subdivision `06` §131 read out of
@@ -4306,13 +4342,20 @@ def _net_split(params, poles, greville, angle, levels):
     a base column, and the recursion stops at depth two -- cells still over the
     budget after two halvings stay, which is exactly MoI's 0.026-wide tail.
     A cell that is fine at depth 0 is never touched.
+
+    ``turn`` overrides the per-cell reading; `_clipped_net_angle` is the one that
+    matches MoI (`06` §144), the built-in Greville window is the older
+    approximation kept for A/B.
     """
+    if turn is None:
+        def turn(lo, hi):
+            return _column_net_angle(poles, greville, lo, hi, range(poles.shape[1]))
     cols = list(np.asarray(params, float))
     for _ in range(int(levels)):
         grown = [cols[0]]
         changed = False
         for a, b in zip(cols[:-1], cols[1:]):
-            if _column_net_angle(poles, greville, a, b, range(poles.shape[1])) > angle:
+            if turn(a, b) > angle:
                 grown.extend([0.5 * (a + b), b])
                 changed = True
             else:
@@ -4434,7 +4477,18 @@ def _edge_follow(faces, edges, counts, extras, angle=12.0):
                 if keys and all(sides_of_key.get(k, 0) == 1 for k in keys):
                     net = _control_net(surf)
                     if net is not None:
-                        grown = _net_split(params, net[0], net[1], angle, levels)
+                        turn = None
+                        if os.environ.get("FB_NET_CLIP", "1") != "0":
+                            geometry = surf.Surface().Surface()
+                            v_lo, v_hi = bounds[2], bounds[3]
+
+                            def turn(lo, hi, _g=geometry, _l=v_lo, _h=v_hi, _n=net):
+                                got = _clipped_net_angle(_g, lo, hi, _l, _h)
+                                if got is None:
+                                    return _column_net_angle(
+                                        _n[0], _n[1], lo, hi, range(_n[0].shape[1]))
+                                return got
+                        grown = _net_split(params, net[0], net[1], angle, levels, turn)
                         if len(grown) - 1 != n:
                             # The reference side carries the axis count and both
                             # rows of a one-row face carry the same columns, so
