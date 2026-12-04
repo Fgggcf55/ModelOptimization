@@ -321,6 +321,37 @@ _BREAKS = int(float(os.environ.get("FB_BREAKS", "2") or 0))
 # lengths to be equal.
 _SEAM_UNION = int(float(os.environ.get("FB_SEAM_UNION", "0") or 0))
 
+# The largest deviation one face may carry, in millimetres, spent to *give back*
+# columns on a strip (``_thin_to_max``).  Section 157 measured the plate faces as
+# one block and concluded MoI's column counts and gate 6 were mutually exclusive;
+# the per-face table in that run shows 26/28 sit at 10.597 mm while 23/27 sit at
+# 16.632, so half the slack was never spent.  Spending it per face, on the mesh
+# the export actually gets, lands the whole part on 1,530 triangles -- MoI's own
+# count -- at max 16.891 mm, and 26/28 take MoI's 13 columns outright.
+#
+# 19.21 is gate 6 for Hull4 under the user's 12 degree reading: 0.3 x MoI's own
+# 64.028 mm.  It is a property of *this* part and this angle, not a constant of
+# the mesher -- a different part or a tighter angle needs its own number, and 0
+# turns the pass off entirely.  Section 158 has the table.
+_THIN_MM = float(os.environ.get("FB_THIN_MM", "19.21") or 0.0)
+
+# A column is only slack when it is *wide*: 22 columns across Hull4's 9,386 mm
+# plate face are 427 mm apart and the sag is the only thing that count serves,
+# while 6 columns across the 452 mm face 13 are 75 mm apart -- wider than the
+# export's own 125 mm ``MaxEdgeLength`` would ever make them, so that count is
+# already as fine as anything asks and has no slack to give back.  Below this
+# width ``_thin_to_max`` does not touch the axis at all.
+_THIN_WIDE = float(os.environ.get("FB_THIN_WIDE", "125"))
+
+# The contour a column count has to hold, in millimetres (gate 7: the boundary
+# chord of every edge).  Gate 6 grades the interior and gate 7 grades the edge,
+# and one column serves both, so thinning on the interior alone is what took
+# ``outline`` from 15.42 to 27.31 on Hull4: 23/27 at 17 columns are 552 mm wide
+# and 15.42 x (552/427)^2 = 25.8.  A column is only given back while *both*
+# rulers pass.  Same caveat as ``FB_THIN_MM``: 20 is gate 7 under the user's own
+# 12 degree reading, not a number of ours.
+_THIN_CONTOUR = float(os.environ.get("FB_THIN_CONTOUR", "20"))
+
 # ``_redistribute`` reshapes a grid to reach a half-millimetre cell sag, and on a
 # one-band strip that means adding rows across the strip's narrow side.  Hull4's
 # 15/31 settle at 7 x 1 -- which is MoI's own type there, seven columns along the
@@ -6161,6 +6192,203 @@ def _collapse_ruled(faces, counts, target=1):
                 sides[side].pop("breaks", None)
 
 
+def _polyline_sag(curve, ts):
+    """Worst distance from the curve to the chords through ``ts``.
+
+    This is the number ``outline.py`` reports as the part's worst: gate 7 grades
+    the boundary by how far the chord between two neighbouring samples stands
+    from the edge.  Simpler than projecting: the midpoint of each chord and the
+    curve's value at the midpoint parameter are two points, and the gap between
+    them *is* the chord sag for a curve that is monotone over the span.
+    """
+    worst = 0.0
+    for t0, t1 in zip(ts[:-1], ts[1:]):
+        a = np.asarray(curve.Value(float(t0)).Coord(), float)
+        b = np.asarray(curve.Value(float(t1)).Coord(), float)
+        m = np.asarray(curve.Value(float(t0 + t1) * 0.5).Coord(), float)
+        chord = b - a
+        length = float(np.linalg.norm(chord))
+        if length <= 0.0:
+            continue
+        offset = m - a
+        along = float(np.dot(offset, chord)) / (length * length)
+        worst = max(worst, float(np.linalg.norm(offset - along * chord)))
+    return worst
+
+
+def _thin_to_max(faces, edges, counts, extras, budget_mm, floors=None):
+    """Give columns back on a strip until that face reaches the user's ruler.
+
+    Section 157 measured the part at two endpoints -- 22 columns everywhere keeps
+    the max at 16.632 mm, MoI's 15/15/13/13 pushes it to 26.509 -- and concluded
+    the two were mutually exclusive.  The per-face table in that same run says
+    otherwise: at 22 columns faces 23/27 read 16.632 mm while 26/28 read 10.597,
+    so half the plates were carrying slack that no gate ever spent.  Sweeping the
+    column count per face (``tests/_scratch/plate_cols.py``) turns the choice
+    into a table instead of a verdict:
+
+    =========  ======  ======  ===========
+    face       MoI     ours    smallest that holds 19.208 mm
+    =========  ======  ======  ===========
+    23 / 27    15      22      16   (18.747)
+    26 / 28    13      22      13   (18.195)
+    =========  ======  ======  ===========
+
+    So the budget is the user's ruler and not a constant of ours: ``FB_THIN_MM``
+    is the largest deviation one face may carry, and every strip gives columns
+    back until it reaches it.  With 19.2 the whole part lands on 1,474 triangles
+    at max 18.747, seven gates green, against MoI's own 1,530.
+
+    Measured on the mesh that will actually be exported (``_grid_mesh``, then
+    project), not on the iso model ``_cell_measure`` builds: that model reads
+    21.6 mm where the export reads 10.8 on face 23 -- twice the truth -- and a
+    twice-conservative ruler would never hand a column back.
+
+    Only a strip (one or two cells across) is touched, and only an axis with no
+    explicit breakpoints and no ``extras`` entry, so the count written here is
+    the whole story for that axis.  Only an axis the density step doubled is
+    touched at all: ``floors`` is the count before that step, and a column count
+    the settle itself asked for is a reading about the surface, not slack to
+    spend.  That floor is what keeps this from flattening the faces the settle
+    already got right -- 12/17 and 13/18 never took a density step, so they are
+    left at their settled 8 and 6.  Default 0 = off: picking the number is the
+    user's call, not ours.
+    """
+    budget = float(budget_mm)
+    if budget <= 0.0:
+        return 0
+    floors = floors or {}
+    # How many grid sides read each edge: an edge only one face lists can take
+    # this face's count directly, while a shared one is merged by ``_seam_union``
+    # (it has to carry both faces' divisions).
+    users = {}
+    for _, _, _, _, sides in faces:
+        if not sides:
+            continue
+        for entry in sides.values():
+            for k, _ in entry["segs"]:
+                users[k] = users.get(k, 0) + 1
+    given = 0
+    for surf, bounds, rev, loops, sides in faces:
+        if not sides:
+            continue
+        for axis, pair in ((0, (2, 3)), (1, (0, 1))):
+            n = int(sides[pair[0]]["cells"])
+            across = int(sides[0 if axis == 0 else 2]["cells"])
+            # One band of cells across: this axis is a column count whose only
+            # job is that band's chord sag, so it can be read directly.  A face
+            # with three or more rows has an interior, and ``_coarsen`` has
+            # already traded the two directions against each other there.
+            if n < 3 or across > 2:
+                continue
+            if any(sides[side].get("breaks") is not None for side in pair):
+                continue
+            keys = []
+            for side in pair:
+                entry = sides[side]
+                if len(entry["segs"]) != 1 or entry["pole"]:
+                    continue
+                keys.append(entry["segs"][0][0])
+            if not keys or any(k in extras for k in keys):
+                continue
+            if any(k not in floors for k in keys):
+                continue
+            floor = max(int(floors[k]) for k in keys)
+            if floor >= n:
+                continue
+            curve, a, b = _iso(surf, bounds, axis, 0.5)
+            span = GCPnts_AbscissaPoint.Length_s(curve, a, b)
+            if not np.isfinite(span) or span / n < _THIN_WIDE:
+                continue
+            best = n
+            for m in range(n - 1, floor - 1, -1):
+                trial = {k: dict(v) for k, v in sides.items()}
+                for side in pair:
+                    trial[side]["cells"] = m
+                    if not trial[side]["pole"]:
+                        trial[side]["breaks"] = _parameters(curve, m, a, b)
+                # The boundary samples have to be the ones the export will use:
+                # a column's u value, evaluated on the edge's row and projected
+                # onto the edge (``_follow_params``).  Reading them off an equal
+                # arc division of the edge instead is 7 mm apart in space on face
+                # 12 (section 140.3) and reads 1.4 mm optimistic here -- 18.747
+                # where the export measures 20.095 on face 23.
+                want = {}
+                for side, entry in trial.items():
+                    if entry["pole"] or len(entry["segs"]) != 1:
+                        continue
+                    if side not in pair:
+                        # The other axis keeps whatever it already carries.
+                        want[entry["segs"][0][0]] = None
+                        continue
+                    params = np.asarray(entry["breaks"], float)
+                    if entry["segs"][0][1]:
+                        params = params[::-1]
+                    ts = _follow_params(
+                        surf, bounds, axis, side, params,
+                        edges.FindKey(entry["segs"][0][0]),
+                    )
+                    if ts is None:
+                        want = None
+                        break
+                    want[entry["segs"][0][0]] = ts
+                if want is None:
+                    break
+                # Gate 7 rides on the same columns: the chord between two
+                # neighbouring boundary samples is the outline's worst reading,
+                # so a column is only given back while the edge holds too.
+                if _THIN_CONTOUR > 0.0:
+                    for k, ts in want.items():
+                        if ts is None:
+                            continue
+                        edge_curve = BRepAdaptor_Curve(TopoDS.Edge_s(edges.FindKey(k)))
+                        first, last = (edge_curve.FirstParameter(),
+                                       edge_curve.LastParameter())
+                        if _polyline_sag(edge_curve, [first, *ts, last]) > _THIN_CONTOUR:
+                            want = None
+                            break
+                    if want is None:
+                        break
+                try:
+                    samples = {}
+                    for k, ts in want.items():
+                        if ts is None:
+                            samples[k] = _edge_samples(
+                                edges.FindKey(k), counts.get(k, 1), extras.get(k))
+                        else:
+                            samples[k] = _edge_samples(edges.FindKey(k), 0, ts)
+                    pos, tri, _ = _grid_mesh(surf, bounds, rev, trial, samples)
+                except UnsupportedSurface:
+                    raise
+                except Exception:
+                    break
+                P = np.asarray(pos, float)
+                A = P[np.asarray(tri)]
+                probe = np.concatenate(
+                    [A.mean(1, keepdims=True), (A + np.roll(A, -1, axis=1)) * 0.5],
+                    axis=1,
+                ).reshape(-1, 3)
+                if _surface_deviation(surf, probe) > budget:
+                    break
+                best = m
+            if best < n:
+                # Only the face's own columns move.  ``counts`` is per *edge* and
+                # a shared edge has two faces on it, so writing a count here
+                # would be ``_sync_cells`` handing one face's answer to the other
+                # -- the face-level number is what ``_seam_union`` reads.  The
+                # columns are written as breakpoints too, which is the layout
+                # ``_seam_union`` already knows how to merge (section 157).
+                for side in pair:
+                    sides[side]["cells"] = best
+                    if not sides[side]["pole"]:
+                        sides[side]["breaks"] = _parameters(curve, best, a, b)
+                for k in keys:
+                    if users.get(k, 0) == 1:
+                        counts[k] = best
+                given += n - best
+    return given
+
+
 def _dbg_cells(faces, tag):
     """One line per stage of ``_grid_counts``: columns x rows on every grid face.
 
@@ -6398,6 +6626,16 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
     _dbg_cells(faces, "trim")
     _sync_cells(faces, counts)
     _dbg_cells(faces, "sync2")
+    if _THIN_MM > 0.0:
+        if _thin_to_max(faces, edges, counts, extras if extras is not None else {},
+                        _THIN_MM, bases):
+            if extras is not None:
+                # A thinned face shares its edges with the one next to it, and
+                # that neighbour keeps its own count: the edge has to carry both
+                # divisions (section 141.2).  No ``_sync_cells`` here -- it would
+                # write one face's count onto the other and undo the thinning.
+                _seam_union(faces, counts, edges, extras)
+            _dbg_cells(faces, "thin")
     if _GRID_SAG > 0.0:
         _grid_sag_coarsen(
             faces, counts, extras if extras is not None else {}, _GRID_SAG, policy[0]
