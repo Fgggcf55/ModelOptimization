@@ -309,6 +309,18 @@ _RULED_MM = float(os.environ.get("FB_RULED_MM", "0.001"))
 # face and one edge carries one sample set.
 _BREAKS = int(float(os.environ.get("FB_BREAKS", "2") or 0))
 
+# One sample set per *edge* versus one per *face*.  Section 141.2 measured what
+# MoI carries on Hull4's edge 70: 28 points for a 15-column face and a 13-column
+# one, which is the union of both faces' columns, not a count they agreed on --
+# MoI gives each face its own columns and the edge the union of them.  Our
+# ``counts[key]`` is one number per edge and `_sync_cells` copies it onto every
+# side, so a plate face whose columns are shared with another grid face cannot be
+# re-spaced at all.  With this on, a re-spaced axis keeps its own breakpoints on
+# the face, the edge carries the union (`_seam_union`), and `_grid_mesh` picks
+# each boundary vertex out of that union by position instead of requiring the
+# lengths to be equal.
+_SEAM_UNION = int(float(os.environ.get("FB_SEAM_UNION", "0") or 0))
+
 # ``_redistribute`` reshapes a grid to reach a half-millimetre cell sag, and on a
 # one-band strip that means adding rows across the strip's narrow side.  Hull4's
 # 15/31 settle at 7 x 1 -- which is MoI's own type there, seven columns along the
@@ -4552,7 +4564,14 @@ def _net_bisect(faces, counts, bases, angle, levels):
             keys = [entry["segs"][0][0] for entry in live]
             if len(set(keys)) != len(keys):
                 continue
-            if any(sides_of_key.get(k, 0) != 1 for k in keys):
+            # A second grid face on the same edge used to veto the whole axis:
+            # ``_sync_cells`` would hand it this edge's count.  With
+            # ``FB_SEAM_UNION`` the face keeps its own columns and the edge
+            # carries the union of both, which is what section 141.2 measured
+            # MoI doing (28 points on edge 70 for a 15-column and a 13-column
+            # face).  Without it the veto stays.
+            shared = [k for k in keys if sides_of_key.get(k, 0) > 1]
+            if shared and not _SEAM_UNION:
                 continue
             # The base grid is the count the density step doubled, not the doubled
             # one: MoI's extra columns are midpoints of base cells, so bisecting a
@@ -4599,8 +4618,13 @@ def _net_bisect(faces, counts, bases, angle, levels):
                 sides[side]["cells"] = grown
             for entry in live:
                 entry["breaks"] = cols
+            # A key two grid faces read keeps the settled count as its nominal
+            # density: neither face may claim it, since the two want different
+            # numbers.  The edge's sample set comes from the union instead
+            # (``_seam_union``), and `_sync_cells` leaves the two faces alone.
             for key in keys:
-                counts[key] = grown
+                if key not in shared:
+                    counts[key] = grown
 
 
 def _edge_follow(faces, edges, counts, extras, angle=12.0):
@@ -4729,6 +4753,78 @@ def _edge_follow(faces, edges, counts, extras, angle=12.0):
     return len(followed)
 
 
+def _seam_union(faces, counts, edges, extras):
+    """Let a shared edge carry both faces' columns, not one number.
+
+    Section 141.2 measured MoI's edge 70: 28 points for a face with 15 columns and
+    one with 13.  A count cannot express that -- ``_sync_cells`` has to give both
+    sides the same number -- which is why the four plate faces stayed at 22 while
+    every other face moved.  With ``FB_SEAM_UNION`` each face keeps the
+    breakpoints ``_net_bisect`` gave it, and this puts every one of them onto the
+    edge, in the edge's own parameter, deduplicated at the shared ends.
+
+    Only a key whose every grid side carries breakpoints is merged.  A key with a
+    side that is still an equal division of a count has no second layout to
+    union with, and mixing the two would hand that face an edge it cannot use;
+    such a key drops the breakpoints and stays on its count instead.
+
+    Runs last, after every stage that writes ``extras``, so the union is the
+    edge's final sample set.
+    """
+    users = {}
+    for _, _, _, _, sides in faces:
+        if not sides:
+            continue
+        for entry in sides.values():
+            for key, _ in entry["segs"]:
+                users.setdefault(key, []).append(entry)
+    want = {}
+    for key, entries in users.items():
+        spaced = [e for e in entries
+                  if e.get("breaks") is not None and len(e["breaks"]) - 1 == e["cells"]]
+        if len(spaced) != len(entries):
+            if spaced:
+                for e in entries:
+                    e.pop("breaks", None)
+                    e["cells"] = sum(counts[k] for k, _ in e["segs"])
+            continue
+        want[key] = spaced
+    merged = 0
+    for key, entries in want.items():
+        sets = []
+        for surf, bounds, _, _, sides in faces:
+            if not sides:
+                continue
+            for axis, pair in ((0, (2, 3)), (1, (0, 1))):
+                for side in pair:
+                    entry = sides[side]
+                    if not any(e is entry for e in entries) or entry["pole"]:
+                        continue
+                    if len(entry["segs"]) != 1:
+                        continue
+                    backward = bool(entry["segs"][0][1])
+                    params = np.asarray(entry["breaks"], dtype=float)
+                    if backward:
+                        params = params[::-1]
+                    ts = _follow_params(
+                        surf, bounds, axis, side, params, edges.FindKey(key)
+                    )
+                    if ts is not None:
+                        sets.append(ts)
+        if not sets:
+            continue
+        curve = BRepAdaptor_Curve(TopoDS.Edge_s(edges.FindKey(key)))
+        tol = (curve.LastParameter() - curve.FirstParameter()) * 1e-6
+        kept = []
+        for t in sorted(x for ts in sets for x in ts):
+            if kept and t - kept[-1] <= tol:
+                continue
+            kept.append(t)
+        extras[key] = kept
+        merged += 1
+    return merged
+
+
 def _surface_deviation(surf, points):
     """Worst distance from a set of points to the face's own surface.
 
@@ -4795,14 +4891,15 @@ def _grid_mesh(surf, bounds, reverse, sides, samples):
         if entry["pole"]:
             continue
         shared = _side_points(entry, samples)
-        if len(shared) != len(idx):
-            raise UnsupportedSurface(
-                "side %d sample/cell mismatch: grid %d, side %d, cells %d, segs %s"
-                % (k, len(idx), len(shared), sides[k]["cells"],
-                   [len(samples[key]) for key, _ in entry["segs"]])
-            )
         curve, a0, a1 = _iso(surf, bounds, 1 if k < 2 else 0, k % 2)
-        moving = _parameters(curve, len(shared) - 1, a0, a1)
+        # The grid's own boundary columns: the axis array when the axis was
+        # re-spaced per cell, otherwise this side's own equal-arc division (which
+        # differs from the mid-line's, so it cannot be taken from ``axes``).
+        bpts = sides[2 if k >= 2 else 0].get("breaks")
+        if bpts is not None and len(bpts) - 1 == len(idx) - 1:
+            moving = np.asarray(bpts, dtype=float)
+        else:
+            moving = _parameters(curve, len(idx) - 1, a0, a1)
         # U sides run from pole to pole, where the normal vanishes; the pole vertex
         # is taken from the shared CAD sample below, so only the check is skipped.
         ends = ()
@@ -4816,6 +4913,35 @@ def _grid_mesh(surf, bounds, reverse, sides, samples):
         points, edge_normals = _surface_points(
             surf, fixed if k < 2 else moving, moving if k < 2 else fixed, reverse
         )
+        if len(shared) != len(idx):
+            # A shared edge carries the union of the columns of every grid face
+            # on it (section 141.2: 28 points for a 15-column and a 13-column
+            # face), so this face owns a subset of that array.  Take each of its
+            # boundary vertices from the union by position: a point that is not
+            # there is a real gap, not a rounding difference.
+            if len(entry["segs"]) != 1:
+                raise UnsupportedSurface(
+                    "side %d sample/cell mismatch: grid %d, side %d, cells %d, segs %s"
+                    % (k, len(idx), len(shared), sides[k]["cells"],
+                       [len(samples[key]) for key, _ in entry["segs"]])
+                )
+            dist = np.linalg.norm(points[:, None, :] - shared[None, :, :], axis=2)
+            near = dist.argmin(axis=1)
+            error = dist[np.arange(len(near)), near]
+            if ends:
+                error = np.delete(error, ends)
+            if len(np.unique(near)) != len(near) or (
+                len(error) and error.max() > ISO_FIT
+            ):
+                raise UnsupportedSurface(
+                    "side %d union mismatch: grid %d, edge %d, worst %.3e mm"
+                    % (k, len(idx), len(shared), float(error.max() if len(error) else 0))
+                )
+            # The position comes from the edge's own sample (bit-for-bit with the
+            # neighbour's copy of that point); the normal is this face's, because
+            # the edge does not carry one and the two faces on it differ.
+            pos[idx], normal[idx] = shared[near], edge_normals
+            continue
         tolerance = max(1e-5, np.linalg.norm(np.ptp(shared, axis=0)) * 1e-7)
         # A side split into several trim edges cannot be compared point by point,
         # so verify that every shared CAD point lies on the analytic iso curve.
@@ -5986,8 +6112,16 @@ def _sync_cells(faces, counts):
         if not sides:
             continue
         for entry in sides.values():
-            if entry["segs"]:
-                entry["cells"] = sum(counts[key] for key, _ in entry["segs"])
+            if not entry["segs"]:
+                continue
+            # A face that re-spaced an axis keeps its own columns even when the
+            # edge is shared with another grid face (section 141.2: MoI gives
+            # the two faces 15 and 13 and the edge the union of both).  Copying
+            # the key's count back would force one number onto both.
+            breaks = entry.get("breaks")
+            if breaks is not None and len(breaks) - 1 == entry["cells"]:
+                continue
+            entry["cells"] = sum(counts[key] for key, _ in entry["segs"])
 
 
 def _collapse_ruled(faces, counts, target=1):
@@ -6020,6 +6154,11 @@ def _collapse_ruled(faces, counts, target=1):
             for side in ((2, 3) if axis == 0 else (0, 1)):
                 for key, _ in sides[side]["segs"]:
                     counts[key] = min(counts.get(key, 1), target)
+                # This direction is no longer the grid `_net_bisect` re-spaced:
+                # its count is the rule now, and a breakpoint set left behind
+                # would keep `_sync_cells` from ever writing that count back
+                # (faces 13/14 stayed at 9 rows instead of collapsing to 1).
+                sides[side].pop("breaks", None)
 
 
 def _dbg_cells(faces, tag):
@@ -6270,6 +6409,11 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
         # followed side replaces those rather than merging with them: the count
         # has to stay `counts[key]`, and a merged list would not.
         _edge_follow(faces, edges, counts, extras, policy[0])
+        if _SEAM_UNION:
+            # Last of all: the union replaces whatever a previous stage wrote on
+            # the edge, because the two faces on it have different columns and
+            # the edge has to carry both (section 141.2).
+            _seam_union(faces, counts, edges, extras)
     estimate = 0
     for i, (surf, bounds, _, loops, sides) in enumerate(faces):
         if sides:
