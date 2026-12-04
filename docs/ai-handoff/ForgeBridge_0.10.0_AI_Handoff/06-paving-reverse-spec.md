@@ -16180,3 +16180,187 @@ IwBSplineCurve::EquallySpacedPoints(this, t0, t1, iVar19 - 1, param_3, pts, NULL
 
 **别再做**：别再猜「n 在 hw 或 moi_lib」（§152.4 已三面排除）；别把 `+0xf4` 当开关去试
 （它恒 0，setter 零调用者）；别把 `iVar19-1 = 9` 当基列 9（一个是点、一个是列）。
+
+---
+
+### 153. 第三十七轮：u 分界的三个写入者全部读到，都是参数等分；§129.3 的「等弧长」是分母口径错（2026-12-05 02:20）
+
+§152.5 列了三个候选，本轮全部读完，结论是**三个都关掉**，并且顺带把 §129.3 的一条
+基线判据修正了。
+
+#### 153.1 u 分界存在哪：树节点记录，不是缓存里另开的数组
+
+`IwSurfaceCache::FindUVNodesOfClass`（`0x180524970:60`）的过滤条件把位置写得很清楚：
+
+```c
+lVar3 = *(longlong *)(lVar2 + 0x58);                  // 节点的几何记录
+  *(double *)(lVar3 + 0x28) <= (param_1+0x10) + 1e-12 // u_min <= 查询 u_max
+  *(double *)(lVar3 + 0x30) <= (param_1+0x18) + 1e-12 // v_min
+  (param_1+0x00) - 1e-12 < *(double *)(lVar3 + 0x38)  // u_max
+  (param_1+0x08) - 1e-12 < *(double *)(lVar3 + 0x40)  // v_max
+  *param_2 != *(IwNodeClassType *)(lVar3 + 8)         // 节点类在 +0x8
+```
+
+⇒ **u 分界就是树节点的包围盒**（`record+0x28/+0x38`），没有单独的「u 方向数组」。
+这一条同时否掉了 §152.5 候选 1 的另一半（「找到一个存 u 分界的数组字段」）——
+不存在这样的字段，要找的只能是**谁写这个包围盒**。
+
+#### 153.2 三个写入者，全部给参数等分
+
+**(a) 根节点**：`IwTessSrfCache::BuildTreeWithSubdivision`（`0x18051db50:88-95`）从
+`(*param_1->vtable + 0x160)(param_1, local_58)` 取 4 个 double，原样写进
+`record+0x28/+0x30/+0x38/+0x40`，即整个 uv 域。然后调
+`(*cache->vtable + 0x48)(cache, tree, root)` = `IwTessSrfCache::TestAgainstTolerances`
+（`0x1805421c0:31`），它只是转发到 `cache+0x610` 驱动的 `vtable+0x30` =
+`IwSurfaceTessDriver::TestAgainstTolerances`（`0x180541890`）。
+
+**(b) `IwSurfaceCache::SubdivideNode`（`0x18049c508:160`）——恒出两个子节点**：
+
+```c
+iVar12 = 1;  if (*(int *)(param_1 + 0x50) != 6) iVar12 = param_3;
+  *(undefined8 **)(param_1 + 0x10) = puVar14;    // 左孩子
+  *(undefined8 **)(param_1 + 0x18) = local_188;  // 右孩子
+dVar1 = *(double *)(puVar6 + 0x28);              // u_min
+dVar3 = *(double *)(puVar6 + 0x38);              // u_max
+dVar7 = (dVar3 + dVar1) * 0.5;                   // 切在参数中点
+  IwSurface::SnapToKnots(this_00, (dVar7, dVar2), (dVar3 - dVar1) / 10000.0, &snapped);
+```
+
+`param_2` 是 `IwSurfParamType`（0=u，1=v），一次只切一个方向，切点 = 中点，再按
+`±span/1e4` 吸到最近的结上（相对偏移 <=1e-4，不会把 1/11 变成 1/8）。**参数 dyadic。**
+
+**(c) `IwSurfaceCache::SubdivideByBlock`（`0x18049b67c:124/134`）——一次出 `nu x nv` 个**：
+
+```c
+dVar23 = (*(this+0x70) - *(this+0x60)) * *(this+0x428);  // +0x428 = driver+0x40 = 1e-4
+dVar24 = (*(this+0x78) - *(this+0x68)) * *(this+0x428);
+FindTessellationSplits(surf, 0, uvdom, cache+0x400 /*sag 0*/, cache+0x408*180/pi /*12 deg*/,
+                       cache+0x418 /*125*/, dVar24, &splitsU);
+FindTessellationSplits(surf, 1, uvdom, sag, 12, 125, dVar23, &splitsV);
+// 双层循环按 splitsU[i] x splitsV[j] 建子节点，包围盒取自两个 splits 数组
+```
+
+而 `IwSurface::FindTessellationSplits`（`0x18046f11c:120`）的守卫是
+`0.0 < param_5 && param_3 == 0.0 && param_4 == 0.0`：块支路角度按 12 度传入 ⇒ 走 B，
+B 的调用全是 **`IwCurve::TessellateByPureBisection`**（`:369`、`:382`、`:399`、`:423` 等）。
+⇒ **B 只能给 2^-m。**
+
+**(d) 递归驱动在哪里分派**：`IwSurfaceCache::SubdivideToTolerances`（`0x18049d140:44-52`）：
+
+```c
+iVar3 = (*cache->vtable+0x58)(cache, tree, node, &type, &flag);   // TestAgainstTolerances
+if (iVar3 == 1000) {
+  if (flag == 0) return 1000;                                     // 达标，叶子
+  if (*(int *)(this+0x440) != 0 && (*(uint *)(this+0x20) & 0xfffffffd) == 0) {
+     if (*(longlong *)(node->rec + 0x18) != 0) { SubdivideByBlock(...);
+        *(undefined4 *)(this + 0x440) = 0;      // 采完一次就清旗
+        return 1000; }
+     ComputeCubicBezierApprox(...); SubdivideNodeFast(...); }
+  SubdivideNode(...)                            // 其余一律二分
+```
+
+⇒ **块切分至多一次（在根上），之后全是二分。** 这条与 §136「根上走块支路」一致，
+也解释了为什么树永远给 2 的幂。
+
+#### 153.3 `SmoothPolygons` 判死：它是重心平滑，不是重新分布
+
+`IwTess::SmoothPolygons`（`0x18053f340`）由 `AddQuadBoundaries` 尾部调用
+（`0x18051a920:1348`，源码行 `IwTess.cpp:0xf95`，条件 `IwTess+0x3c == 0`）。在
+`+0x3c == 0` 分支里它做的是标准多边形面积矩：
+
+```c
+dVar17 = x1*y2 - y1*x2;                       // 叉积
+local_a28 += (x1 + x2) * dVar17;              // sum (x1+x2)*cross
+dStack_a20 += (y1 + y2) * dVar17;
+local_res18 += dVar17 * 0.5;                  // 有向面积
+dVar19 = local_res18 * 6.0;
+local_a28 /= dVar19; dStack_a20 /= dVar19;    // -> 质心
+*(double *)(this_00 + 0x70/0x78/0x80) = 新点;  // 顶点挪到质心
+if (maxWeight / minWeight < *(double *)(this + 0x28)) goto LAB_18053fb38;  // 面积比否决
+```
+
+它是 **centroidal smoothing**：挪顶点、带面积比守卫，**从不写 u 分界**。
+而且质心 != 等弧长点（面 23 上两者差 0.079 mm，§148 已量过），所以它给不出精确的 k/n。
+⇒ §152.5 候选 3 关掉。
+
+#### 153.4 两条「弧长救兵」都是空入口
+
+如果面板被弧长重参数化过，二分的中点就等于弧长中点，153.2 的矛盾就消解。查了两条：
+
+| 入口 | 地址 | 调用者 |
+|---|---|---|
+| `IwBSplineSurface::ReparametrizeWithArcLength` | `0x18015b8e0` | **0**（9 处调用全是 `IwBSplineCurve::` 重载） |
+| `IwSurface::CreateArcLengthUVSurface` | `0x180457f8c` | 唯 1 处：`0x180333d00:187`，硬编码 `10, 10`，不在铺格路径 |
+
+又是「死入口」模式（同 `SetTessellationAlgorithm`、`EquallySpacedPoints`）。
+
+#### 153.5 新测量：§129.3 的「等弧长」其实是分母用错了域
+
+新探针 `tests/_scratch/u_band_test.py`：从 MoI 自己的多边形 uv 角点里取「被两张
+多边形共用的 u 值」当格边界，然后在**参数**与**弧长**两个空间里量相邻间距的离散度。
+
+```
+面 14   param gap: 0.07260 0.07260 0.07258 0.07258 0.07255 0.07253
+面 23   param gap: 0.02334 0.02334 0.02334 0.04551 0.04551 0.09069 0.09144 ...
+        arc  gap : 216.06  215.75  215.53  420.09  420.50  840.25  841.06 ...
+面 11   param gap: 0.12500 0.11849 0.10799 0.10386 0.10437 0.10518 0.05330 ...
+        arc  gap : 120.46  114.12  104.32  100.57  100.36  101.41  51.84 ...
+```
+
+关键那行是最后一行：**两个空间的相对离散度之比**
+
+| 面 | arc 离散度 / param 离散度 |
+|---|---|
+| 11 | **0.9996** |
+| 14 | **1.0007** |
+| 23 | **1.0022** |
+
+比值 = 1 意味着**弧长是参数的仿射重标定**，即这些面的 u 参数本身就与弧长成正比。
+原因不神秘：面 14 的 u 结是 0.0297/0.0594/0.0742/0.0891/0.1039 这种不规则列，
+是**弦长参数化的重拟合面**，弦长参数化本来就等弧。
+
+**所以「等弧长」不是 MoI 做了什么弧长重分布，而是输入参数化的性质。** 而
+§129.3 量到的「等参数 j/n 残差 29.6 mm」不是「参数空间错了」，是**分母用错了域**：
+
+- 面 14 的 band 是 `0.07256 x 7 = 0.50794`，**0.50794 正是修剪后 u 的上界**（也是结值
+  `0.5079(4)`）；按 `[0,1]` 去拟 `j/7` 会整体差近一倍 ⇒ 正是几十毫米量级。
+- 面 23 的 band 是 `0.0904`，`0.0904 x 11 ≈ 0.994`，同样是修剪域上的等分。
+
+⇒ **正确的表述是：基列 = 修剪后 u 范围的 n 等分（在参数上）。**「等弧长」这一条
+应当从判据里降级为「输入参数化的性质」。
+
+#### 153.6 二进制细分在参数上肉眼可见
+
+面 23 的参数间距是干净的二进制倍数序列
+**1, 1, 1, 1, 2, 2, 4, 4, 4, 4**（量子 0.02334 → 0.04551 → 0.0904），弧长同步是
+**216 → 420 → 841**。面 11 同理（0.1250/0.0533/0.0267/0.0260）。这直接印证
+153.2(b)：细分在**带内**按中点对半，带本身是等参数的。
+
+#### 153.7 判决
+
+- §152.5 三个候选**全部关掉**：u 分界不是独立数组（153.1）、`SmoothPolygons` 只挪顶点
+  （153.3）、`AddQuadBoundaries` 只读叶子（153.1 的过滤条件 + `CreateRectangle` 用的是
+  叶子包围盒）。
+- **树被排除为 n 的来源**：三个写入者全给参数等分/2 的幂，n=11/7/9 没有一个是 2 的幂。
+- §129.3 的判据口径**修正**：不是「等弧长 vs 等参数」，而是「修剪域等分」；
+  「等弧长」是输入参数化的性质。
+
+所以 n 的缺口缩小成一句话：**「修剪后 u 范围该分成几份」这步决策在哪。**
+
+#### 153.8 下一轮入口
+
+按可疑度：
+
+1. **`SubdivideToTolerances` 那面旗**：`this+0x440` 与 `this+0x20` 是谁写的。块切分
+   「至多一次」是设计还是阈值，直接决定 n 是「一次块切」还是「被预算限死」。
+   顺带查 `IwSurfaceCache::UpdateMinDomainSize`（`0x18049e4d0`）——它被
+   `SubdivideByBlock:205` 每个子节点都调一次，很可能就是「最小带数」的守门人。
+2. **`FindTessellationSplits` 的 A 支路**（`0x18046f11c:120` 之后）：它调虚拟槽
+   `+0x78`，实参 `param_5/100.0 = 1.25`，是整条路径上**唯一一个非二分**的切分提供方。
+   `TriangulateFaceAF` 正是 A 的调用者（传 `(0,0,125,0)`）。
+3. `IwSurfaceCache::ComputeSizeTolerances`（`0x180498e7c`）——名字直接对着「尺寸容差」，
+   若它把 `1e-4` 换算成一个参数步长，那 `0.0904` 就有出处了。
+
+**别再做**：别再找「存 u 分界的数组」（不存在，153.1）；别再拿「等弧长」当判据
+（那是输入参数化的性质，153.5）；别再把 `SmoothPolygons` 当重分布（它挪到质心，
+带面积比否决，153.3）。
