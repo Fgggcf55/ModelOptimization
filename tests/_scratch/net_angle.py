@@ -98,6 +98,7 @@ def main():
             lo = max(0, min(range(n_u), key=lambda j: abs(gu[j] - a)) - 1)
             hi = max(0, min(range(n_u), key=lambda j: abs(gu[j] - b)) + 1)
             idx = list(range(lo, hi + 1))
+        idx = [min(j, n_u - 1) for j in idx]
         best = 0.0
         best_row = 0
         for r in range(n_v):

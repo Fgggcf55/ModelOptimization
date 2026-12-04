@@ -4230,6 +4230,99 @@ def _curve_deviation(shared, adaptor):
     return worst
 
 
+def _control_net(surf):
+    """The rational control net of a BSpline surface, as points and Greville u.
+
+    ``my_compute_net_constants`` sums the turning angle of the **control
+    polygon**, not of the surface, and that is the number `TestAgainstTolerances`
+    compares against the angle budget (`06` §131).  The difference is not a detail:
+    on Hull4's face 11 the surface turns 0.04 deg across a 32 mm column while the
+    control net turns 32.1 deg across the same column, because a ruled band with a
+    kink in its weights is nearly flat where its poles swing.  Reading the surface
+    would put every column under the budget and no refinement would ever happen.
+
+    Weights are divided out (homogeneous -> Euclidean) exactly as
+    `my_compute_net_constants` does with `+0x18`.
+    """
+    geometry = surf.Surface().Surface()
+    if not hasattr(geometry, "NbUPoles"):
+        return None
+    try:
+        pu, pv = geometry.NbUPoles(), geometry.NbVPoles()
+        poles = np.array([[(np.array(geometry.Pole(i + 1, j + 1).Coord())
+                            / geometry.Weight(i + 1, j + 1))
+                           for j in range(pv)] for i in range(pu)])
+        knots = []
+        for k, m in zip(list(geometry.UKnots()), list(geometry.UMultiplicities())):
+            knots.extend([float(k)] * int(m))
+        degree = geometry.UDegree()
+    except Exception:
+        return None
+    if len(knots) < pu + degree + 1 or len(knots) == 0:
+        return None
+    greville = np.asarray(
+        [float(sum(knots[i + 1:i + degree + 1])) / max(degree, 1) for i in range(pu)]
+    )
+    return poles, greville
+
+
+def _net_turn(poles, rows):
+    """Worst control-polygon turning angle, in degrees, over the given rows."""
+    worst = 0.0
+    for row in rows:
+        pts = poles[:, row, :]
+        total = 0.0
+        for i in range(len(pts) - 2):
+            a, b = pts[i + 1] - pts[i], pts[i + 2] - pts[i + 1]
+            na, nb = np.linalg.norm(a), np.linalg.norm(b)
+            if na < 1e-9 or nb < 1e-9:
+                continue
+            total += np.arccos(float(np.clip(a @ b / (na * nb), -1.0, 1.0)))
+        worst = max(worst, np.degrees(total))
+    return worst
+
+
+def _column_net_angle(poles, greville, a, b, all_rows):
+    """Control-net turn of one column, read on the poles that fall inside it."""
+    idx = [j for j, x in enumerate(greville) if a - 1e-9 <= x <= b + 1e-9]
+    if len(idx) < 3:
+        lo = max(0, min(range(len(greville)), key=lambda j: abs(greville[j] - a)) - 1)
+        hi = min(len(greville) - 1,
+                 min(range(len(greville)), key=lambda j: abs(greville[j] - b)) + 1)
+        idx = list(range(lo, hi + 1))
+    idx = sorted({min(j, len(greville) - 1) for j in idx})
+    if len(idx) < 3:
+        return 0.0
+    return _net_turn(poles[idx], all_rows)
+
+
+def _net_split(params, poles, greville, angle, levels):
+    """Bisect a column while its control-net turn exceeds ``angle``, at most ``levels`` deep.
+
+    This is the block subdivision `06` §131 read out of
+    `my_compute_net_constants` + `TestAgainstTolerances`, and §142 reconstructs
+    MoI's own column set on Hull4's face 11 with it: the base is our own
+    equal-arc `_parameters(curve, 9)` to 1e-5, every extra column is a midpoint of
+    a base column, and the recursion stops at depth two -- cells still over the
+    budget after two halvings stay, which is exactly MoI's 0.026-wide tail.
+    A cell that is fine at depth 0 is never touched.
+    """
+    cols = list(np.asarray(params, float))
+    for _ in range(int(levels)):
+        grown = [cols[0]]
+        changed = False
+        for a, b in zip(cols[:-1], cols[1:]):
+            if _column_net_angle(poles, greville, a, b, range(poles.shape[1])) > angle:
+                grown.extend([0.5 * (a + b), b])
+                changed = True
+            else:
+                grown.append(b)
+        cols = grown
+        if not changed:
+            break
+    return np.asarray(cols, float)
+
+
 def _follow_params(surf, bounds, axis, side, params, edge):
     """The mid-line column parameters written onto the CAD edge that bounds them.
 
@@ -4277,7 +4370,7 @@ def _follow_params(surf, bounds, axis, side, params, edge):
     return inner.tolist()
 
 
-def _edge_follow(faces, edges, counts, extras):
+def _edge_follow(faces, edges, counts, extras, angle=12.0):
     """Let a face with no interior row put its mid-line columns on its edges.
 
     Measured before writing this (`tests/_scratch/edge_owner.py`, `06` §141):
@@ -4304,6 +4397,23 @@ def _edge_follow(faces, edges, counts, extras):
     mode = os.environ.get("FB_EDGE_FOLLOW", "")
     if mode == "0":
         return 0
+    levels = int(os.environ.get("FB_NET_SPLIT", "0") or 0)
+    # Which edges may be re-columned.  Raising an edge's sample count has to be
+    # invisible to every other face, since `_sync_cells` has already closed and a
+    # side whose `cells` disagrees with its samples raises in `_grid_mesh`.  A key
+    # used by exactly one face-side in the whole part is the only safe kind, and
+    # it is also the common one: the strips in `06` §142 sit on edges no other
+    # face lists.
+    sides_of_key = {}
+    for _, _, _, loops, sides in faces:
+        if sides:
+            for entry in sides.values():
+                for key, _ in entry["segs"]:
+                    sides_of_key[key] = sides_of_key.get(key, 0) + 1
+        else:
+            for loop in loops or ():
+                for key, _ in loop:
+                    sides_of_key[key] = sides_of_key.get(key, 0) + 1
     seen = set()
     followed = {}
     for surf, bounds, rev, loops, sides in faces:
@@ -4318,6 +4428,23 @@ def _edge_follow(faces, edges, counts, extras):
                 continue
             curve, a, b = _iso(surf, bounds, axis, 0.5)
             params = _parameters(curve, n, a, b)
+            if levels > 0:
+                keys = [sides[side]["segs"][0][0] for side in pair
+                        if len(sides[side]["segs"]) == 1 and not sides[side]["pole"]]
+                if keys and all(sides_of_key.get(k, 0) == 1 for k in keys):
+                    net = _control_net(surf)
+                    if net is not None:
+                        grown = _net_split(params, net[0], net[1], angle, levels)
+                        if len(grown) - 1 != n:
+                            # The reference side carries the axis count and both
+                            # rows of a one-row face carry the same columns, so
+                            # every side on this axis has to be told at once.
+                            for side in pair:
+                                sides[side]["cells"] = len(grown) - 1
+                            for k in keys:
+                                counts[k] = len(grown) - 1
+                            n = len(grown) - 1
+                            params = grown
             for side in pair:
                 entry = sides[side]
                 if len(entry["segs"]) != 1 or entry["pole"]:
@@ -5758,7 +5885,7 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
         # its own explicit parameters (paving crossings, coarsening, sag).  A
         # followed side replaces those rather than merging with them: the count
         # has to stay `counts[key]`, and a merged list would not.
-        _edge_follow(faces, edges, counts, extras)
+        _edge_follow(faces, edges, counts, extras, policy[0])
     estimate = 0
     for i, (surf, bounds, _, loops, sides) in enumerate(faces):
         if sides:
