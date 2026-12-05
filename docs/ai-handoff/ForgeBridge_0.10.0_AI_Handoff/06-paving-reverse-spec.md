@@ -17842,5 +17842,6 @@ def 6 的 +160（网格面 +184、trim 面 −24）逐面拆开：
   同时 def 9 的 11/12/13/22 仍是 1.00。过了再谈翻默认。
 - **别再做**：别在 `_pave_base` 里逐 key 写（168.1）；别让基格细化（168.2 的 +208）；
   别拿 def 9 一张件的 A/B 当翻默依据（168 的崩说明别的 def 会先撞）；
-  别忘了 `t03_routes.py` 本轮有环境性 `WinError 5`（`part.glb.axes.tmp → part.glb`，
-  每次换一张面、与本改动无关，默认路径不经过 `_pave_base`）。
+  别把 `t03_routes.py` 的 `WinError 5`（`part.glb.axes.tmp → part.glb`）当产品退化——
+  本轮它连撞三次、每次换一张面，第四次 **81 passed / 0 failed（183.89 s）**，是文件被占用
+  的环境抖动；默认路径不经过 `_pave_base`，与本改动无关。
