@@ -4661,10 +4661,21 @@ def _pave_base(faces, counts, bases, edges, mm):
     Only an axis whose sides all carry one edge each is touched: a split side
     sums several pieces, and giving each piece the count of the whole axis would
     double the columns.  Poles are skipped -- a degenerate side has no length to
-    divide.
+    divide.  The two sides of an axis, and of any axis chained to it by a shared
+    edge, always get the same count: `_grid_mesh` builds one grid from them and
+    refuses a face whose two sides disagree.
     """
     if mm <= 0.0:
         return 0
+    # Two passes, and the second one is per *axis*, not per key -- an axis, and
+    # every axis chained to it through a shared edge.  A key can be a u side of
+    # one face and a v side of the next, and the mid-lines do not read the same
+    # length: writing each key on its own left the two opposite sides of one grid
+    # at 14 and 13 and `_grid_mesh` refused the face ("side 3 union mismatch:
+    # grid 15, edge 14").  The settle's own rule for a shared axis is the larger
+    # of the two counts, so each chain takes the largest reading on any of its
+    # keys.
+    readings = []
     want = {}
     for surf, bounds, _, _, sides in faces:
         if not sides:
@@ -4686,12 +4697,47 @@ def _pave_base(faces, counts, bases, edges, mm):
             # have, so re-basing it would only move correct columns off MoI's.
             if n < 6:
                 continue
-            for entry in live:
-                want[entry["segs"][0][0]] = max(want.get(entry["segs"][0][0], 0), n)
-    for key, n in want.items():
-        # Only ever coarser: 125 is a floor on the cell width, and an axis the
-        # angle rule already divided finer is left alone (face 12 is 8 either
-        # way, face 13 stays at its six).
+            keys = [entry["segs"][0][0] for entry in live]
+            readings.append((keys, n))
+            for key in keys:
+                want[key] = max(want.get(key, 0), n)
+    # One count per *component* of axes, not per axis: a key can be a u side of
+    # one face and a v side of the next, so "both sides of this axis" chains two
+    # axes together, and writing each axis on its own let the later one hand a
+    # shared key a different count than its first partner got (def 8: key 88 went
+    # 15 -> 10 with key 78, then 10 -> 11 with its other axis, and face 20's two
+    # u sides ended at 10 and 11 -- "side 3 union mismatch: grid 11, edge 12").
+    # Union-find over the chains, then the largest reading in the component.
+    parent = {}
+
+    def find(x):
+        parent.setdefault(x, x)
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for keys, _ in readings:
+        root = find(keys[0])
+        for key in keys[1:]:
+            other = find(key)
+            if other != root:
+                parent[other] = root
+    group = {}
+    settled = {}
+    for key in parent:
+        root = find(key)
+        group[root] = max(group.get(root, 0), want.get(key, 0))
+        settled[root] = min(settled.get(root, counts.get(key, 0)), counts.get(key, 0))
+    for key in parent:
+        # The coarsest reading in the component, but never finer than what the
+        # axis already carries: 125 is a floor on the cell width, not a target.
+        # Face 3 of def 6 reads 8 cells on its v axis where the settle had 4,
+        # and writing 8 there cost that definition 208 triangles.
+        n = min(group[find(key)], settled[find(key)])
+        if os.environ.get("FB_DEBUG_CELLS"):
+            print("PAB key %d  count %s -> %d" % (key, counts.get(key), n),
+                  file=__import__("sys").stderr)
         if n >= counts.get(key, 0):
             continue
         counts[key] = n
