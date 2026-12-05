@@ -333,7 +333,10 @@ _PAVE_BASE = float(os.environ.get("FB_PAVE_BASE", "125") or 0)
 # the block structure's own ceiling (a block cut into 8 pieces) and it leaves
 # face 11 at its converged 14 and face 12 at its converged 8.  ``FB_BASE_BREAKS``
 # empty or 0 keeps the plain ``FB_BREAKS`` depth everywhere.
-_BASE_BREAKS = int(float(os.environ.get("FB_BASE_BREAKS", "0") or 0))
+# On by default since section 172: with the 125 base already default (section
+# 171) this is what takes face 22 the last three columns, so all four block faces
+# land on MoI's counts; the acceptance line and the outline stay bit for bit.
+_BASE_BREAKS = int(float(os.environ.get("FB_BASE_BREAKS", "3") or 0))
 
 # One sample set per *edge* versus one per *face*.  Section 141.2 measured what
 # MoI carries on Hull4's edge 70: 28 points for a 15-column face and a 13-column
