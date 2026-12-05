@@ -4,6 +4,16 @@
 > **本文件是一页纸的真相来源。** `06` 已 1.07 MB / 18,060 行 / 到 §170，**不要整篇读**，
 > 需要细节时按小节号 grep。下一轮从这里开始，2 分钟能进入动手状态。
 
+## 0 新会话开场白（复制这一句）
+
+> 接着 STP转换器 仓库干。先读 `docs/ai-handoff/ForgeBridge_0.10.0_AI_Handoff/00-current-state.md`，
+> **不要整篇读 06**（1 MB，会撞 90 分钟上限）。当前 `74828d3`+`3ea0018`，基线 def_tris
+> 876/692/9,354/1,460/56,372。今天做一件事：把 `_PAVE_BASE = 125.0` 翻成默认，跑全套判定，
+> 全 PASS 再 commit 并更新这份接续卡。
+
+工作目录必须是 `D:/三库/开发库/Moi工具/ForgeBridge_0.10.0_Windows_x64_Runtime_Source/STP转换器`，
+Python 必须是 `./runtime/python.exe`。开工前先 `git status --short`。
+
 ## 1 一句话
 
 四张走 block 的面（11 / 12 / 13 / 22）在「基格 125 mm + 块深 3」下已全部 1.00 / 1.00；
