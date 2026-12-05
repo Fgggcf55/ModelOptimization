@@ -309,6 +309,19 @@ _RULED_MM = float(os.environ.get("FB_RULED_MM", "0.001"))
 # face and one edge carries one sample set.
 _BREAKS = int(float(os.environ.get("FB_BREAKS", "2") or 0))
 
+# The base cell width MoI actually uses, in millimetres.  Section 166 read the
+# write chain (``IwSurfaceCache+0x418`` <- ``IwSurfaceTessDriver+0x30``, copied
+# verbatim by ``IwTess::CreateFaceTessCache``) and both callees agree on the
+# meaning: a size gate in ``TestAgainstTolerances`` and ``len/param_5 + 1`` in
+# ``FindTessellationSplits``.  On Hull4 it is 125: faces 11/12/13/22 come out
+# at 9/8/4/8 base cells, which is ``floor(L/125)+1`` with zero error, and the
+# curved part of a face is then bisected cell by cell (``_net_bisect``).
+# Our settle starts the axis at the angle reading itself, so face 11 gets 14
+# evenly spread columns against MoI's 9 base + tail bisection and the boundary
+# table scores 0.20 recall.  ``FB_PAVE_BASE=125`` re-bases the axis first and
+# lets the existing bisection do the rest; empty or 0 keeps every count as it is.
+_PAVE_BASE = float(os.environ.get("FB_PAVE_BASE", "0") or 0)
+
 # One sample set per *edge* versus one per *face*.  Section 141.2 measured what
 # MoI carries on Hull4's edge 70: 28 points for a 15-column face and a 13-column
 # one, which is the union of both faces' columns, not a count they agreed on --
@@ -4634,6 +4647,64 @@ def _follow_params(surf, bounds, axis, side, params, edge):
     return inner.tolist()
 
 
+def _pave_base(faces, counts, bases, edges, mm):
+    """Re-base each grid axis at ``floor(L/mm)+1`` cells (section 166).
+
+    MoI's base cell is a constant along the iso curve -- 125 mm on Hull4, which
+    ``maxedge_fit.py`` confirms on four faces with zero error -- and the bend is
+    then taken out by bisecting single base cells, not by spreading more columns
+    over the whole edge.  Our settle asks the angle rule for one count per axis,
+    so the count comes out close (face 11: 14 against MoI's 15) while the
+    positions do not line up at all (recall 0.20).  This writes the base back
+    before ``_net_bisect`` runs, so the bisection inherits MoI's starting grid.
+
+    Only an axis whose sides all carry one edge each is touched: a split side
+    sums several pieces, and giving each piece the count of the whole axis would
+    double the columns.  Poles are skipped -- a degenerate side has no length to
+    divide.
+    """
+    if mm <= 0.0:
+        return 0
+    want = {}
+    for surf, bounds, _, _, sides in faces:
+        if not sides:
+            continue
+        for axis, pair in ((0, (2, 3)), (1, (0, 1))):
+            live = [sides[side] for side in pair if not sides[side]["pole"]]
+            if not live or any(len(entry["segs"]) != 1 for entry in live):
+                continue
+            # The ruler is the *mid-line*, not the boundary edge: MoI reads
+            # ``IwExtent2d::Evaluate(extent, _, 0.5)`` and takes the length of
+            # that iso curve (0x18046f11c:120).  Face 11's two u edges measure
+            # 1,046 and 1,163 mm, and the longer one gives 10 cells where the
+            # mid-line gives the 9 MoI uses.
+            curve, a, b = _iso(surf, bounds, axis, 0.5)
+            n = int(GCPnts_AbscissaPoint.Length_s(curve, a, b) / mm) + 1
+            # A short edge has no room for a 125 mm base: L < 625 leaves four
+            # cells or fewer, and MoI does not pave those from this ruler -- face
+            # 13 (452 mm) keeps six cells of 75 mm, which is what we already
+            # have, so re-basing it would only move correct columns off MoI's.
+            if n < 6:
+                continue
+            for entry in live:
+                want[entry["segs"][0][0]] = max(want.get(entry["segs"][0][0], 0), n)
+    for key, n in want.items():
+        # Only ever coarser: 125 is a floor on the cell width, and an axis the
+        # angle rule already divided finer is left alone (face 12 is 8 either
+        # way, face 13 stays at its six).
+        if n >= counts.get(key, 0):
+            continue
+        counts[key] = n
+        bases[key] = n
+    for _, _, _, _, sides in faces:
+        if not sides:
+            continue
+        for entry in sides.values():
+            if entry["segs"]:
+                entry["cells"] = sum(counts[key] for key, _ in entry["segs"])
+    return len(want)
+
+
 def _net_bisect(faces, counts, bases, angle, levels, floors=None):
     """Bisect single base cells along a grid axis, the way MoI paves a plate.
 
@@ -4733,6 +4804,9 @@ def _net_bisect(faces, counts, bases, angle, levels, floors=None):
                 )
                 print("BISECT face %d axis %d  %d -> %d, %d of %d base cells cut"
                       % (fi + 1, axis, n, grown, touched, n),
+                      file=__import__("sys").stderr)
+                print("  veto=%s shared=%s cap=%s"
+                      % (veto, shared, math.ceil(_DENSE_CAP * n)),
                       file=__import__("sys").stderr)
             if floors is not None:
                 for key in keys:
@@ -6765,6 +6839,9 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
             break
 
     _dbg_cells(faces, "settled")
+    if _PAVE_BASE > 0.0:
+        _pave_base(faces, counts, bases, edges, _PAVE_BASE)
+        _dbg_cells(faces, "base")
     # The count 12 degrees asks for, per edge, whether or not the layout is
     # written: a shared edge vetoes the write but not the answer, and that answer
     # is the floor ``_thin_to_max`` must stop at (section 159).

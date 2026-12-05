@@ -82,9 +82,11 @@ def longest_run(ss, rel=0.02):
         while j + 1 < len(ds) and abs(ds[j + 1] - ds[i]) <= rel * ds[i]:
             j += 1
         w = float(np.mean(ds[i:j + 1]))
-        # the base cell is the COARSEST repeated spacing, not the longest run:
-        # a bisected patch repeats more often but is finer than the base.
-        if w > best[1] * (1.0 + rel):
+        # the base cell is the COARSEST *repeated* spacing, not the longest run
+        # -- a bisected patch repeats more often but is finer than the base --
+        # and a single wide gap is not a repeat (face 13's lone 0.25 gap is not
+        # a 4-cell base; its 0.1667 repeats four times and is a 6-cell one).
+        if j > i and w > best[1] * (1.0 + rel):
             best = (j - i + 1, w)
         i = j + 1
     return best
