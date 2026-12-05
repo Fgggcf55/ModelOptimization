@@ -170,7 +170,7 @@
     {
       "check": "cone.outward_winding",
       "ok": true,
-      "detail": "1.959339236477466e-06"
+      "detail": "1.9593392364774658e-06"
     },
     {
       "check": "cone.polygons_simple",
@@ -180,7 +180,7 @@
     {
       "check": "cone.polygons_planar",
       "ok": true,
-      "detail": "6.634762248295955e-17"
+      "detail": "5.412569202557226e-17"
     },
     {
       "check": "torus.no_nonmanifold",
@@ -360,7 +360,7 @@
     {
       "check": "slot.polygons_planar",
       "ok": true,
-      "detail": "3.306785656051023e-17"
+      "detail": "3.306785763481793e-17"
     },
     {
       "check": "plate.holes_stay_open",
@@ -380,12 +380,12 @@
     {
       "check": "determinism.identical_glb",
       "ok": true,
-      "detail": "got='96eae2e0024c63e50948c5e5c712460fa8c0f6f3c03052abd2a2d556e94778ec' want='96eae2e0024c63e50948c5e5c712460fa8c0f6f3c03052abd2a2d556e94778ec'"
+      "detail": "got='9e6a8404adab83eaf1d3ba6239617d167d85f29e32e13646d741502130779cdd' want='9e6a8404adab83eaf1d3ba6239617d167d85f29e32e13646d741502130779cdd'"
     },
     {
       "check": "determinism.identical_fbx",
       "ok": true,
-      "detail": "got='872f6a2f2bb1b3b030b4c53e3aa87a9dfee62421abb02e09b3811ba69c4662b4' want='872f6a2f2bb1b3b030b4c53e3aa87a9dfee62421abb02e09b3811ba69c4662b4'"
+      "detail": "got='54f095b75a1a8885fe51497446e5b5fc567a96e6f2dba7907a365ea27cdb5217' want='54f095b75a1a8885fe51497446e5b5fc567a96e6f2dba7907a365ea27cdb5217'"
     }
   ],
   "data": {
@@ -452,7 +452,7 @@
       "cad_volume_mm3": 2010.6,
       "mesh_volume_mm3": 1959.3,
       "planarity": {
-        "worst_planarity": 6.634762248295955e-17,
+        "worst_planarity": 5.412569202557226e-17,
         "repeated_corners": 0
       },
       "route": "cad"
@@ -520,7 +520,7 @@
       "cad_volume_mm3": 4731.0,
       "mesh_volume_mm3": 4320.0,
       "planarity": {
-        "worst_planarity": 3.306785656051023e-17,
+        "worst_planarity": 3.306785763481793e-17,
         "repeated_corners": 0
       },
       "route": "cad"
@@ -532,5 +532,5 @@
   "findings": [],
   "passed": 77,
   "failed": 0,
-  "seconds": 113.61
+  "seconds": 112.1
 }

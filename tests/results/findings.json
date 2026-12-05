@@ -10,16 +10,6 @@
     ]
   },
   {
-    "suite": "t03",
-    "findings": [
-      {
-        "severity": "P3",
-        "title": "薄壁件请求 10% 却保留 100%，没有任何回退信号",
-        "detail": "shell_box 基础 28 三角面，ratio=0.10 结果仍为 28 面；variant 的 surface_parameters 与 cad_fallback 都是 null，与『本来就没减面』无法区分。文档 04 说候选被拒时保留上一步候选，但整件失败时没有可用信号，脚本与界面上都看不出减面失败。"
-      }
-    ]
-  },
-  {
     "suite": "t02",
     "findings": [
       {
@@ -46,6 +36,16 @@
         "severity": "P4",
         "title": "恢复原样不回收缓存几何",
         "detail": "reset 只移除记录里的 variant 引用，store 里仍留下 3 个 GLB 与 result.json；没有清理入口，反复试不同比例会让配套目录持续增长。"
+      }
+    ]
+  },
+  {
+    "suite": "t03",
+    "findings": [
+      {
+        "severity": "P3",
+        "title": "薄壁件请求 10% 却保留 100%，没有任何回退信号",
+        "detail": "shell_box 基础 28 三角面，ratio=0.10 结果仍为 28 面；variant 的 surface_parameters 与 cad_fallback 都是 null，与『本来就没减面』无法区分。文档 04 说候选被拒时保留上一步候选，但整件失败时没有可用信号，脚本与界面上都看不出减面失败。"
       }
     ]
   }
