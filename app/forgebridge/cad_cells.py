@@ -4664,6 +4664,13 @@ def _pave_base(faces, counts, bases, edges, mm):
     divide.  The two sides of an axis, and of any axis chained to it by a shared
     edge, always get the same count: `_grid_mesh` builds one grid from them and
     refuses a face whose two sides disagree.
+
+    Two limits keep this from overreaching.  A face with interior rows is left
+    alone: its width and its length share one sag budget in ``_coarsen``, so a
+    coarser axis there is paid back with rows (def 6's torus, section 169.2).
+    And a component whose *any* axis is refused is written as a whole, because a
+    half-written axis -- one key re-based, its partner at the settled count -- is
+    exactly the tearing `_grid_mesh` refuses (section 169.1).
     """
     if mm <= 0.0:
         return 0
@@ -4698,7 +4705,25 @@ def _pave_base(faces, counts, bases, edges, mm):
             if n < 6:
                 continue
             keys = [entry["segs"][0][0] for entry in live]
-            readings.append((keys, n))
+            # The ruler belongs to a single-band face: one or two cells across,
+            # which is the shape of every face 125 was verified on (Hull4 11/12/13
+            # are one row, the strips 21/23/26 two).  A face with interior rows is
+            # traded against itself by ``_coarsen`` -- the width and the length
+            # share one sag budget -- so re-basing one direction there competes
+            # with the other: def 6's torus goes 15x8 -> 14x8 and pays 104
+            # triangles per face for a coarser grid (section 169.2).  A sag test
+            # on the candidate counts is *not* the guard: face 22 is over the
+            # floor at its own 8 columns and is rescued by the bisection that
+            # follows, so a pre-test refuses the very face the ruler is for.
+            other_pair = (0, 1) if axis == 0 else (2, 3)
+            across = max(sides[side]["cells"] for side in other_pair
+                         if not sides[side]["pole"])
+            # A reading that may not be written is still *recorded*: its keys
+            # join the component below, so the plate that shares an edge with it
+            # is blocked too.  Dropping it instead wrote half an axis -- one key
+            # re-based, its partner left at the settled count -- and `_grid_mesh`
+            # refused the face ("side 3 union mismatch: grid 14, edge 16").
+            readings.append((keys, n, across <= 2))
             for key in keys:
                 want[key] = max(want.get(key, 0), n)
     # One count per *component* of axes, not per axis: a key can be a u side of
@@ -4717,7 +4742,7 @@ def _pave_base(faces, counts, bases, edges, mm):
             x = parent[x]
         return x
 
-    for keys, _ in readings:
+    for keys, _, _ in readings:
         root = find(keys[0])
         for key in keys[1:]:
             other = find(key)
@@ -4725,6 +4750,10 @@ def _pave_base(faces, counts, bases, edges, mm):
                 parent[other] = root
     group = {}
     settled = {}
+    allowed = {}
+    for keys, _, ok in readings:
+        root = find(keys[0])
+        allowed[root] = allowed.get(root, True) and ok
     for key in parent:
         root = find(key)
         group[root] = max(group.get(root, 0), want.get(key, 0))
@@ -4734,10 +4763,14 @@ def _pave_base(faces, counts, bases, edges, mm):
         # axis already carries: 125 is a floor on the cell width, not a target.
         # Face 3 of def 6 reads 8 cells on its v axis where the settle had 4,
         # and writing 8 there cost that definition 208 triangles.
-        n = min(group[find(key)], settled[find(key)])
+        root = find(key)
+        n = min(group[root], settled[root])
         if os.environ.get("FB_DEBUG_CELLS"):
-            print("PAB key %d  count %s -> %d" % (key, counts.get(key), n),
+            print("PAB key %d  count %s -> %d allowed=%s"
+                  % (key, counts.get(key), n, allowed.get(root, True)),
                   file=__import__("sys").stderr)
+        if not allowed.get(root, True):
+            continue
         if n >= counts.get(key, 0):
             continue
         counts[key] = n
@@ -6686,6 +6719,21 @@ def _dbg_cells(faces, tag):
     print("CELLS %-16s %s" % (tag, " ".join(out)), file=__import__("sys").stderr)
 
 
+def _dbg_keys(counts, tag):
+    """Print a few edge counts per stage, for a key the stage dump cannot name.
+
+    ``FB_DEBUG_CELLS`` says a side went 4 -> 8 but not which edge carried it; set
+    ``FB_DEBUG_KEYS=9,11`` to watch those keys through every stage.
+    """
+    want = os.environ.get("FB_DEBUG_KEYS")
+    if not want or counts is None:
+        return
+    keys = [int(x) for x in want.split(",") if x.strip()]
+    print("KEYS %-10s %s" % (tag, " ".join(
+        "%d=%s" % (k, counts[k] if k in counts else "-") for k in keys)),
+        file=__import__("sys").stderr)
+
+
 def _grid_counts(faces, edges, policy, budget, extras=None):
     if extras is not None:
         extras.clear()
@@ -6885,9 +6933,11 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
             break
 
     _dbg_cells(faces, "settled")
+    _dbg_keys(counts, "settled")
     if _PAVE_BASE > 0.0:
         _pave_base(faces, counts, bases, edges, _PAVE_BASE)
         _dbg_cells(faces, "base")
+    _dbg_keys(counts, "base")
     # The count 12 degrees asks for, per edge, whether or not the layout is
     # written: a shared edge vetoes the write but not the answer, and that answer
     # is the floor ``_thin_to_max`` must stop at (section 159).
@@ -6902,8 +6952,10 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
     _dbg_cells(faces, "lattice")
     _coarsen(faces, counts, policy, extras if extras is not None else {})
     _dbg_cells(faces, "coarsen")
+    _dbg_keys(counts, "coarsen")
     _sync_cells(faces, counts)
     _dbg_cells(faces, "sync1")
+    _dbg_keys(counts, "sync1")
     _redistribute(faces, counts, policy, extras if extras is not None else {})
     _dbg_cells(faces, "redist")
     if _RULED_ROWS:
@@ -6914,6 +6966,7 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
     _dbg_cells(faces, "trim")
     _sync_cells(faces, counts)
     _dbg_cells(faces, "sync2")
+    _dbg_keys(bases, "bases")
     if _THIN_MM > 0.0:
         if _thin_to_max(faces, edges, counts, extras if extras is not None else {},
                         _THIN_MM, bases, angle_floors):
