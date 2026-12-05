@@ -320,7 +320,10 @@ _BREAKS = int(float(os.environ.get("FB_BREAKS", "2") or 0))
 # evenly spread columns against MoI's 9 base + tail bisection and the boundary
 # table scores 0.20 recall.  ``FB_PAVE_BASE=125`` re-bases the axis first and
 # lets the existing bisection do the rest; empty or 0 keeps every count as it is.
-_PAVE_BASE = float(os.environ.get("FB_PAVE_BASE", "0") or 0)
+# On by default since section 171 -- on Hull4 the re-based axes converge to the
+# ruler's own counts and every deviation quantile stays or improves, so the
+# default path now starts where MoI starts.  ``FB_PAVE_BASE=0`` is the old path.
+_PAVE_BASE = float(os.environ.get("FB_PAVE_BASE", "125") or 0)
 
 # How deep the block subdivision runs on an axis that was re-based by the ruler.
 # Two levels is where ``_BREAKS`` stops, and on the settle's own count that is
