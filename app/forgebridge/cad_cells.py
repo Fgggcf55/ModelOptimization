@@ -322,6 +322,16 @@ _BREAKS = int(float(os.environ.get("FB_BREAKS", "2") or 0))
 # lets the existing bisection do the rest; empty or 0 keeps every count as it is.
 _PAVE_BASE = float(os.environ.get("FB_PAVE_BASE", "0") or 0)
 
+# How deep the block subdivision runs on an axis that was re-based by the ruler.
+# Two levels is where ``_BREAKS`` stops, and on the settle's own count that is
+# right -- but the ruler count is a *start*, and the recursion has not finished
+# with it: measured on Hull4's face 22 (06 §170) two levels give 13 cells
+# against MoI's 17, three give 17, and a fourth changes nothing.  Three is also
+# the block structure's own ceiling (a block cut into 8 pieces) and it leaves
+# face 11 at its converged 14 and face 12 at its converged 8.  ``FB_BASE_BREAKS``
+# empty or 0 keeps the plain ``FB_BREAKS`` depth everywhere.
+_BASE_BREAKS = int(float(os.environ.get("FB_BASE_BREAKS", "0") or 0))
+
 # One sample set per *edge* versus one per *face*.  Section 141.2 measured what
 # MoI carries on Hull4's edge 70: 28 points for a 15-column face and a 13-column
 # one, which is the union of both faces' columns, not a count they agreed on --
@@ -4647,7 +4657,7 @@ def _follow_params(surf, bounds, axis, side, params, edge):
     return inner.tolist()
 
 
-def _pave_base(faces, counts, bases, edges, mm):
+def _pave_base(faces, counts, bases, edges, mm, rebased=None):
     """Re-base each grid axis at ``floor(L/mm)+1`` cells (section 166).
 
     MoI's base cell is a constant along the iso curve -- 125 mm on Hull4, which
@@ -4775,6 +4785,13 @@ def _pave_base(faces, counts, bases, edges, mm):
             continue
         counts[key] = n
         bases[key] = n
+        # Which edges start from the ruler.  ``bases`` alone cannot answer that:
+        # the density step writes it too (with the count the doubling replaced),
+        # and the bisection depth depends on which of the two wrote it (section
+        # 170: the ruler count is a start, the doubled count is already an
+        # answer).
+        if rebased is not None:
+            rebased.add(key)
     for _, _, _, _, sides in faces:
         if not sides:
             continue
@@ -4784,7 +4801,8 @@ def _pave_base(faces, counts, bases, edges, mm):
     return len(want)
 
 
-def _net_bisect(faces, counts, bases, angle, levels, floors=None):
+def _net_bisect(faces, counts, bases, angle, levels, floors=None,
+                rebased=None, block_levels=0):
     """Bisect single base cells along a grid axis, the way MoI paves a plate.
 
     Section 155's finding: MoI's columns are an equal base grid plus per-cell
@@ -4810,6 +4828,17 @@ def _net_bisect(faces, counts, bases, angle, levels, floors=None):
     ask for", and that answer is the only floor ``_thin_to_max`` should stop at:
     it is the number MoI spends, so going below it would be our own taste rather
     than the rule.  Section 159 uses it for exactly that.
+
+    ``rebased`` is the set of edges ``_pave_base`` re-based on the 125 mm ruler,
+    and ``block_levels`` is how deep the block subdivision runs from such a base
+    (section 170).  Two levels is a truncation of the recursion, not its answer:
+    measured from the 125 base, face 11's columns converge at two halvings (14
+    cells) while face 22's need three (17 cells) -- and 17 is exactly MoI's 18
+    boundary lines.  A cell may be halved three times in MoI's block structure,
+    so an axis that starts from the ruler may spend all three; an axis that
+    starts from the settle keeps ``levels``, where the settle count is often
+    already MoI's and a third level would overshoot (face 12: 8 cells, 1.00
+    recall, 0.33 at three levels).
     """
     # Only grid faces vote: a trim face reads ``samples[key]`` as a polyline and
     # makes no assumption about its length (``_trim_mesh``), so it follows a
@@ -4857,6 +4886,27 @@ def _net_bisect(faces, counts, bases, angle, levels, floors=None):
             # could grow before the count itself became the wrong answer.
             if n < 4:
                 continue
+            # How deep this axis may recurse, and how far it may grow.  An axis
+            # that starts from the 125 mm ruler runs the block subdivision to its
+            # own end -- three halvings, the 8 pieces a block can be cut into --
+            # because the ruler count is a *start*, not an answer: measured on
+            # Hull4 the recursion converges at two levels on face 11 (14 cells)
+            # and at three on face 22 (17 cells = MoI's 18 lines), and stopping
+            # the latter at two leaves it 13 cells / 0.78 recall (section 170).
+            # An axis that starts from the settle keeps ``levels``: its count is
+            # often MoI's already, and a third level overshoots it (face 12
+            # scores 1.00 at two and 0.33 at three, section 167).
+            deep = (bool(block_levels) and rebased
+                    and all(k in rebased for k in keys))
+            depth_here = block_levels if deep and block_levels > depth else depth
+            ceiling = math.ceil(_DENSE_CAP * n)
+            if depth_here > depth:
+                # The settled ceiling is "twice the count", which was the most a
+                # whole-edge doubling could grow.  Per-cell halving has its own
+                # ceiling -- 8 pieces per block -- and refusing a converged 17
+                # cells because 8 x 2 = 16 is the truncation again (section 167
+                # had to lift ``FB_DENSE_CAP`` to 2.5 to let it through).
+                ceiling = max(ceiling, math.ceil(8.0 * n))
             if net is None:
                 net = _control_net(surf)
                 if net is None:
@@ -4874,8 +4924,23 @@ def _net_bisect(faces, counts, bases, angle, levels, floors=None):
                         return got
                 return _column_net_angle(_n[0], _n[1], lo, hi, range(_n[0].shape[1]))
 
-            cols = _net_split(base, net[0], net[1], angle, depth, turn)
+            cols = _net_split(base, net[0], net[1], angle, depth_here, turn)
             grown = len(cols) - 1
+            if os.environ.get("FB_DEBUG_BREAKS"):
+                # Probe: how far each level's cells still stand off their own
+                # chord along the mid-line.  Read to decide whether the depth
+                # should be a constant or come from the sag floor.
+                for lv in (0, 1, 2, 3, 4):
+                    probe = (np.asarray(base, float) if lv == 0
+                             else _net_split(base, net[0], net[1], angle, lv, turn))
+                    sags = [_chord_sag(curve, lo, hi)
+                            for lo, hi in zip(probe[:-1], probe[1:])]
+                    print("SAGLVL face %d axis %d lv %d cells %d max %.3f p90 %.3f"
+                          " over %.2f %d  cap %d"
+                          % (fi + 1, axis, lv, len(probe) - 1, max(sags),
+                             float(np.percentile(sags, 90)), _SAG_MM,
+                             sum(1 for s in sags if s > _SAG_MM), ceiling),
+                          file=__import__("sys").stderr)
             if os.environ.get("FB_DEBUG_CELLS"):
                 touched = sum(
                     1 for lo, hi in zip(base[:-1], base[1:])
@@ -4884,8 +4949,8 @@ def _net_bisect(faces, counts, bases, angle, levels, floors=None):
                 print("BISECT face %d axis %d  %d -> %d, %d of %d base cells cut"
                       % (fi + 1, axis, n, grown, touched, n),
                       file=__import__("sys").stderr)
-                print("  veto=%s shared=%s cap=%s"
-                      % (veto, shared, math.ceil(_DENSE_CAP * n)),
+                print("  veto=%s shared=%s depth=%d cap=%d"
+                      % (veto, shared, depth_here, ceiling),
                       file=__import__("sys").stderr)
             if floors is not None:
                 for key in keys:
@@ -4893,7 +4958,7 @@ def _net_bisect(faces, counts, bases, angle, levels, floors=None):
                         floors[key] = grown
             if veto:
                 continue
-            if grown <= n or grown > math.ceil(_DENSE_CAP * n):
+            if grown <= n or grown > ceiling:
                 continue
             for side in pair:
                 sides[side]["cells"] = grown
@@ -6934,8 +6999,9 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
 
     _dbg_cells(faces, "settled")
     _dbg_keys(counts, "settled")
+    rebased = set()
     if _PAVE_BASE > 0.0:
-        _pave_base(faces, counts, bases, edges, _PAVE_BASE)
+        _pave_base(faces, counts, bases, edges, _PAVE_BASE, rebased)
         _dbg_cells(faces, "base")
     _dbg_keys(counts, "base")
     # The count 12 degrees asks for, per edge, whether or not the layout is
@@ -6943,7 +7009,8 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
     # is the floor ``_thin_to_max`` must stop at (section 159).
     angle_floors = {}
     if _BREAKS:
-        _net_bisect(faces, counts, bases, policy[0], _BREAKS, angle_floors)
+        _net_bisect(faces, counts, bases, policy[0], _BREAKS, angle_floors,
+                    rebased, _BASE_BREAKS)
         _dbg_cells(faces, "grow")
     if not os.environ.get("FB_NO_LATTICE"):
         _raise_paving_edges(
