@@ -352,6 +352,20 @@ _THIN_WIDE = float(os.environ.get("FB_THIN_WIDE", "125"))
 # 12 degree reading, not a number of ours.
 _THIN_CONTOUR = float(os.environ.get("FB_THIN_CONTOUR", "20"))
 
+# How unevenly a strip's columns may be spaced, as the ratio between the widest
+# and the mean cell.  Section 159 measured the plates three ways at one count --
+# face 23 at 15 columns reads 22.573 mm on equal arc, 26.509 mm on the base grid
+# plus angle bisection, and 14.469 mm when the columns are placed where the
+# boundary actually bends -- so the placement, not the count, is what the two
+# rulers were arguing about.  ``_sag_grade`` performs that placement inside a
+# band; 0 or 1 turns it off and leaves the equal-arc division in place.
+#
+# 2 is the band, and it is bounded rather than free on purpose: an unconstrained
+# sag-equalised set on face 23 puts 1,329 mm cells in the flat end, which is a
+# different failure -- gate 6 reads the *cell*, and twice the mean is already as
+# far as a pass that also has to keep the interior honest should go.
+_GRADE = float(os.environ.get("FB_GRADE", "2.0") or 0.0)
+
 # ``_redistribute`` reshapes a grid to reach a half-millimetre cell sag, and on a
 # one-band strip that means adding rows across the strip's narrow side.  Hull4's
 # 15/31 settle at 7 x 1 -- which is MoI's own type there, seven columns along the
@@ -740,6 +754,77 @@ def bind(scene, candidates):
             if data:
                 bindings[str(mi)] = data
     return bindings
+
+
+def _chord_sag(curve, t0, t1, samples=7):
+    """Worst distance from the curve to the chord between two parameters.
+
+    The same reading ``_polyline_sag`` takes over a whole polyline, one chord at
+    a time: two points on the curve, the chord between them, and how far the
+    curve strays from it in the middle.
+    """
+    p0 = np.asarray(curve.Value(float(t0)).Coord(), float)
+    p1 = np.asarray(curve.Value(float(t1)).Coord(), float)
+    d = p1 - p0
+    length = float(np.linalg.norm(d))
+    if length <= 0.0:
+        return 0.0
+    worst = 0.0
+    for t in np.linspace(t0, t1, int(samples) + 2)[1:-1]:
+        m = np.asarray(curve.Value(float(t)).Coord(), float)
+        offset = m - p0
+        along = float(np.dot(offset, d)) / (length * length)
+        worst = max(worst, float(np.linalg.norm(offset - along * d)))
+    return worst
+
+
+def _sag_grade(curves, n, a, b, ratio, rounds=6, samples=7):
+    """Place ``n`` columns so the boundary chords carry the same sag.
+
+    Section 159 measured MoI's own columns on Hull4's plate: edge 72 carries
+    43/51/54 mm at its tight end and 866 mm at its flat end, a 20:1 spread, while
+    an equal-arc set is 456 mm everywhere.  A cell that turns past the angle is
+    subdivided *where it turns*, so a graded layout is what the rule produces,
+    not a decoration on top of it.
+
+    For a chord of length h on a curve of curvature k the sag is k*h*h/8, so the
+    length that lands on a common target scales as 1/sqrt(k): iterating that
+    fixed point pushes columns into the tight end.  The band keeps every chord
+    inside [mean/ratio, mean*ratio], which is what stops the flat end from
+    turning into 2 m strips while the outline is being fixed.  Arc length is not
+    the parameter, so each round aims in arc and converts back.
+    """
+    if ratio <= 1.0:
+        return np.array(_parameters(curves[0], n, a, b), float)
+    ts = np.array(_parameters(curves[0], n, a, b), float)
+    for _ in range(max(1, int(rounds))):
+        h = np.diff(ts)
+        bend = np.zeros(len(h))
+        for curve in curves:
+            read = np.array([
+                _chord_sag(curve, t0, t1, samples) / max(dd * dd, 1e-12)
+                for t0, t1, dd in zip(ts[:-1], ts[1:], h)
+            ])
+            bend = np.maximum(bend, read)
+        if bend.max() <= 0.0:
+            break
+        want = 1.0 / np.sqrt(np.maximum(bend, bend.max() * 1e-3))
+        want = want / want.mean()
+        want = np.clip(want, 1.0 / ratio, float(ratio))
+        want = want / want.sum()
+        arc = np.array([
+            0.0
+        ] + [GCPnts_AbscissaPoint.Length_s(curves[0], a, float(t)) for t in ts[1:]])
+        if not np.all(np.isfinite(arc)) or arc[-1] <= _ZERO_LENGTH:
+            break
+        target = np.concatenate([[0.0], np.cumsum(want) * arc[-1]])
+        moved = np.interp(target, arc, ts)
+        if np.max(np.abs(moved - ts)) <= (b - a) * 1e-9:
+            ts = moved
+            break
+        ts = moved
+    ts[0], ts[-1] = a, b
+    return ts
 
 
 def _parameters(curve, n, a, b):
@@ -4549,7 +4634,7 @@ def _follow_params(surf, bounds, axis, side, params, edge):
     return inner.tolist()
 
 
-def _net_bisect(faces, counts, bases, angle, levels):
+def _net_bisect(faces, counts, bases, angle, levels, floors=None):
     """Bisect single base cells along a grid axis, the way MoI paves a plate.
 
     Section 155's finding: MoI's columns are an equal base grid plus per-cell
@@ -4568,6 +4653,13 @@ def _net_bisect(faces, counts, bases, angle, levels):
     edge chains still line up one-for-one.  Only edges used by a single face side
     are touched: a shared edge already carries its neighbour's samples, and
     re-spacing one side of it would tear the seam.
+
+    ``floors`` is the count this rule asks for, recorded per edge whether or not
+    the layout is written.  A vetoed axis (a shared edge without
+    ``FB_SEAM_UNION``) still has an answer to "how many cells does 12 degrees
+    ask for", and that answer is the only floor ``_thin_to_max`` should stop at:
+    it is the number MoI spends, so going below it would be our own taste rather
+    than the rule.  Section 159 uses it for exactly that.
     """
     # Only grid faces vote: a trim face reads ``samples[key]`` as a polyline and
     # makes no assumption about its length (``_trim_mesh``), so it follows a
@@ -4600,10 +4692,9 @@ def _net_bisect(faces, counts, bases, angle, levels):
             # ``FB_SEAM_UNION`` the face keeps its own columns and the edge
             # carries the union of both, which is what section 141.2 measured
             # MoI doing (28 points on edge 70 for a 15-column and a 13-column
-            # face).  Without it the veto stays.
+            # face).  Without it the veto stays -- but the count is still read.
             shared = [k for k in keys if sides_of_key.get(k, 0) > 1]
-            if shared and not _SEAM_UNION:
-                continue
+            veto = bool(shared) and not _SEAM_UNION
             # The base grid is the count the density step doubled, not the doubled
             # one: MoI's extra columns are midpoints of base cells, so bisecting a
             # count that is already doubled would hand back the same layout.
@@ -4643,6 +4734,12 @@ def _net_bisect(faces, counts, bases, angle, levels):
                 print("BISECT face %d axis %d  %d -> %d, %d of %d base cells cut"
                       % (fi + 1, axis, n, grown, touched, n),
                       file=__import__("sys").stderr)
+            if floors is not None:
+                for key in keys:
+                    if grown > floors.get(key, 0):
+                        floors[key] = grown
+            if veto:
+                continue
             if grown <= n or grown > math.ceil(_DENSE_CAP * n):
                 continue
             for side in pair:
@@ -6216,7 +6313,31 @@ def _polyline_sag(curve, ts):
     return worst
 
 
-def _thin_to_max(faces, edges, counts, extras, budget_mm, floors=None):
+def _placement_sag(surf, bounds, axis, sides, pair, params, edges):
+    """Worst boundary chord sag a column set would lay on this axis' two edges.
+
+    The same reading gate 7 takes, at the same cadence the export will use: the
+    column parameters projected onto each edge (``_follow_params``), not an
+    equal-arc division of the edge.  ``inf`` when a projection is unusable, so a
+    layout that cannot be exported never wins the comparison.
+    """
+    worst = 0.0
+    for side in pair:
+        entry = sides[side]
+        if entry["pole"] or len(entry["segs"]) != 1:
+            continue
+        key, backward = entry["segs"][0][0], entry["segs"][0][1]
+        ordered = params[::-1] if backward else params
+        ts = _follow_params(surf, bounds, axis, side, ordered, edges.FindKey(key))
+        if ts is None:
+            return float("inf")
+        curve = BRepAdaptor_Curve(TopoDS.Edge_s(edges.FindKey(key)))
+        first, last = curve.FirstParameter(), curve.LastParameter()
+        worst = max(worst, _polyline_sag(curve, [first, *ts, last]))
+    return worst
+
+
+def _thin_to_max(faces, edges, counts, extras, budget_mm, floors=None, stops=None):
     """Give columns back on a strip until that face reaches the user's ruler.
 
     Section 157 measured the part at two endpoints -- 22 columns everywhere keeps
@@ -6258,6 +6379,7 @@ def _thin_to_max(faces, edges, counts, extras, budget_mm, floors=None):
     if budget <= 0.0:
         return 0
     floors = floors or {}
+    stops = stops or {}
     # How many grid sides read each edge: an edge only one face lists can take
     # this face's count directly, while a shared one is merged by ``_seam_union``
     # (it has to carry both faces' divisions).
@@ -6294,19 +6416,56 @@ def _thin_to_max(faces, edges, counts, extras, budget_mm, floors=None):
             if any(k not in floors for k in keys):
                 continue
             floor = max(int(floors[k]) for k in keys)
+            # The angle rule's own count is a floor too, and a harder one: a
+            # column below it would be one the 12 degree test still asks to cut,
+            # so giving it back would leave the face under the rule rather than
+            # under the ruler.  Section 159 measured that number as MoI's own.
+            if stops:
+                floor = max(floor, max(int(stops.get(k, 0)) for k in keys))
             if floor >= n:
                 continue
             curve, a, b = _iso(surf, bounds, axis, 0.5)
             span = GCPnts_AbscissaPoint.Length_s(curve, a, b)
             if not np.isfinite(span) or span / n < _THIN_WIDE:
                 continue
+            # Two candidate placements, decided once at the count the face
+            # carries now: the equal-arc division, and one with the columns
+            # squeezed towards where the *boundary rows* bend (both rows carry
+            # them, so the worst of the two sets the target).  Whichever holds
+            # the boundary better is what this face is thinned with.
+            #
+            # The choice matters more than it looks.  On face 23 the bend sits at
+            # one end and the two layouts at 15 columns read 9.37 mm and 34.47;
+            # on face 26 the two rows disagree about where the bend is, so the
+            # compromise is slightly *worse* than equal arc (19.67 against
+            # 19.58) and the face keeps its equal division.  Picking per face is
+            # what keeps one rule from being wrong on half the part.
+            rows = []
+            if _GRADE > 1.0:
+                for side in pair:
+                    if sides[side]["pole"]:
+                        continue
+                    row = _iso(surf, bounds, axis, float(side - pair[0]))[0]
+                    length = GCPnts_AbscissaPoint.Length_s(row, a, b)
+                    if np.isfinite(length) and length > _ZERO_LENGTH:
+                        rows.append(row)
+            use_grade = False
+            if rows:
+                arc_cols = _parameters(curve, n, a, b)
+                sag_cols = _sag_grade(rows, n, a, b, _GRADE)
+                use_grade = (
+                    _placement_sag(surf, bounds, axis, sides, pair, sag_cols, edges)
+                    < _placement_sag(surf, bounds, axis, sides, pair, arc_cols, edges)
+                )
             best = n
             for m in range(n - 1, floor - 1, -1):
                 trial = {k: dict(v) for k, v in sides.items()}
+                cols = (_sag_grade(rows, m, a, b, _GRADE) if use_grade
+                        else _parameters(curve, m, a, b))
                 for side in pair:
                     trial[side]["cells"] = m
                     if not trial[side]["pole"]:
-                        trial[side]["breaks"] = _parameters(curve, m, a, b)
+                        trial[side]["breaks"] = cols
                 # The boundary samples have to be the ones the export will use:
                 # a column's u value, evaluated on the edge's row and projected
                 # onto the edge (``_follow_params``).  Reading them off an equal
@@ -6381,7 +6540,9 @@ def _thin_to_max(faces, edges, counts, extras, budget_mm, floors=None):
                 for side in pair:
                     sides[side]["cells"] = best
                     if not sides[side]["pole"]:
-                        sides[side]["breaks"] = _parameters(curve, best, a, b)
+                        sides[side]["breaks"] = (
+                            _sag_grade(rows, best, a, b, _GRADE) if use_grade
+                            else _parameters(curve, best, a, b))
                 for k in keys:
                     if users.get(k, 0) == 1:
                         counts[k] = best
@@ -6604,8 +6765,12 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
             break
 
     _dbg_cells(faces, "settled")
+    # The count 12 degrees asks for, per edge, whether or not the layout is
+    # written: a shared edge vetoes the write but not the answer, and that answer
+    # is the floor ``_thin_to_max`` must stop at (section 159).
+    angle_floors = {}
     if _BREAKS:
-        _net_bisect(faces, counts, bases, policy[0], _BREAKS)
+        _net_bisect(faces, counts, bases, policy[0], _BREAKS, angle_floors)
         _dbg_cells(faces, "grow")
     if not os.environ.get("FB_NO_LATTICE"):
         _raise_paving_edges(
@@ -6628,7 +6793,7 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
     _dbg_cells(faces, "sync2")
     if _THIN_MM > 0.0:
         if _thin_to_max(faces, edges, counts, extras if extras is not None else {},
-                        _THIN_MM, bases):
+                        _THIN_MM, bases, angle_floors):
             if extras is not None:
                 # A thinned face shares its edges with the one next to it, and
                 # that neighbour keeps its own count: the edge has to carry both
