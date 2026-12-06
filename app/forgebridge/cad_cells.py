@@ -5131,16 +5131,51 @@ def _seam_union(faces, counts, edges, extras):
             for key, _ in entry["segs"]:
                 users.setdefault(key, []).append(entry)
     want = {}
+    # A shared key that cannot be merged falls back to its count.  The opposite
+    # end of the same axis has to fall back with it: ``_grid_mesh`` builds an
+    # axis from the owner side alone, so a face left with 12 columns on one end
+    # and 16 on the other raises ``side 3 union mismatch`` -- face 23 at 30
+    # degrees, where ``_thin_to_max`` cut one end while face 26, which shares the
+    # other end, kept its 16.  The larger count is the one the neighbour that
+    # kept its layout already carries, so taking it back is what makes the two
+    # ends one axis again.
+    dropped = []
     for key, entries in users.items():
         spaced = [e for e in entries
                   if e.get("breaks") is not None and len(e["breaks"]) - 1 == e["cells"]]
         if len(spaced) != len(entries):
             if spaced:
-                for e in entries:
-                    e.pop("breaks", None)
-                    e["cells"] = sum(counts[k] for k, _ in e["segs"])
+                dropped.extend(entries)
             continue
         want[key] = spaced
+    if dropped:
+        for _, _, _, _, sides in faces:
+            if not sides:
+                continue
+            for _axis, pair in ((0, (2, 3)), (1, (0, 1))):
+                if not any(any(e is sides[s] for e in dropped) for s in pair):
+                    continue
+                both = [sides[s] for s in pair if sides[s]["segs"]]
+                if not both:
+                    continue
+                cells = max(sum(counts[k] for k, _ in e["segs"]) for e in both)
+                for s in pair:
+                    entry = sides[s]
+                    entry.pop("breaks", None)
+                    if not entry["segs"]:
+                        continue
+                    entry["cells"] = cells
+                    # The count has to follow, or the boundary samples stay at
+                    # the thinned number and the grid is 17 points against an
+                    # edge of 13.  A side split into several trim edges keeps
+                    # its own sum; only a whole side can take the axis value.
+                    if len(entry["segs"]) == 1:
+                        counts[entry["segs"][0][0]] = cells
+        # An axis that fell back may have taken a breakpoint set out of `want`;
+        # a key with one end on its count has nothing to merge with.
+        for key in list(want):
+            if any(e.get("breaks") is None for e in want[key]):
+                del want[key]
     merged = 0
     for key, entries in want.items():
         sets = []
