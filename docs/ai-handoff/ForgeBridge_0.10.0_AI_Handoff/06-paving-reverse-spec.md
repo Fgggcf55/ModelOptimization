@@ -18227,3 +18227,76 @@ t09b 12/0、t10 16/0、t11 31/0、t12 138/0、t13 74/0、t15 19/0、t16…t22 **
   别再抬 `FB_DENSE_CAP`；翻默认的轮次里唯一变量只能是那一行。
 - **别再做**：别把 `tests/results/*.json` 提交进来（`11` §4.4）。§171 那轮误提交过一次，
   §172 已退回；这些是测试产物，判据数字写在 06 与接续卡里，不靠它们。
+
+## §173 26 项深检：两个开关翻默认之后，参考件一位没动
+
+`11` §4.3 的清单是 §170.5 约定的收尾：两个开关（`_PAVE_BASE = 125`、`_BASE_BREAKS = 3`）
+都进默认之后，把「我们与 MoI 的 26 项一致性」整跑一遍，确认翻面没动到面 288 以外的东西。
+本轮 `891d77f` 上顺序跑完 22 项 + 六张图，**22 项逐位吻合、六张图逐字节相同**。
+
+### 173.1 逐项
+
+| # | 项 | 期望（`11` §4.3） | 本轮实测 | 判 |
+|---|---|---|---|---|
+| 1 | `t13_features` | 74 / 0 | 74 passed, 0 failed (20.6 s) | PASS |
+| 2 | `t04_topology` | 250 / 0 | 250 passed, 0 failed (163.6 s) | PASS |
+| 3 | `cut_model` | 18 cells (ref 18)、18/18、PASS | `18 cells (reference 18)`、`cell extents: 18 / 18`、PASS | PASS |
+| 4 | `row_walk` | 3/4 | `3/4 of the reference's horizontal cuts are row middles` | PASS |
+| 5 | `line_class` | 24→13、12/13 带竖线、MISSING 只有第 9 类、2 of 2 rows | `24 openings -> 13 classes`、`12 of 13 classes carry a vertical`、MISSING 仅 class 9、`2 of 2 rows` | PASS |
+| 6 | `gap_rule` | 24 of 24 | `24 of 24 openings agree with the reference` | PASS |
+| 7 | `order_test` | 18 cells / 14 cuts / 18/18 / extra 0 | 逐位相同 | PASS |
+| 8 | `rung_fixpoint` | 12 of 24 | `12 of 24 rungs` | PASS |
+| 9 | `construct --order` | 17 cells (MoI 18)、13/18、17 of 24 | 逐位相同 | PASS |
+| 10 | `extents --quick` | True (18 cells, 18/18) | `cached build == cut_model.build: True` | PASS |
+| 11 | `rung_tops` | 15 of 24 | `15 of 24 rungs` | PASS |
+| 12 | `pick --ladder` | k01–15 short=0；k16 起 1；k17/18=312；k21 `250 304`；k24 `194 304`、cells 18、V 12 | 24 行逐行相同 | PASS |
+| 13 | `short_law` | 19 of 24 | `cells == full + short on 19 of 24 rungs` | PASS |
+| 14 | `order_rules` | PASS `V10 -> 55.8 -> {194.5,304.5} -> 15.7`、`7,257,600 of 14!` | 逐位相同 | PASS |
+| 15 | `defer_sets` | 1 of 4096（唯一 `194.5, 304.5`） | `1 of 4096`、唯一集合 `194.5, 304.5`、PASS | PASS |
+| 16 | `ref_origin` | 14 of 14 + `placed is derived`；候选线含 V 212.5 / H 38.2 | `14 of 14`、`PASS: placement is derived, not fitted`；两者都在 `candidate lines never used` 列表里（说明在候选集内） | PASS |
+| 17 | `ref_rank` | 18 格、worst 54、`9 of 14 … 5 do not; 118 cheaper` | 逐位相同 | PASS |
+| 18 | `phase_order --ladder` | 17-13/18-4、16-7/18-9、18-18/18-0；`18 of 24` / `17 of 24`；PASS | 逐位相同 | PASS |
+| 19 | `paving_path --ladder` | 17 格 13/18 与 18 格 18/18；`product == replay: True`；14 cuts 双 True；PASS | 逐位相同 | PASS |
+| 20 | `policy_search --quick` | `policies: 72`，无 `288 EXACT` | 见 173.2：命令须补 `--cost default` | PASS |
+| 21 | `edge_sets` | 12 行表、`best: 3/18 boxes`、pieces/all 两档 2 格 | 逐位相同 | PASS |
+| 22 | `first_cut` | `distinct tied lines: 1`（V 56.0）、`no tied first cut leads past 3/18` | 逐位相同 | PASS |
+
+耗时合计 16 分 35 秒（`t04` 164 s 与 `policy_search --quick` 435 s 是两处大头）。
+
+### 173.2 清单第 20 项的命令少了一个参数
+
+`11` §4.3 第 20 行写的是 `policy_search.py --quick`，期望 `policies: 72`。照字面跑得到
+**`policies: 216`**。不是退化：脚本的 grid 是 `cost × int × cache × tie × push × band`，
+默认 `cost` 是 `("ext","rim","default")` 三档，`3 × 2 × 2 × 9 × 2 × 1 = 216`；
+补上 `--cost default` 正是 `1 × 2 × 2 × 9 × 2 × 1 = 72`，输出 `policies: 72`、best 里
+仍然没有 `288 EXACT`。`87bd2ae` 的提交信息里也是按 `--quick --cost default` 记的 72。
+
+**所以以后跑这一项要用 `--quick --cost default`**；`11` 那张表那格建议下一轮顺手改掉。
+
+### 173.3 六张图逐字节重现
+
+`fig_cuts` / `fig_order` / `fig_phases` / `fig_port` / `fig_policy` / `fig_ties` 各出一张
+（清单说「六张」即这六张），JSON 落 `D:/moi_capture/_oracle/`，`render_fig.ps1` 出 PNG。
+渲染后 `git status` 对 `img/` **零改动**——字节数与 `12-02` 那版逐一相同：
+
+| 图 | 字节 |
+|---|---|
+| `full-height-vs-reference.png` | 92,896 |
+| `order-decides-extent.png` | 77,997 |
+| `four-phases.png` | 89,684 |
+| `module-vs-reference.png` | 74,404 |
+| `policy-grid.png` | 20,591 |
+| `ties-decide-not-score.png` | 63,739 |
+
+图内数字也与本轮判定自洽：`fig_order` A/B/C = 18 格 18/18、17 格 13/18、16 格 7/18；
+`fig_port` 阶梯 18 of 24（差在 12/15/17/18/21/24）；`fig_policy` 360 个策略落 11/12/13
+级 = 80/40/240，产品相位引擎在 18。
+
+### 173.4 结论
+
+`§171 + §172` 两次翻默认**没有把面 288 之外的任何一致性推歪**：22 项里 21 项逐位、第 20 项
+按正确参数也逐位，六张图连像素都一样。§170.5 那条「两个开关都过之后复跑深检」到此收尾。
+
+深检不是每轮都跑的东西（`11` §4.3 说只在动过 `paving.py` / 判据 / 参考件之后跑）。下一轮起，
+改动若只落在 `cad_cells.py` 的铺格参数上，`t03` + `t16…t22` + 七条门限就够了；深检留到
+再碰 `paving.py` 或参考件时再跑。
