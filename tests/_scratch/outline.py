@@ -15,6 +15,7 @@ samples the mesher uses; MoI's are found by projecting every OBJ vertex onto the
 edge and keeping the ones that land on it, so a polygon edge running 300 mm
 inside the face cannot be mistaken for a boundary chord.
 """
+import os
 import sys
 
 sys.path.insert(0, "tests")
@@ -31,6 +32,7 @@ from OCP.TopoDS import TopoDS
 
 IDENT = int(sys.argv[1]) if len(sys.argv) > 1 else 9
 ANGLE = float(sys.argv[2]) if len(sys.argv) > 2 else 12.0
+MOI_OBJ = os.environ.get("FB_MOI_OBJ", "D:/moi_capture/_oracle/hull4_moi.obj")
 STORE = Path("tests/runs/hull4/out/USSnathonjames01assem.glb.cad")
 doc, label = cad_source.read_definition(STORE / ("%d.xbf" % IDENT))
 shape = XCAFDoc_ShapeTool.GetShape_s(label)
@@ -41,7 +43,7 @@ samples = {k: np.asarray(C._edge_samples(edges.FindKey(k), n, extras.get(k)), fl
            for k, n in counts.items()}
 
 V, F = [], []
-for line in open("D:/moi_capture/_oracle/hull4_moi.obj"):
+for line in open(MOI_OBJ):
     if line.startswith("v "):
         V.append([float(x) for x in line.split()[1:4]])
     elif line.startswith("f "):

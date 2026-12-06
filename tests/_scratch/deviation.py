@@ -11,6 +11,7 @@ face they belong to.  MoI's polygons are fanned the way a GLB would fan them and
 graded the same way, with the polygon-to-face binding cached by moi_per_face.py.
 """
 import json
+import os
 import sys
 
 sys.path.insert(0, "tests")
@@ -26,6 +27,11 @@ from OCP.gp import gp_Pnt
 
 IDENT = int(sys.argv[1]) if len(sys.argv) > 1 else 9
 ANGLE = float(sys.argv[2]) if len(sys.argv) > 2 else 12.0
+# The 12-degree pair is the default so every earlier command still means what it
+# meant.  A second slider stop is graded against its own export, which needs its
+# own owner cache -- polygon i of the 30-degree file is not polygon i of the 12.
+MOI_OBJ = os.environ.get("FB_MOI_OBJ", "D:/moi_capture/_oracle/hull4_moi.obj")
+MOI_OWNER = os.environ.get("FB_MOI_OWNER", "tests/_scratch/_out/moi_owner.json")
 STORE = Path("tests/runs/hull4/out/USSnathonjames01assem.glb.cad")
 doc, label = cad_source.read_definition(STORE / ("%d.xbf" % IDENT))
 shape = XCAFDoc_ShapeTool.GetShape_s(label)
@@ -102,15 +108,14 @@ for lo in (0.1, 0.5, 1.0, 2.0):
 
 # --- MoI, graded the same way -------------------------------------------------
 V, F = [], []
-for line in open("D:/moi_capture/_oracle/hull4_moi.obj", encoding="utf-8", errors="ignore"):
+for line in open(MOI_OBJ, encoding="utf-8", errors="ignore"):
     if line.startswith("v "):
         V.append([float(x) for x in line.split()[1:4]])
     elif line.startswith("f "):
         F.append([int(t.split("/")[0]) - 1 for t in line.split()[1:]])
 V = np.array(V)
 V = np.stack([V[:, 0], -V[:, 2], V[:, 1]], axis=1)
-owner = np.array(json.loads(
-    Path("tests/_scratch/_out/moi_owner.json").read_text())["owner"])
+owner = np.array(json.loads(Path(MOI_OWNER).read_text())["owner"])
 
 tris, where = [], []
 for i, f in enumerate(F):

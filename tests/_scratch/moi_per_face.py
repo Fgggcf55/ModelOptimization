@@ -12,7 +12,7 @@ The question this answers is whether MoI spaces its rows evenly across a face or
 grades them: a paving mesh refines where the surface bends, a tensor grid does
 not, and the difference shows up as a spread of polygon sizes inside one face.
 """
-import json, sys
+import json, os, sys
 sys.path.insert(0, "tests"); sys.path.insert(0, "app"); sys.path.insert(0, "tests/_scratch")
 import numpy as np
 from pathlib import Path
@@ -24,14 +24,24 @@ from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
 from OCP.gp import gp_Pnt
 
 IDENT = int(sys.argv[1]) if len(sys.argv) > 1 else 9
+# A second slider stop brings a second export, and its polygons are numbered
+# independently -- reusing the 12-degree cache would grade them against the
+# wrong faces.  Defaults keep the 12-degree run exactly as it was.
+MOI_OBJ = os.environ.get("FB_MOI_OBJ", "D:/moi_capture/_oracle/hull4_moi.obj")
+ANGLE = float(os.environ.get("FB_ANGLE", "12.0"))
+_stem = Path(MOI_OBJ).stem
+OWNER_OUT = os.environ.get(
+    "FB_MOI_OWNER",
+    "tests/_scratch/_out/moi_owner.json" if _stem == "hull4_moi"
+    else "tests/_scratch/_out/moi_owner_%s.json" % _stem)
 STORE = Path("tests/runs/hull4/out/USSnathonjames01assem.glb.cad")
 doc, label = cad_source.read_definition(STORE / ("%d.xbf" % IDENT))
 shape = XCAFDoc_ShapeTool.GetShape_s(label)
 faces, edges = C._faces(shape, tolerant=True)
-counts, est = C._grid_counts(faces, edges, (12.0, 0.0, 35.0), 480000, {})
+counts, est = C._grid_counts(faces, edges, (ANGLE, 0.0, 35.0), 480000, {})
 
 V, F = [], []
-for line in open("D:/moi_capture/_oracle/hull4_moi.obj"):
+for line in open(MOI_OBJ):
     if line.startswith("v "):
         V.append([float(x) for x in line.split()[1:4]])
     elif line.startswith("f "):
@@ -93,14 +103,20 @@ for k, (surf, bounds, rev, loops, sides) in enumerate(faces):
     else:
         kind = "plane"
     rows.append((k + 1, kind, len(areas), areas.sum(), areas.min(), np.median(areas), sizes))
-Path("tests/_scratch/_out/moi_owner.json").write_text(
+Path(OWNER_OUT).write_text(
     json.dumps({"owner": owner.tolist()}))
 
 # Cache per-face count *and* area: the cell count alone says nothing about how
-# big the cells are, and the size is what a viewer notices.
+# big the cells are, and the size is what a viewer notices.  Named after the
+# export for the same reason the owner cache is -- a 30-degree run must not
+# overwrite the 12-degree stats.
 import json
-Path("tests/_scratch/_out/moi_face_stats.json").write_text(
+_stats = ("tests/_scratch/_out/moi_face_stats.json" if _stem == "hull4_moi"
+          else "tests/_scratch/_out/moi_face_stats_%s.json" % _stem)
+Path(_stats).write_text(
     json.dumps({str(r[0]): {"n": int(r[2]), "area": float(r[3])} for r in rows}))
+print("owner cache -> %s" % OWNER_OUT)
+print("face stats  -> %s" % _stats)
 
 for r in rows:
     s = r[6]
