@@ -151,7 +151,12 @@ def run(src, dst, timeout=90, keep=False):
         body = TEMPLATE.format(src=src, dst=dst) if name == "MoIStartup.js" else "// disabled\n"
         with open(path, "w", encoding="utf-8-sig", newline="\n") as handle:
             handle.write(body)
-    old_ini = ini_set({"OutputType": {"[Mesh Export]": os.environ.get("MOI_OUTPUT", "ngons")}})
+    forced = {"OutputType": {"[Mesh Export]": os.environ.get("MOI_OUTPUT", "ngons")}}
+    # ``[Mesh Export] Angle`` is the slider's landing place (§135.3, §173.5), so a
+    # second setting can be captured without touching the dialog by hand.
+    if os.environ.get("MOI_ANGLE"):
+        forced["Angle"] = {"[Mesh Export]": os.environ["MOI_ANGLE"]}
+    old_ini = ini_set(forced)
     close_moi()
     proc = subprocess.Popen([MOI], cwd=MOI_DIR)
     deadline = time.time() + timeout

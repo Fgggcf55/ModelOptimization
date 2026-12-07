@@ -5395,7 +5395,16 @@ def _grid_mesh(surf, bounds, reverse, sides, samples):
                 error = np.delete(error, ends)
             error = error.max() if len(error) else 0.0
         elif entry.get("follow"):
-            error = _surface_deviation(surf, shared)
+            # The ends are the edge's own vertices, not this side's interior
+            # samples, and a pole end is the vertex the whole row collapses onto:
+            # its distance to the surface is the vertex's own fit.  Every other
+            # branch above drops them for exactly that reason; this one was the
+            # exception, and on face 14 at 35 degrees it read a pole vertex 18 um
+            # off the surface as a gap in the edge and refused the part (§179).
+            kept = shared
+            if ends:
+                kept = np.delete(np.asarray(shared, dtype=float), ends, axis=0)
+            error = _surface_deviation(surf, kept)
         else:
             error = _curve_deviation(shared, curve)
         if error > tolerance:
