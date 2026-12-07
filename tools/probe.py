@@ -68,10 +68,20 @@ class Collector:
             except queue.Empty:
                 break
             seen.append(record)
-            print(json.dumps(record, ensure_ascii=False))
+            self._echo(record)
             if record.get("kind") in kinds:
                 return record, seen
         return None, seen
+
+    def _echo(self, record):
+        # A Stalker summary carries thousands of counters; printing it whole would
+        # drown the log, and it is already on disk.
+        if record.get("kind") == "summary":
+            totals = record.get("totals") or {}
+            print('{"kind": "summary", "targets": %d, "base": "%s"}'
+                  % (len(totals), record.get("base")))
+            return
+        print(json.dumps(record, ensure_ascii=False))
 
     def drain(self):
         while True:
@@ -79,7 +89,7 @@ class Collector:
                 record = self.queue.get_nowait()
             except queue.Empty:
                 return
-            print(json.dumps(record, ensure_ascii=False))
+            self._echo(record)
 
     def close(self):
         if self.out:

@@ -38,6 +38,48 @@ import moi_oracle2 as oracle  # noqa: E402 - reuses the ini + dialog handling
 from probe import Collector  # noqa: E402
 
 BAK = ".drive-bak"
+PENDING = REPO / "tests" / "_scratch" / "_out" / "moi-drive-pending.json"
+
+
+def write_pending(dst, old_ini, created):
+    """Record what must be undone *before* MoI starts.
+
+    One run died inside Frida and took the Python process with it, so `finally`
+    never ran: MoI was orphaned and the startup scripts stayed rewritten.  The
+    record is what makes the teardown recoverable by any later process, including
+    a `--restore` run that finds it after a reboot.
+    """
+    PENDING.parent.mkdir(parents=True, exist_ok=True)
+    PENDING.write_text(json.dumps({
+        "dst": dst,
+        "ini": old_ini,
+        "created": [[str(path), bool(existed)] for path, existed in created],
+        "pid": None,
+    }, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def restore_pending():
+    """Undo whatever a previous run left behind.  Safe to call at any time."""
+    if not PENDING.exists():
+        return False
+    try:
+        record = json.loads(PENDING.read_text(encoding="utf-8"))
+    except ValueError:
+        PENDING.unlink(missing_ok=True)
+        return False
+    if record.get("ini") is not None:
+        oracle.ini_restore(record["ini"])
+    for path, existed in record.get("created", []):
+        path = pathlib.Path(path)
+        backup = pathlib.Path(str(path) + BAK)
+        if backup.exists():
+            shutil.copy2(backup, path)
+            backup.unlink()
+        elif not existed:
+            path.unlink(missing_ok=True)
+    PENDING.unlink(missing_ok=True)
+    print("# restored a pending run (startup scripts + moi.ini)")
+    return True
 
 
 def prepare(src, dst, angle):
@@ -62,18 +104,13 @@ def prepare(src, dst, angle):
         # so the dialog that fileExport pops is seeded from here.
         forced["Angle"] = {"[Mesh Export]": str(angle)}
     old_ini = oracle.ini_set(forced)
+    write_pending(dst, old_ini, created)
     return dst, old_ini, created
 
 
 def restore(old_ini, created):
-    oracle.ini_restore(old_ini)
-    for path, existed in created:
-        backup = pathlib.Path(str(path) + BAK)
-        if backup.exists():
-            shutil.copy2(backup, path)
-            backup.unlink()
-        elif not existed:
-            path.unlink(missing_ok=True)
+    """Idempotent: the pending record is the authority, this just re-runs it."""
+    restore_pending()
 
 
 def obj_faces(path):
@@ -90,15 +127,27 @@ def obj_faces(path):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--src", required=True)
-    ap.add_argument("--dst", required=True)
+    ap.add_argument("--src")
+    ap.add_argument("--dst")
     ap.add_argument("--angle", default="12")
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--out")
     ap.add_argument("--timeout", type=float, default=300.0)
     ap.add_argument("--reference", help="a known MoI export to check the capture against")
+    ap.add_argument("--hook", default="hooks/nmtlib_probe.js",
+                    help="which agent script to load (hooks/stalker.js for a full call census)")
+    ap.add_argument("--restore", action="store_true",
+                    help="undo whatever the last run left behind, then exit")
     ns = ap.parse_args()
+    if ns.restore:
+        return 0 if restore_pending() else 1
+    if not (ns.src and ns.dst and ns.out):
+        ap.error("--src, --dst and --out are required")
+    # A previous run may have died before its teardown; heal before touching MoI.
+    restore_pending()
 
     dst, old_ini, created = prepare(ns.src, ns.dst, ns.angle)
+    import probe as _probe
+    _probe.SCRIPT = REPO / "tools" / ns.hook
     pid = None
     ok = False
     collector = None
