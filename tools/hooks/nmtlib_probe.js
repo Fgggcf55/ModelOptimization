@@ -25,9 +25,17 @@ const MODULE = 'NMTLib.dll';
 
 // sel: 0 = rcx, 1 = rdx, 2 = r8, 3 = r9 -- the argument holding the object.
 const POINTS = [
+    { rva: 0x4976ec, tag: 'SrfCacheBuildTree', sel: 1 },
+    { rva: 0x4977dc, tag: 'SrfCacheBuildTreeBase', sel: 1 },
+    { rva: 0x497d90, tag: 'SrfCacheBuildTreeTop', sel: 1 },
     { rva: 0x49d140, tag: 'SubdivideToTolerances', sel: 2 },
-    { rva: 0x49c508, tag: 'SubdivideNode', sel: 1 },
-    { rva: 0x49d62c, tag: 'CacheTestAgainst', sel: 2 },
+    { rva: 0x523f10, tag: 'FindIsoLineSplits', sel: 1 },
+    { rva: 0x525d80, tag: 'SrfCacheImplantUVSegment', sel: 1 },
+    { rva: 0x52bfd0, tag: 'SrfCacheMarkFaceContainment', sel: 1 },
+    { rva: 0x58bb60, tag: 'TrimCacheImplantEdgeuse', sel: 1 },
+    { rva: 0x58cd70, tag: 'TrimCacheImplantVertexuse', sel: 1 },
+    { rva: 0x58d1e0, tag: 'TrimCacheMarkFaceContainment', sel: 1 },
+    { rva: 0x58fe50, tag: 'TrimCachePropigateClassifications', sel: 1 },
 ];
 // The uv extent is not on the tree node: the node carries a 3D box at +0x20 and a
 // gw_surface at +0x58, and it is the gw_surface's +0x28..+0x40 that SubdivideNode
