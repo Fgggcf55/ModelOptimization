@@ -103,6 +103,32 @@ _TURN_PCT = float(os.environ.get("FB_TURN_PCT", 90.0))
 # so 1.5 keeps every leaf the part still needs and nothing else.
 _TRIM_SAG = float(os.environ.get("FB_TRIM_SAG", 1.5))
 
+
+def _sag_scale(angle):
+    """How far a millimetre sag budget may be stretched at a coarser angle.
+
+    ``_TRIM_SAG`` and the other sag floors are stated at 12 degrees, and they are
+    the only numbers in the paving that are not already expressed in the angle.
+    That was invisible while 12 degrees was the only setting measured; at 30 the
+    same absolute sag asks for the 12-degree fill and the part keeps 1,032
+    triangles where MoI paves 752 (§178).
+
+    A cell's sag is ``L tan(t/4) / 2`` for a chord of length ``L`` turning ``t``.
+    At a fixed *relative* refinement both ``L`` and ``t`` grow with the angle, so
+    the sag grows with its square: 30 degrees may sag 6.25x what 12 may.  The
+    scale is floored at 1 so a finer setting never gets a *stricter* budget than
+    the one that was verified, and 12 degrees reads exactly 1.0 -- the 12-degree
+    mesh stays bit-identical.
+    """
+    try:
+        ratio = float(angle) / 12.0
+    except (TypeError, ValueError):
+        return 1.0
+    if not math.isfinite(ratio) or ratio <= 1.0:
+        return 1.0
+    return ratio * ratio
+
+
 # The angular deflection the same first mesh is given, in radians.  BRepMesh
 # takes both a linear and an angular bound and honours whichever asks for more
 # triangles, which is why the linear number above is not monotone (§111.2): at
@@ -4377,7 +4403,7 @@ def _trim_planar(rings):
     return np.vstack(uv), np.vstack(tri)
 
 
-def _trim_mesh(surf, bounds, reverse, loops, samples):
+def _trim_mesh(surf, bounds, reverse, loops, samples, angle=12.0):
     """Triangulate a curved face in its own parameter space.
 
     A cone or cylinder whose trim crosses its UV rectangle has no iso grid, so
@@ -4414,7 +4440,7 @@ def _trim_mesh(surf, bounds, reverse, loops, samples):
     chord = rim / max(sum(len(chain) for chain in chains), 1)
     uv = tri = None
     try:
-        uv, tri = _trim_surface_mesh(surf, rings, _TRIM_SAG * chord)
+        uv, tri = _trim_surface_mesh(surf, rings, _TRIM_SAG * _sag_scale(angle) * chord)
     except UnsupportedSurface as exc:
         if os.environ.get("FB_WIRE_DEBUG"):
             print("[trim] surface route refused: %s" % exc)
@@ -7406,7 +7432,7 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
         if sides:
             p, t, n = _grid_mesh(surf, bounds, reverse, sides, samples)
         elif sides is None:
-            p, t, n = _trim_mesh(surf, bounds, reverse, loops, samples)
+            p, t, n = _trim_mesh(surf, bounds, reverse, loops, samples, policy[0])
         else:
             p, t, n, groups = _plane_mesh(surf, reverse, loops, samples)
         # A pole row emits triangles, not cell pairs, so it cannot be re-read as

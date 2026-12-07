@@ -34,7 +34,7 @@ for ident in DEFS:
         if sides:
             p, t, n = C._grid_mesh(surf, bounds, rev, sides, samples)
         elif sides is None:
-            p, t, n = C._trim_mesh(surf, bounds, rev, loops, samples)
+            p, t, n = C._trim_mesh(surf, bounds, rev, loops, samples, ANGLE)
         else:
             p, t, n = C._plane_mesh(surf, rev, loops, samples)[:3]
         total += len(t)

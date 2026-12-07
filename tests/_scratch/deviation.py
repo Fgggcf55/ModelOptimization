@@ -79,7 +79,7 @@ for i, (surf, bounds, rev, loops, sides) in enumerate(faces):
         p, t, n = C._grid_mesh(surf, bounds, rev, sides, samples)
         kind = "%dx%d" % (sides[2]["cells"], sides[0]["cells"])
     elif sides is None:
-        p, t, n = C._trim_mesh(surf, bounds, rev, loops, samples)
+        p, t, n = C._trim_mesh(surf, bounds, rev, loops, samples, ANGLE)
         kind = "trim"
     else:
         p, t, n = C._plane_mesh(surf, rev, loops, samples)[:3]
