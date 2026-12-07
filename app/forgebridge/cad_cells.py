@@ -338,6 +338,17 @@ _PAVE_BASE = float(os.environ.get("FB_PAVE_BASE", "125") or 0)
 # land on MoI's counts; the acceptance line and the outline stay bit for bit.
 _BASE_BREAKS = int(float(os.environ.get("FB_BASE_BREAKS", "3") or 0))
 
+# Whether the ruler is allowed to *raise* a count as well as lower it.  The
+# ruler reading ``int(L / 125) + 1`` is the number of blocks, and a block is the
+# coarsest thing MoI has -- it merges whole base cells, never quarters of one.
+# So a column count below the block count is not a coarser grid, it is a grid
+# the block structure cannot describe, and the angle rule can produce one: at
+# 30 degrees Hull4's face 22 settles on 5 cells over a 949 mm span where the
+# ruler says 8 blocks, and MoI paves 10 (six whole blocks plus one split four
+# ways).  With this off the write-back keeps the old ``min`` and 5 stays 5.
+# ``FB_PAVE_FLOOR=1`` writes the block count instead.
+_PAVE_FLOOR = int(float(os.environ.get("FB_PAVE_FLOOR", "0") or 0))
+
 # One sample set per *edge* versus one per *face*.  Section 141.2 measured what
 # MoI carries on Hull4's edge 70: 28 points for a 15-column face and a 13-column
 # one, which is the union of both faces' columns, not a count they agreed on --
@@ -4739,7 +4750,7 @@ def _pave_base(faces, counts, bases, edges, mm, rebased=None):
             # is blocked too.  Dropping it instead wrote half an axis -- one key
             # re-based, its partner left at the settled count -- and `_grid_mesh`
             # refused the face ("side 3 union mismatch: grid 14, edge 16").
-            readings.append((keys, n, across <= 2))
+            readings.append((keys, n, across <= 2, across <= 1))
             for key in keys:
                 want[key] = max(want.get(key, 0), n)
     # One count per *component* of axes, not per axis: a key can be a u side of
@@ -4758,7 +4769,7 @@ def _pave_base(faces, counts, bases, edges, mm, rebased=None):
             x = parent[x]
         return x
 
-    for keys, _, _ in readings:
+    for keys, _, _, _ in readings:
         root = find(keys[0])
         for key in keys[1:]:
             other = find(key)
@@ -4767,9 +4778,16 @@ def _pave_base(faces, counts, bases, edges, mm, rebased=None):
     group = {}
     settled = {}
     allowed = {}
-    for keys, _, ok in readings:
+    single = {}
+    for keys, _, ok, one_band in readings:
         root = find(keys[0])
         allowed[root] = allowed.get(root, True) and ok
+        # The floor only stands where the ruler was verified, and that is the
+        # single-band faces: 125 mm was confirmed on Hull4's 11/12/13 and the
+        # strips.  On a two-row face the ruler is simply wrong -- face 23 is
+        # 9.4 m long and MoI paves 7 columns there, so the block count of 76 is
+        # not a grid at all -- and ``_coarsen`` trades that width against rows.
+        single[root] = single.get(root, True) and one_band
     for key in parent:
         root = find(key)
         group[root] = max(group.get(root, 0), want.get(key, 0))
@@ -4781,13 +4799,21 @@ def _pave_base(faces, counts, bases, edges, mm, rebased=None):
         # and writing 8 there cost that definition 208 triangles.
         root = find(key)
         n = min(group[root], settled[root])
+        # The ruler is the block count, so it is a floor as much as a cap: an
+        # angle rule that lands below it has not found a coarser grid, it has
+        # found one the block structure cannot express (face 22 at 30 degrees:
+        # 5 cells against 8 blocks, MoI's 10).  Off by default; see _PAVE_FLOOR.
+        raised = False
+        if _PAVE_FLOOR and single.get(root, False) and n < group[root]:
+            n = group[root]
+            raised = n > counts.get(key, 0)
         if os.environ.get("FB_DEBUG_CELLS"):
             print("PAB key %d  count %s -> %d allowed=%s"
                   % (key, counts.get(key), n, allowed.get(root, True)),
                   file=__import__("sys").stderr)
         if not allowed.get(root, True):
             continue
-        if n >= counts.get(key, 0):
+        if n >= counts.get(key, 0) and not raised:
             continue
         counts[key] = n
         bases[key] = n
