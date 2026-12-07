@@ -16,6 +16,9 @@ tests/_scratch/_out/*.glb
 tests/runs/
 *.log
 
+# 每次运行由 tools/hw_drive.py 生成的探针脚本（带本次的断点配置）
+tools/hooks/_hw_run.js
+
 # 发布冻结工具的输出
 snapshots/
 
