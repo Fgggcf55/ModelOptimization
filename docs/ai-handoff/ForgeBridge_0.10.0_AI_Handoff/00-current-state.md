@@ -1,6 +1,32 @@
 # 00 · 接续卡（当前状态）
 
 > 更新：2026-12-07 13:15 · 第 63 轮 · commit `024a5f4` 之后（§179 代码 + 35° 参考件）
+>
+> **⚠ 2026-12-07 夜新增（自主轮次，15 条 commit，产品码零改动）**：动态取证推翻了本文 §1 所依赖的
+> 管线假设。详细逐轮记录见 `14-自主轮次日志-2026-12-07.md`。要点：
+>
+> 1. **产出参考件的那次导出不走 `IwTess` 管线**。实测 0 调用：`SubdivideByBlock`、
+>    `FindTessellationSplits`、`IwTess::Phase1/2/3`、`AddQuadBoundaries`、`OutputFacePolygons`、
+>    `TriangulateFace*`、`TessellateIntoTriangles`、`TessellateWithQuads`、`ExportBrep`、
+>    `IwWavefrontOBJOutput`、`IwPolygonOutputCallback` 全部 Output*、`IwPolyLoop` 构造原语。
+> 2. **真正跑的链条**：`IwCacheMgrSrf::CacheMakeOrValidate`(0x1641d8) → `IwSurfaceCache::BuildTree`(0x4976ec)
+>    → `SubdivideToTolerances`(0x49d140)；以及 `IwTrimSrfCache::BuildTree`(0x58b1b0) →
+>    `ImplantEdgeuse/Vertexuse` → `FindUVNodes`(0x499a28)。缓存的 vtable 是 **`IwSurfaceCache` 本体**
+>    （不是 `IwTessSrfCache`）。
+> 3. **那棵树不是格子布局**：3,131 个节点 / 2,347 叶子 vs 481 个多边形；按 `rdx` 精确分组得 36 棵树，
+>    根 box 比面域大约 0.01；面 20 的树域与它的毫米 bounds 逐位相同。
+> 4. **API 层结论（已独立验证两次）**：`OBJ` 的 `vt` 就是文档一直在量的那套参数（面 27 出现
+>    0.093353 / 0.023338 / 0.046676 / 0.070015，与 §134 逐位相同）。基列 = **等弧长 n 等分**
+>    （面 15/31 的 k/7 精确到 3e-8，弧长比例也逐位等于 1/7），格内 = **参数中点二分**，
+>    多边形边界 = 基列点 ∪ 细分点，邻面并集点以 **T 顶点**回写。
+> 5. **n 的派生规则仍未知，但五条候选已被数据否证**：几何转角、控制网转角、常数毫米步长
+>    （125/143/853）、knot 线、knot 跨数。三张"干净"样本（面 7–10 v=5、12 u=8、15/31 u=7）
+>    在所需方向上**没有任何曲率信号**，说明 n 不是曲面自身的属性。
+> 6. **新工具**（都可离线复跑）：`tools/doctor.py` 体检、`xref.py` 语料调用图、`hot.py` 普查排名、
+>    `pe_func.py` 用 `.pdata` 取真函数入口、`uv_check.py` / `face_knots.py` / `face_n.py` /
+>    `face_fit.py` / `net_turn.py` / `tree_group.py` / `tree_by_key.py` 离线分析、
+>    `moi_drive.py` 一次带钩导出 + `--restore` 幂等还原、`hooks/*.js` 12 个 Frida 探针。
+> 7. **红线未破**：12° 基线 `836/692/9,160/1,448/56,372` 与七条门限全程未碰，`app/` 零改动。
 > **本文件是一页纸的真相来源。** `06` 已 1.11 MB / 18,860 行 / 到 §179，**不要整篇读**，
 > 需要细节时按小节号 grep。下一轮从这里开始，2 分钟能进入动手状态。
 
