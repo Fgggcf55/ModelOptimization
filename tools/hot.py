@@ -48,6 +48,13 @@ def load(path):
             ranges.append(rec)
         elif kind == "summary":
             for key, count in (rec.get("totals") or {}).items():
+                # The first census was NMTLib-only and keyed bare rvas; the
+                # multi-module one keys "module:rva".  Accept both so an older log
+                # stays readable.
+                if ":" not in key:
+                    # The first census was NMTLib-only and keyed bare *decimal*
+                    # rvas; the multi-module one keys "module:hex-rva".
+                    key = "NMTLib.dll:%x" % int(key)
                 totals[key] = count  # cumulative: last record wins
     return totals, ranges
 

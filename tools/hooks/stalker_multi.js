@@ -21,7 +21,7 @@
 
 const FOLLOW_MODULE = 'NMTLib.dll';       // only used to find the worker thread
 const TRIGGER_RVA = 0x49d140;             // IwSurfaceCache::SubdivideToTolerances
-const CENSUS = ['moi_lib.dll'];
+const CENSUS = ['hw_nmtlib_core.dll'];
 const FLUSH_MS = 1500;
 
 const ranges = [];
@@ -76,7 +76,21 @@ function arm(mod) {
             }
         },
     });
-    setInterval(flush, FLUSH_MS);
+    // hw_nmtlib_core.dll is loaded on demand, so a range taken at arm time misses
+    // it entirely.  Re-check until every censused module is present.
+    setInterval(function () {
+        for (const name of CENSUS) {
+            if (ranges.some(function (r) { return r.name === name; })) {
+                continue;
+            }
+            const found = Process.findModuleByName(name);
+            if (found) {
+                const start = parseInt(found.base.toString(), 16);
+                ranges.push({ name: name, lo: start, hi: start + found.size });
+                send({ kind: 'range', name: name, base: '0x' + start.toString(16), size: found.size, late: true });
+            }
+        }
+    }, 200);    setInterval(flush, FLUSH_MS);
     send({ kind: 'armed', ranges: ranges.length });
 }
 
@@ -100,3 +114,4 @@ function start() {
 }
 
 start();
+
