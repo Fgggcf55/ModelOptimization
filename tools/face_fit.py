@@ -1,4 +1,4 @@
-"""Is the base cell a global millimetre width?  Test it with the faces n is known for.
+﻿"""Is the base cell a global millimetre width?  Test it with the faces n is known for.
 
     ./runtime/python.exe tools/face_fit.py [def]
 
@@ -84,6 +84,7 @@ def main():
     ap.add_argument("--owner", default="tests/_scratch/_out/moi_owner.json")
     ap.add_argument("--samples", type=int, default=4000)
     ap.add_argument("--tol", type=float, default=2e-3)
+    ap.add_argument("--all", action="store_true", help="print every face, not only the clean fits")
     ns = ap.parse_args()
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -108,15 +109,17 @@ def main():
             fractions = [FN.arc_at(table, v) for v in values]
             fractions = [f for f in fractions if f is not None]
             n, score = FN.fit_n(fractions, ns.tol)
-            if not n or score < 0.9:
+            if not ns.all and (not n or score < 0.9):
                 continue
             arc = table[2]
             points = curve_points(surf, bounds, axis)
             turn = turn_degrees(points) if points else float("nan")
+            if not n:
+                continue
             rows.append((index + 1, "uv"[axis], n, arc, arc / n, turn, knot_spans(surf, axis)))
             print("%-5d %-3s %4d %10.2f %9.2f %8.1f %7s"
                   % (index + 1, "uv"[axis], n, arc, arc / n, turn,
-                     knot_spans(surf, axis)))
+                     knot_spans(surf, axis)) + ("  arc/125=%.2f fit=%.0f%%" % (arc / 125.0, 100 * score) if ns.all else ""))
     if rows:
         cells = [r[4] for r in rows]
         print("\ncell width: min %.2f  max %.2f  mean %.2f  spread %.2fx"
@@ -129,3 +132,5 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
