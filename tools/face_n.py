@@ -1,4 +1,4 @@
-"""Measure MoI's base column count n per face, offline, from arc length.
+﻿"""Measure MoI's base column count n per face, offline, from arc length.
 
     ./runtime/python.exe tools/face_n.py [def] [--samples 4000]
 
@@ -155,11 +155,11 @@ def main():
         print("%-5d %-6s %-5d  %-14s %-14s"
               % (index + 1, "",
                  kind,
-                 "%s (%.0f%%)" % row["n_u"],
-                 "%s (%.0f%%)" % row["n_v"]))
+                 "%s (%.0f%%)" % (row["n_u"][0], 100 * row["n_u"][1]),
+                 "%s (%.0f%%)" % (row["n_v"][0], 100 * row["n_v"][1])))
 
     good = [(i + 1, r["n_u"][0]) for i, r in measured.items() if r["n_u"][1] > 0.9]
-    print("\nfaces whose u fits one n at >90%: %s" % good)
+    print("\nfaces whose u fits one n at >90%%: %s" % good)
     ns_seen = sorted({n for _f, n in good if n})
     print("distinct n measured: %s" % ns_seen)
     return 0
@@ -167,3 +167,4 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
