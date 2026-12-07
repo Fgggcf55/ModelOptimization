@@ -1,4 +1,4 @@
-/*
+﻿/*
  * The root extent each time a surface cache builds its tree.
  *
  * Round 11 grouped the captured nodes and found the roots sitting at u [0, 0.5] and
@@ -62,6 +62,11 @@ function start() {
     }
     Interceptor.attach(mod.base.add(RVA), {
         onEnter() {
+            // The gw_surface does not exist yet at entry, so keep the node and
+            // read it once the build has run.
+            this.node_ = this.context.r8;
+        },
+        onLeave() {
             if (seen >= MAX) {
                 return;
             }
@@ -70,7 +75,7 @@ function start() {
                 kind: 'root', n: seen,
                 caller: where(this.returnAddress),
                 rdx: uvOf(this.context.rdx),
-                r8: uvOf(this.context.r8),
+                r8: uvOf(this.node_),
             });
         },
     });
@@ -78,3 +83,4 @@ function start() {
 }
 
 start();
+
