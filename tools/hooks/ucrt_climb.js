@@ -15,9 +15,7 @@
 
 const POINTS = [
     { module: 'ucrtbase.dll', rva: 0x1C620, tag: 'w_1C620', poll: false },
-    { module: 'ucrtbase.dll', rva: 0x1C310, tag: 'w_1C310', poll: false },
-    { module: 'ucrtbase.dll', rva: 0x1BF86, tag: 'w_1BF86', poll: false },
-    { module: 'ucrtbase.dll', rva: 0x1C220, tag: 'w_1C220', poll: false },
+    { module: 'ucrtbase.dll', rva: 0x1C1CC, tag: 'w_1C1CC', poll: false },
 ];
 
 const PER_TAG = 10;
@@ -98,5 +96,6 @@ for (const moduleName in byModule) {
 }
 setInterval(function () { send({ kind: 'counts', counts: counts, edges: edges }); }, 2500);
 send({ kind: 'ready' });
+
 
 
