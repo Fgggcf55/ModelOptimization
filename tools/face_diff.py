@@ -35,6 +35,8 @@ def main():
     ap.add_argument("--counts", default="tests/_scratch/_out/moi_face_counts.json")
     ap.add_argument("--obj", default="D:/moi_capture/_oracle/hull4_moi.obj")
     ap.add_argument("--owner", default="tests/_scratch/_out/moi_owner.json")
+    ap.add_argument("--fallback", action="store_true",
+                    help="mesh a face by the trim path when the grid refuses it")
     ap.add_argument("--json")
     ns = ap.parse_args()
 
@@ -76,9 +78,21 @@ def main():
         row = {"face": i + 1, "moi": want}
         try:
             if sides:
-                p, t, n = C._grid_mesh(surf, bounds, rev, sides, samples)
-                cells = sides[2]["cells"] * sides[0]["cells"]
-                kind = "%dx%d" % (sides[2]["cells"], sides[0]["cells"])
+                try:
+                    p, t, n = C._grid_mesh(surf, bounds, rev, sides, samples)
+                except C.UnsupportedSurface:
+                    # The grid refused this face (usually a fitted side that does
+                    # not lie on its bound).  Measuring it as unmade hides both the
+                    # triangles it would cost and the fact that the trim path can
+                    # still draw it; with --fallback the table covers all 31 faces.
+                    if not ns.fallback:
+                        raise
+                    p, t, n = C._trim_mesh(surf, bounds, rev, loops, samples)
+                    cells = len(t) / 2.0
+                    kind = "grid->trim"
+                else:
+                    cells = sides[2]["cells"] * sides[0]["cells"]
+                    kind = "%dx%d" % (sides[2]["cells"], sides[0]["cells"])
             elif sides is None:
                 p, t, n = C._trim_mesh(surf, bounds, rev, loops, samples)
                 cells = len(t) / 2.0
