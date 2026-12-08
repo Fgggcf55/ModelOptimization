@@ -103,24 +103,20 @@ def our_mesh():
 def row_cells(index, surf, bounds, classes, budget, sides=None):
     """How many runs this face contributes when its rows are polygons of their own."""
     if sides:
-        # A grid face with one exactly straight direction and sides that disagree by 1.5x
-        # is paved as a band (round 156), one run per column.
+        # A grid face with one exactly straight direction is paved as a band when the
+        # cell sag allows it (round 177): one run per column, otherwise a single run.
         if C._STRAIGHT_BAND:
             straight_u = C._is_straight_row(surf, bounds, 0, ANGLE)
             straight_v = C._is_straight_row(surf, bounds, 1, ANGLE)
             if straight_u != straight_v:
                 axis = 0 if straight_v else 1
-                pair = (2, 3) if axis == 0 else (0, 1)
-                natural = []
-                for side in pair:
-                    entry = sides.get(side)
-                    if not entry or not entry["segs"]:
-                        natural = []
-                        break
-                    natural.append(sum(1 for _ in entry["segs"]))
-                if natural:
-                    cells = int(sides.get(2 if axis == 0 else 0, {}).get("cells", 0) or 0)
-                    if cells > 1:
+                cells = int(sides.get(2 if axis == 0 else 0, {}).get("cells", 0) or 0)
+                if cells > 1:
+                    try:
+                        sag = C._band_cell_sag(surf, bounds, axis, cells)
+                    except Exception:
+                        sag = float("inf")
+                    if sag <= C._BAND_SAG_MM:
                         return cells
         return 1
     if classes is None:

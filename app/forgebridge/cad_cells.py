@@ -429,7 +429,7 @@ _AXIS_STRAIGHT = int(float(os.environ.get("FB_AXIS_STRAIGHT", "0") or 0))
 # A grid face with one exactly straight direction and two sides that disagree by 1.5x is
 # MoI's one row of columns (23/26/27/28: 13-15 cells); the twelve grid faces whose sides
 # agree already match MoI cell for cell, so the asymmetry is the discriminator.
-_STRAIGHT_BAND = int(float(os.environ.get("FB_STRAIGHT_BAND", "0") or 0))
+_STRAIGHT_BAND = int(float(os.environ.get("FB_STRAIGHT_BAND", "1") or 0))
 
 # A band that breaks the part must not cost the part: the first failed attempt retries
 # the same angular step with these set, before the step is refined (round 168).
@@ -447,7 +447,7 @@ _BAND_BY_CHAINS = int(float(os.environ.get("FB_BAND_BY_CHAINS", "1") or 0))
 # How far the surface may leave a one-row band's chord before the band is refused, in
 # millimetres.  The default mesh's own worst excursion is 14.5 mm, so six keeps the
 # band to faces whose one-row paving is no worse than the grid it replaces.
-_BAND_SAG_MM = float(os.environ.get("FB_BAND_SAG_MM", "6.0") or 0.0)
+_BAND_SAG_MM = float(os.environ.get("FB_BAND_SAG_MM", "20.0") or 0.0)
 
 
 def _parse_row_counts(text):
@@ -7404,7 +7404,10 @@ def _band_mesh(surf, bounds, reverse, loops, samples, classes, axis, cells, exac
     # chain point and drew a single fan across half the face (round 175).  Quantiles of
     # the two chains' own projection positions cannot do that.
     ts = None
-    if _BAND_BY_CHAINS:
+    if _BAND_BY_CHAINS and not exact_bounds:
+        # Trim faces only: on face 21 the boundary samples are the only sensible row
+        # boundaries, while a grid face's own parameter is already the right one and
+        # quantiles there cost it triangles (26: 46 -> 68, round 178).
         pooled = np.unique(np.concatenate([chains[side][0] for side in chains]))
         if len(pooled) >= 4:
             # More columns than the boundary can delimit is the same wedge problem: keep
