@@ -387,6 +387,14 @@ _PAVE_FLOOR = int(float(os.environ.get("FB_PAVE_FLOOR", "0") or 0))
 # lengths to be equal.
 _SEAM_UNION = int(float(os.environ.get("FB_SEAM_UNION", "0") or 0))
 
+# A band face (four edges: two iso rails, two crossing ends) keeps its own column
+# counts, but a *shared* edge gets one count for every face on it, so the band's
+# five rows became seven.  With this on, the band's sides also carry breakpoints,
+# which is the layout ``_seam_union`` knows how to merge: the edge carries both
+# faces' columns and the extra points on the coarser face become T-vertices --
+# what MoI does with its 445 flat T corners.
+_BAND_BREAKS = int(float(os.environ.get("FB_BAND_BREAKS", "0") or 0))
+
 # The largest deviation one face may carry, in millimetres, spent to *give back*
 # columns on a strip (``_thin_to_max``).  Section 157 measured the plate faces as
 # one block and concluded MoI's column counts and gate 6 were mutually exclusive;
@@ -6909,6 +6917,26 @@ def _thin_to_max(faces, edges, counts, extras, budget_mm, floors=None, stops=Non
     return given
 
 
+def _band_breaks(faces):
+    """Give every side of a band face its own breakpoints (see ``_BAND_BREAKS``).
+
+    Without them a shared edge has only one count for all of its faces, and the
+    band's own five rows are replaced by the neighbour's seven.  With them,
+    ``_seam_union`` can put both faces' columns on the edge and the band keeps
+    its layout, the extra points landing as T-vertices on the coarser side.
+    A pole side has no along-direction to divide and is left alone.
+    """
+    for surf, bounds, _rev, _loops, sides in faces:
+        if not sides or not any(entry.get("band") for entry in sides.values()):
+            continue
+        for side, entry in sides.items():
+            if entry.get("breaks") is not None or entry.get("pole") or not entry["segs"]:
+                continue
+            fixed, at = divmod(side, 2)
+            curve, a, b = _iso(surf, bounds, fixed, float(at))
+            entry["breaks"] = _parameters(curve, int(entry["cells"]), a, b)
+
+
 def _dbg_cells(faces, tag):
     """One line per stage of ``_grid_counts``: columns x rows on every grid face.
 
@@ -7195,6 +7223,8 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
         # its own explicit parameters (paving crossings, coarsening, sag).  A
         # followed side replaces those rather than merging with them: the count
         # has to stay `counts[key]`, and a merged list would not.
+        if _BAND_BREAKS:
+            _band_breaks(faces)
         _edge_follow(faces, edges, counts, extras, policy[0])
         if _SEAM_UNION:
             # Last of all: the union replaces whatever a previous stage wrote on
