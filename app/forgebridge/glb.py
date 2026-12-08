@@ -3,11 +3,29 @@ import json
 import mmap
 import os
 import struct
+import time
 from pathlib import Path
 import numpy as np
 
 DTYPES = {5120: 'i1', 5121: 'u1', 5122: '<i2', 5123: '<u2', 5125: '<u4', 5126: '<f4'}
 WIDTHS = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4, 'MAT4': 16}
+
+
+def _replace(temp, path, attempts=6):
+    """os.replace, retried while Windows holds the destination open.
+
+    An antivirus or the indexer can hold the file being replaced for a few
+    milliseconds and Windows answers PermissionError; that made t08 fail inside
+    the full suite while it passed on its own (round 172).
+    """
+    for attempt in range(attempts):
+        try:
+            os.replace(temp, path)
+            return
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.05 * (attempt + 1))
 
 def normalize_axes(path,up):
     if up not in ('y','z'): raise ValueError('向上轴必须是 Y 或 Z。')
@@ -32,7 +50,7 @@ def normalize_axes(path,up):
             out.write(struct.pack('<I4s',binary_size,b'BIN\0'))
             for start in range(0,binary_size,4*1024*1024):
                 offset=scene.binary_offset+start;out.write(scene._buffer[offset:offset+min(4*1024*1024,binary_size-start)])
-        scene.close();os.replace(temp,path)
+        scene.close();_replace(temp,path)
     finally:
         scene.close()
         if temp.exists():temp.unlink()
