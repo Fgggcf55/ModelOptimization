@@ -409,7 +409,30 @@ _BAND_KEEP = int(float(os.environ.get("FB_BAND_KEEP", "0") or 0))
 # side, nv 5 to 10).  `_trim_mesh` draws the same face as a free 2-D triangulation, which is
 # where its 18 triangles against MoI's 43 come from.  See rounds 80 to 89.
 _STRIP_TRIM = int(float(os.environ.get("FB_STRIP_TRIM", "0") or 0))
-_STRIP_ROWS = int(float(os.environ.get("FB_STRIP_ROWS", "0") or 0))
+
+
+def _parse_row_counts(text):
+    """``"1:9,3:5"`` -> {1: 9, 3: 5}; anything else parses to nothing."""
+    table = {}
+    for part in str(text or "").split(","):
+        part = part.strip()
+        if ":" not in part:
+            continue
+        face, _, count = part.partition(":")
+        try:
+            table[int(face)] = int(float(count))
+        except ValueError:
+            continue
+    return table
+
+
+_STRIP_ROWS_TEXT = os.environ.get("FB_STRIP_ROWS", "0")
+_STRIP_ROWS_MAP = _parse_row_counts(_STRIP_ROWS_TEXT)
+try:
+    _STRIP_ROWS = int(float(_STRIP_ROWS_TEXT or 0))
+except ValueError:
+    # A table was given instead of one number for every face.
+    _STRIP_ROWS = 0
 
 # The largest deviation one face may carry, in millimetres, spent to *give back*
 # columns on a strip (``_thin_to_max``).  Section 157 measured the plate faces as
@@ -7692,7 +7715,7 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
     local = []
     smooth = {}
     classes_of = {}
-    if _STRIP_TRIM and _STRIP_ROWS > 0:
+    if _STRIP_TRIM and (_STRIP_ROWS > 0 or _STRIP_ROWS_MAP):
         # The side classes are cheap to recompute and the strip path is off by default,
         # so the flag pays for them rather than threading one more argument through the
         # whole tessellation chain (see round 88).
@@ -7713,8 +7736,9 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
         strip_rows = 0
         if _STRIP_TRIM and sides is None:
             classes = classes_of.get(fi) or {}
-            if _STRIP_ROWS > 0 and len([1 for v in classes.values() if v is not None]) == 3:
-                strip_rows = _STRIP_ROWS
+            rows = _STRIP_ROWS_MAP.get(fi + 1, _STRIP_ROWS)
+            if rows > 0 and len([1 for v in classes.values() if v is not None]) == 3:
+                strip_rows = rows
                 if os.environ.get("FB_DEBUG_STRIP"):
                     print("[strip] face %d rows %d classes %s"
                           % (fi + 1, strip_rows, classes), file=__import__("sys").stderr)
