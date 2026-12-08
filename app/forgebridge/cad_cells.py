@@ -7785,13 +7785,15 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
         elif sides is None and strip_rows:
             side_samples = samples
             if _STRIP_SIDE > 1:
+                # The value is the point count itself, not a multiple: MoI's face 1 has
+                # twenty-two points on each long side, and a multiple of our own nine
+                # only brackets that number (round 123).
                 side_samples = dict(samples)
                 for key, side in classes.items():
                     if side is None:
                         continue
-                    base = int(counts.get(key) or 1)
                     side_samples[key] = _edge_samples(
-                        edges.FindKey(key), base * _STRIP_SIDE,
+                        edges.FindKey(key), _STRIP_SIDE,
                         extras.get(key) if extras is not None else None)
             p, t, n, row_counts = _strip_mesh(surf, bounds, reverse, loops, side_samples,
                                               classes_of[fi], strip_rows)
