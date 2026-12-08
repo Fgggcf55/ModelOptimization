@@ -7090,6 +7090,8 @@ def _strip_mesh(surf, bounds, reverse, loops, samples, classes, rows):
             if t0 < moving < t1:
                 ring.append(at(lo, moving))
         ring.append(add(lo, t1) if axis == 1 else add(t1, lo))
+        if os.environ.get("FB_DEBUG_STRIP"):
+            print("[strip] row %d ring %d" % (k, len(ring)), file=__import__("sys").stderr)
         for i in range(1, len(ring) - 1):
             tri.append((ring[0], ring[i], ring[i + 1]))
 
