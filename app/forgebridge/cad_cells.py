@@ -690,7 +690,7 @@ def _bound_length(surf, bounds, side):
     return float(np.linalg.norm(np.diff(row, axis=0), axis=1).sum())
 
 
-def _domain_sides(surf, face, bounds, loops, edges):
+def _domain_sides(surf, face, bounds, loops, edges, classes=None):
     """The four iso sides of a rectangular UV domain, or raise.
 
     ``sides`` maps a side index (``2 * fixed axis + which end``) to the trim
@@ -717,6 +717,13 @@ def _domain_sides(surf, face, bounds, loops, edges):
                 # ``BAND_FIT``).  Only a four-edge loop is retried, and only with the
                 # flag on, because the wider tolerance is justified by the loop shape
                 # (two rails and two ends) rather than by the edge alone.
+                if classes is not None:
+                    classes[key] = None
+                    # The caller wants the whole loop classified (that is how a strip
+                    # -- three iso sides and one trim end -- is recognised), so a
+                    # failing edge is recorded and the loop goes on.  No band retry
+                    # here: this is the raw reading, not the admitted one.
+                    continue
                 if BAND_FIT <= 0.0 or len(loop) != 4:
                     raise
                 curve = BRepAdaptor_Curve2d(edge, face)
@@ -728,6 +735,8 @@ def _domain_sides(surf, face, bounds, loops, edges):
                 )
                 fitted = True
                 band = True
+            if classes is not None:
+                classes[key] = side
             entry = sides.setdefault(
                 side, {"segs": [], "spans": [], "pole": False, "span": span, "cells": 0,
                        "fitted": False}
@@ -780,7 +789,7 @@ def _domain_sides(surf, face, bounds, loops, edges):
     return sides
 
 
-def _faces(shape, tolerant=False):
+def _faces(shape, tolerant=False, classes=None):
     """Split every face into its trim loops and, where possible, its iso sides.
 
     A face that is neither a plane nor a rectangle in its own parameter space
@@ -799,6 +808,7 @@ def _faces(shape, tolerant=False):
         bounds = BRepTools.UVBounds_s(face)
         loops = _face_loops(face, edges)
         plane, sides = None, None
+        found = {} if classes is not None else None
         try:
             plane = _plane(surf, bounds)
             if plane is not None:
@@ -806,11 +816,17 @@ def _faces(shape, tolerant=False):
             else:
                 if len(loops) != 1:
                     raise UnsupportedSurface("interior trim on curved face")
-                sides = _domain_sides(surf, face, bounds, loops, edges)
+                sides = _domain_sides(surf, face, bounds, loops, edges, found)
         except UnsupportedSurface:
+            if classes is not None:
+                # The half that did land is what says whether this face is a strip
+                # (three iso sides and one trim end).  See round 88.
+                classes[len(faces)] = found
             if not tolerant:
                 raise
             plane, sides = None, None
+        if classes is not None and len(faces) not in classes:
+            classes[len(faces)] = found or {}
         faces.append((plane if plane is not None else surf, bounds, reverse, loops, sides))
     return faces, edges
 
