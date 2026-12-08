@@ -3498,9 +3498,10 @@ def _merge_cell_rings(rings, tol=1e-6, limit=4000):
         live = [ring for ring in live if ring is not None]
         if not merged:
             break
-    if os.environ.get("FB_WIRE_DEBUG"):
+    if os.environ.get("FB_WIRE_DEBUG") or os.environ.get("FB_DEBUG_MERGE"):
         print("[weld] %d rings -> %d (union ok %d, refused %d)"
-              % (len(rings), len(live), trial["ok"], trial["no"]))
+              % (len(rings), len(live), trial["ok"], trial["no"]),
+              file=__import__("sys").stderr)
     return live
 
 
