@@ -7290,6 +7290,18 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
                 grid_edges.add(key)
     for key in grid_edges:
         counts[key] = 1
+    # An edge that only trim faces touch keeps its own angle reading, and that reading
+    # is not what the face ends up paving with: a trim face's interior is BRepMesh's,
+    # which spends about two triangles per boundary point, so the boundary count *is*
+    # the face's density.  Hull4's faces 21/29 carry 28/33 points on their two
+    # u-running sides and come out 63/66 triangles against MoI's 41; capping those
+    # sides at 20 lands on 42 (`tests/_scratch/_trim_cap.py`).  The scale is a
+    # measurement knob until the rule behind it is settled -- 1.0 is the old reading.
+    trim_scale = float(os.environ.get("FB_TRIM_EDGE_SCALE", "1") or 1)
+    if trim_scale != 1.0:
+        for key in counts:
+            if key not in grid_edges and counts[key] > 1:
+                counts[key] = max(2, int(round(counts[key] * trim_scale)))
     # How much a grid edge bends, per unit arc length.  Read once, before the
     # settle, because the count it produces is what the settle then carries.
     density = {}
