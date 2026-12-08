@@ -444,6 +444,11 @@ _ROWS_BY_PARAM = int(float(os.environ.get("FB_ROWS_BY_PARAM", "0") or 0))
 # parameter (round 175).  Off: the earlier arc-length placement.
 _BAND_BY_CHAINS = int(float(os.environ.get("FB_BAND_BY_CHAINS", "1") or 0))
 
+# How far the surface may leave a one-row band's chord before the band is refused, in
+# millimetres.  The default mesh's own worst excursion is 14.5 mm, so six keeps the
+# band to faces whose one-row paving is no worse than the grid it replaces.
+_BAND_SAG_MM = float(os.environ.get("FB_BAND_SAG_MM", "6.0") or 0.0)
+
 
 def _parse_row_counts(text):
     """``"1:9,3:5"`` -> {1: 9, 3: 5}; anything else parses to nothing."""
@@ -7271,6 +7276,78 @@ def _rows_are_sound(p, t, n):
     return bool(np.all(_facing(exact, tri, np.asarray(n, float)) > 0))
 
 
+def _band_sag(surf, bounds, axis, stations=5, samples=17):
+    """How far the surface leaves the straight chord a one-cell row would draw.
+
+    A band spans the whole ``other`` direction in one cell, so every row is a chord
+    across that direction and the surface's bulge over it is the geometric price of
+    the layout.  Face 26 bulges half a metre and Moi paves it one row anyway; a face
+    that bulges a millimetre pays nothing for the same layout.  Returned in the
+    model's own units (mm), worst over a few stations along ``axis``.
+    """
+    other = 1 - axis
+    lo, hi = float(bounds[2 * other]), float(bounds[2 * other + 1])
+    if not (hi > lo):
+        return 0.0
+    worst = 0.0
+    along = np.linspace(float(bounds[2 * axis]), float(bounds[2 * axis + 1]), int(stations))
+    for t in along:
+        vs = np.linspace(lo, hi, int(samples))
+        points = np.asarray([
+            list(surf.Value(float(t), float(v)).Coord()) if axis == 0
+            else list(surf.Value(float(v), float(t)).Coord())
+            for v in vs
+        ])
+        chord = points[-1] - points[0]
+        length = float(np.linalg.norm(chord))
+        if length <= 1e-9:
+            continue
+        rel = points - points[0]
+        projection = rel @ chord / (length * length)
+        closest = points[0] + projection[:, None] * chord[None, :]
+        distance = np.linalg.norm(points - closest, axis=1)
+        if len(distance) > 2:
+            worst = max(worst, float(distance[1:-1].max()))
+    return worst
+
+
+def _band_cell_sag(surf, bounds, axis, cells, stations=3, samples=7):
+    """Worst distance the surface keeps from one cell's own chord, in model units.
+
+    A band's columns are what hold it to the surface: across ``other`` one cell spans
+    everything and the chord there is exact (the rulings are straight), while along
+    ``axis`` each cell is a chord the surface bulges away from.  This is the number
+    that decides whether one row of ``cells`` columns is an honest paving of a face or
+    a 29 mm excursion (round 177).
+    """
+    if int(cells) < 1:
+        return 0.0
+    other = 1 - axis
+    lo, hi = float(bounds[2 * other]), float(bounds[2 * other + 1])
+    a, b = float(bounds[2 * axis]), float(bounds[2 * axis + 1])
+    if not (hi > lo) or not (b > a):
+        return 0.0
+    worst = 0.0
+    ts = np.linspace(a, b, int(cells) + 1)
+    for i in range(int(cells)):
+        for v in np.linspace(lo, hi, int(samples)):
+            def at(t):
+                return np.asarray(list(surf.Value(float(t), float(v)).Coord()) if axis == 0
+                                  else list(surf.Value(float(v), float(t)).Coord()))
+            p0, p1 = at(ts[i]), at(ts[i + 1])
+            chord = p1 - p0
+            length = float(np.linalg.norm(chord))
+            if length <= 1e-9:
+                continue
+            for fraction in np.linspace(0.0, 1.0, int(stations) + 2)[1:-1]:
+                mid = at(ts[i] + fraction * (ts[i + 1] - ts[i]))
+                rel = mid - p0
+                projection = rel @ chord / (length * length)
+                closest = p0 + projection * chord
+                worst = max(worst, float(np.linalg.norm(mid - closest)))
+    return worst
+
+
 def _band_mesh(surf, bounds, reverse, loops, samples, classes, axis, cells, exact_bounds=False):
     """Pave a trim face as ``cells`` rows across ``axis``, one cell across the other.
 
@@ -8225,6 +8302,20 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
                         entry = sides.get(2 if axis == 0 else 0)
                         cells = int(entry["cells"]) if entry else 0
                         if cells > 1:
+                            # The band's own chord sag decides whether it is an honest
+                            # paving: 26/28 come out at 18.6 mm and 23/27 at 32.5, while
+                            # 11/16 and 22/30 sit at 4-5 mm (round 177).
+                            sag = _band_cell_sag(surf, bounds, axis, cells)
+                            if sag > _BAND_SAG_MM:
+                                if os.environ.get("FB_DEBUG_STRIP"):
+                                    print("[band] face %d refused: cell sag %.1f > %.1f mm"
+                                          % (fi + 1, sag, _BAND_SAG_MM),
+                                          file=__import__("sys").stderr)
+                                sag = None
+                            if sag is not None:
+                                pass
+                            else:
+                                cells = 0
                             band = (axis, cells)
                             if os.environ.get("FB_DEBUG_STRIP"):
                                 print("[band] face %d straight row, sides %s cells %d"
