@@ -1,4 +1,4 @@
-"""Run hull4's definition 9 through the product's own per-part chain.
+﻿"""Run hull4's definition 9 through the product's own per-part chain.
 
 The CLI can reach the CAD path now (`--ratio` is forwarded as `--retain-ratio`), but
 definition 9 only exists inside the capture store.  Writing it out as STEP changed its
@@ -53,6 +53,8 @@ print("simplification: %s  %d -> %d triangles  (%.1f s)"
 for record in report["primitives"]:
     if record.get("cad_parameters"):
         print("cad_parameters: %s" % record["cad_parameters"])
+    if record.get("cad_fallback_reason"):
+        print("cad_fallback_reason: %s" % record["cad_fallback_reason"])
 
 scene = Scene(glb)
 try:
