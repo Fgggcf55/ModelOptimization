@@ -7697,8 +7697,15 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
         # so the flag pays for them rather than threading one more argument through the
         # whole tessellation chain (see round 88).
         try:
-            _faces(shape, tolerant=True, classes=classes_of)
-        except CAD_CANDIDATE_ERRORS:
+            found = _faces(shape, tolerant=True, classes=classes_of)
+            if os.environ.get("FB_DEBUG_STRIP"):
+                print("[strip] shape faces %d, passed faces %d, classes %d"
+                      % (len(found[0]), len(faces), len(classes_of)),
+                      file=__import__("sys").stderr)
+        except CAD_CANDIDATE_ERRORS as exc:
+            if os.environ.get("FB_DEBUG_STRIP"):
+                print("[strip] _faces failed: %s: %s" % (type(exc).__name__, exc),
+                      file=__import__("sys").stderr)
             classes_of = {}
 
     for fi, (surf, bounds, reverse, loops, sides) in enumerate(faces):
