@@ -7293,12 +7293,29 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
         # Put the band's own counts back, after every stage that could overwrite
         # them.  The edge stays at the union's number, so `_grid_mesh` sees a side
         # with more samples than the face has cells -- the T-vertex case.
+        #
+        # An edge only this face runs on has no neighbour to owe a T-vertex to:
+        # face 3's two end edges (keys 8 and 10) are used by no other grid face at
+        # all, so their seven samples came from a stage that never asked the face.
+        # There the face's own count is the answer, and the edge is simply rebuilt
+        # from it.
+        users = {}
+        for fi, (_, _, _, _, sides) in enumerate(faces):
+            if not sides:
+                continue
+            for entry in sides.values():
+                for key, _ in entry["segs"]:
+                    users.setdefault(key, set()).add(fi)
         for (fi, side), cells in band_own.items():
             entry = faces[fi][4][side]
             if entry.get("pole") or not entry["segs"]:
                 continue
             entry["cells"] = cells
             entry.pop("breaks", None)
+            if len(entry["segs"]) == 1:
+                key = entry["segs"][0][0]
+                if users.get(key, set()) <= {fi}:
+                    counts[key] = cells
     estimate = 0
     for i, (surf, bounds, _, loops, sides) in enumerate(faces):
         if sides:
