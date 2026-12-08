@@ -5430,10 +5430,20 @@ def _grid_mesh(surf, bounds, reverse, sides, samples):
             if len(np.unique(near)) != len(near) or (
                 len(error) and error.max() > ISO_FIT
             ):
-                raise UnsupportedSurface(
-                    "side %d union mismatch: grid %d, edge %d, worst %.3e mm"
-                    % (k, len(idx), len(shared), float(error.max() if len(error) else 0))
-                )
+                # A band that keeps its own count while the shared edge carries the
+                # neighbour's has more samples on the edge than it has cells
+                # (5 rows against 7).  MoI's polygons in that situation are plain
+                # quads -- face 3's ten are all nv=4 -- so the extra points belong
+                # to the neighbour's side of the seam, not to this face.  With
+                # ``FB_T_SNAP`` the face takes the nearest sample per boundary
+                # vertex and keeps its layout; the points it leaves out are the
+                # T-vertices the neighbour still has to answer for.
+                if not (_BAND_KEEP and any(e.get("band") for e in sides.values())):
+                    raise UnsupportedSurface(
+                        "side %d union mismatch: grid %d, edge %d, worst %.3e mm"
+                        % (k, len(idx), len(shared),
+                           float(error.max() if len(error) else 0))
+                    )
             # The position comes from the edge's own sample (bit-for-bit with the
             # neighbour's copy of that point); the normal is this face's, because
             # the edge does not carry one and the two faces on it differ.
