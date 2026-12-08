@@ -434,6 +434,11 @@ except ValueError:
     # A table was given instead of one number for every face.
     _STRIP_ROWS = 0
 
+# Hull4's strip faces carry nine points on each long side while MoI carries twenty-two
+# (round 81), and the rows take those points in as extra vertices, so this is where the
+# missing triangles are.  It multiplies the side sampling of strip faces only; 1 is as is.
+_STRIP_SIDE = max(1, int(float(os.environ.get("FB_STRIP_SIDE", "1") or 1)))
+
 # The largest deviation one face may carry, in millimetres, spent to *give back*
 # columns on a strip (``_thin_to_max``).  Section 157 measured the plate faces as
 # one block and concluded MoI's column counts and gate 6 were mutually exclusive;
@@ -7778,7 +7783,17 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
         if sides:
             p, t, n = _grid_mesh(surf, bounds, reverse, sides, samples)
         elif sides is None and strip_rows:
-            p, t, n, row_counts = _strip_mesh(surf, bounds, reverse, loops, samples,
+            side_samples = samples
+            if _STRIP_SIDE > 1:
+                side_samples = dict(samples)
+                for key, side in classes.items():
+                    if side is None:
+                        continue
+                    base = int(counts.get(key) or 1)
+                    side_samples[key] = _edge_samples(
+                        edges.FindKey(key), base * _STRIP_SIDE,
+                        extras.get(key) if extras is not None else None)
+            p, t, n, row_counts = _strip_mesh(surf, bounds, reverse, loops, side_samples,
                                               classes_of[fi], strip_rows)
             if os.environ.get("FB_DEBUG_STRIP"):
                 P = np.asarray(p, float)[np.asarray(t)]
