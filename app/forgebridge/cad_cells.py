@@ -681,6 +681,7 @@ def _domain_sides(surf, face, bounds, loops, edges):
     pieces running along it, so a curved face can be meshed as an iso grid.
     """
     sides = {}
+    band = False
     for loop in loops:
         for key, reversed_ in loop:
             # The map keeps one orientation per edge TShape, and a periodic
@@ -710,6 +711,7 @@ def _domain_sides(surf, face, bounds, loops, edges):
                     curve, first, last, ends, tol=BAND_FIT
                 )
                 fitted = True
+                band = True
             entry = sides.setdefault(
                 side, {"segs": [], "spans": [], "pole": False, "span": span, "cells": 0,
                        "fitted": False}
@@ -730,6 +732,12 @@ def _domain_sides(surf, face, bounds, loops, edges):
                 entry["segs"].append((key, inverted, span))
     if len(sides) != 4:
         raise UnsupportedSurface("incomplete rectangular domain")
+    if band:
+        # The widened tolerance was justified by *this* loop shape, so it travels with
+        # the face: `_grid_mesh` may only relax its own edge check for a side carrying
+        # this mark, never globally (that leaked to the other faces in round 52).
+        for entry in sides.values():
+            entry["band"] = True
     if any(e["fitted"] for e in sides.values()) and len(loops[0]) != 4:
         # A side built from several trim pieces splits its cell count between
         # them, and the split has to land exactly on the samples the pieces
@@ -5442,8 +5450,9 @@ def _grid_mesh(surf, bounds, reverse, sides, samples):
             # ``BAND_FIT`` widens this one test the same way ``_domain_sides``
             # widens it to admit a band's end (see the constant): both readings
             # are the same 21 um on Hull4's faces 3/6, so admitting the side and
-            # then refusing the mesh would only move the refusal here.
-            if error > max(ISO_FIT, BAND_FIT):
+            # then refusing the mesh would only move the refusal here.  The
+            # relaxation is per face (the ``band`` mark), not global.
+            if error > (BAND_FIT if entry.get("band") else ISO_FIT):
                 raise UnsupportedSurface(
                     "shared edge disagrees with the CAD surface: side %d, %.3e mm%s"
                     % (k, error, ", followed" if entry.get("follow") else ""))
