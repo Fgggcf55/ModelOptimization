@@ -403,6 +403,14 @@ _BAND_BREAKS = int(float(os.environ.get("FB_BAND_BREAKS", "0") or 0))
 # `FB_DEBUG_T`), so this is the step that turns the drop into a measurable input.
 _BAND_KEEP = int(float(os.environ.get("FB_BAND_KEEP", "0") or 0))
 
+# A face with three iso sides and one trim end is what MoI paves as a strip: one column of
+# n-gons whose rows run across the trim, and whose side boundaries carry the neighbouring
+# faces' points as extra vertices (face 1 at 12 degrees: nine rows, twenty-two points per
+# side, nv 5 to 10).  `_trim_mesh` draws the same face as a free 2-D triangulation, which is
+# where its 18 triangles against MoI's 43 come from.  See rounds 80 to 89.
+_STRIP_TRIM = int(float(os.environ.get("FB_STRIP_TRIM", "0") or 0))
+_STRIP_ROWS = int(float(os.environ.get("FB_STRIP_ROWS", "0") or 0))
+
 # The largest deviation one face may carry, in millimetres, spent to *give back*
 # columns on a strip (``_thin_to_max``).  Section 157 measured the plate faces as
 # one block and concluded MoI's column counts and gate 6 were mutually exclusive;
@@ -6995,6 +7003,83 @@ def _band_breaks(faces):
             entry["breaks"] = _parameters(curve, int(entry["cells"]), a, b)
 
 
+def _strip_mesh(surf, bounds, reverse, loops, samples, classes, rows):
+    """Pave a "three iso sides plus one trim end" face as a strip (see ``_STRIP_TRIM``).
+
+    Which direction the rows run follows from the side that is missing: a trim end on a v
+    bound (side 2 or 3) means the rows cross v, so the two u sides carry the extra points.
+    Each row is one n-gon -- its two corners on the start boundary, the neighbouring
+    points that fall inside the row on both sides, and the two corners on the end
+    boundary -- fanned from the first vertex.  Vertices are shared between rows through a
+    (u, v) index, so the strip is watertight along its own boundaries.
+    """
+    known = {key: side for key, side in classes.items() if side is not None}
+    missing = [side for side in (0, 1, 2, 3) if side not in known.values()]
+    if len(known) != 3 or len(missing) != 1:
+        raise UnsupportedSurface("not a strip face")
+    end = missing[0]
+    axis = 1 if end in (2, 3) else 0
+    other = 1 - axis
+    pair = (0, 1) if axis == 1 else (2, 3)
+    curve, a, b = _iso(surf, bounds, axis, 0.5)
+    ts = np.asarray(_parameters(curve, int(rows), a, b), float)
+    if len(ts) != int(rows) + 1:
+        raise UnsupportedSurface("strip rows could not be placed")
+    lo, hi = float(bounds[2 * other]), float(bounds[2 * other + 1])
+    # The two sides along the rows, with each neighbouring point's position along the axis.
+    sides = {}
+    for key, side in known.items():
+        if side not in pair:
+            continue
+        pts = np.asarray(samples.get(key, []), float)
+        if len(pts) < 2:
+            continue
+        side_curve, sa, sb = _iso(surf, bounds, axis, float(side % 2))
+        grid = np.linspace(sa, sb, 400)
+        dense = np.asarray([list(side_curve.Value(float(t)).Coord()) for t in grid])
+        near = np.linalg.norm(dense[None, :, :] - pts[:, None, :], axis=2).argmin(axis=1)
+        sides[side] = sorted(zip(grid[near], pts), key=lambda item: item[0])
+
+    pos, uv, index, tri = [], [], {}, []
+
+    def add(u, v):
+        tag = (round(u, 9), round(v, 9))
+        if tag in index:
+            return index[tag]
+        index[tag] = len(pos)
+        uv.append((u, v))
+        return index[tag]
+
+    def at(fixed, moving):
+        """A point on a side: ``fixed`` is the side's own bound, ``moving`` runs along it."""
+        return add(fixed, moving) if axis == 1 else add(moving, fixed)
+
+    for k in range(int(rows)):
+        t0, t1 = float(ts[k]), float(ts[k + 1])
+        ring = [add(lo, t0) if axis == 1 else add(t0, lo),
+                add(hi, t0) if axis == 1 else add(t0, hi)]
+        for moving, _point in sides.get(pair[1], []):
+            if t0 < moving < t1:
+                ring.append(at(hi, moving))
+        ring.append(add(hi, t1) if axis == 1 else add(t1, hi))
+        for moving, _point in sorted(sides.get(pair[0], []), key=lambda item: -item[0]):
+            if t0 < moving < t1:
+                ring.append(at(lo, moving))
+        ring.append(add(lo, t1) if axis == 1 else add(t1, lo))
+        for i in range(1, len(ring) - 1):
+            tri.append((ring[0], ring[i], ring[i + 1]))
+
+    if not tri:
+        raise UnsupportedSurface("strip produced no triangles")
+    us = np.asarray([point[0] for point in uv], float)
+    vs = np.asarray([point[1] for point in uv], float)
+    pos, normal = _surface_points(surf, us, vs, reverse)
+    tri = np.asarray(tri, dtype=np.int64)
+    if reverse:
+        tri = tri[:, [0, 2, 1]]
+    return pos, tri, normal
+
+
 def _dbg_cells(faces, tag):
     """One line per stage of ``_grid_counts``: columns x rows on every grid face.
 
@@ -7606,10 +7691,31 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
     owners = []
     local = []
     smooth = {}
-    for surf, bounds, reverse, loops, sides in faces:
+    classes_of = {}
+    if _STRIP_TRIM and _STRIP_ROWS > 0:
+        # The side classes are cheap to recompute and the strip path is off by default,
+        # so the flag pays for them rather than threading one more argument through the
+        # whole tessellation chain (see round 88).
+        try:
+            _faces(shape, tolerant=True, classes=classes_of)
+        except CAD_CANDIDATE_ERRORS:
+            classes_of = {}
+
+    for fi, (surf, bounds, reverse, loops, sides) in enumerate(faces):
         groups = None
+        strip_rows = 0
+        if _STRIP_TRIM and sides is None:
+            classes = classes_of.get(fi) or {}
+            if _STRIP_ROWS > 0 and len([1 for v in classes.values() if v is not None]) == 3:
+                strip_rows = _STRIP_ROWS
+                if os.environ.get("FB_DEBUG_STRIP"):
+                    print("[strip] face %d rows %d classes %s"
+                          % (fi + 1, strip_rows, classes), file=__import__("sys").stderr)
         if sides:
             p, t, n = _grid_mesh(surf, bounds, reverse, sides, samples)
+        elif sides is None and strip_rows:
+            p, t, n = _strip_mesh(surf, bounds, reverse, loops, samples,
+                                  classes_of[fi], strip_rows)
         elif sides is None:
             p, t, n = _trim_mesh(surf, bounds, reverse, loops, samples, policy[0])
         else:
