@@ -73,7 +73,10 @@ print("RESULT " + __import__("json").dumps(
 def tessellate(flag):
     out = fb.run_py(["-c", TRIANGLE_COUNT],
                     cwd=fb.APP,
-                    env_extra={"FB_STRIP_TRIM": flag, "FB_SKIP_CONNECTIVITY": "1"})
+                    # The band paving has rows of its own and is a different feature;
+                    # this check is about the strip, so it stays off here.
+                    env_extra={"FB_STRIP_TRIM": flag, "FB_SKIP_CONNECTIVITY": "1",
+                               "FB_TRIM_BAND": "0"})
     for line in out["stdout"].splitlines():
         if line.startswith("RESULT "):
             return json.loads(line[len("RESULT "):])

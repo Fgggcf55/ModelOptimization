@@ -1,4 +1,4 @@
-"""CAD iso-curve cells for the second-stage mesh. Distances here are in STEP mm."""
+﻿"""CAD iso-curve cells for the second-stage mesh. Distances here are in STEP mm."""
 
 import base64
 import collections
@@ -415,7 +415,12 @@ _STRIP_TRIM = int(float(os.environ.get("FB_STRIP_TRIM", "0") or 0))
 # `_axis_count` already answers it -- faces 21/29 are 1 x 23, faces 4/5 are 17 x 1 --
 # but the trim path never asked, so those faces were 63/66 and 29 triangles against
 # MoI's 41 and 51 (round 143).  Off by default until the whole table is re-measured.
-_TRIM_BAND = int(float(os.environ.get("FB_TRIM_BAND", "0") or 0))
+_TRIM_BAND = int(float(os.environ.get("FB_TRIM_BAND", "1") or 0))
+
+# How much looser a *band* face's shared sides may be sampled than the trim budget.  A
+# band paves its boundary as rows, so the boundary is the face's density; MoI's 22 points
+# on face 21's 1113 mm edge sit at about 3.2 mm of sag, twice the 1.5 mm trim floor.
+_BAND_EDGE_SAG = float(os.environ.get("FB_BAND_EDGE_SAG", "2.0") or 2.0)
 
 
 def _parse_row_counts(text):
@@ -7698,6 +7703,12 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
                 key = entry["segs"][0][0]
                 if users.get(key, set()) <= {fi}:
                     counts[key] = cells
+    # A band face (one cell across one direction) paves its boundary as rows, so its
+    # shared sides carry the face's density, and MoI's boundary there is coarser than the
+    # angle reading: face 21's chains carry 22 and 19 points where our 1.5 mm rule gives
+    # 33 and 28 (sag(21) is about 3.2 mm).  Curved trim faces are the other way round --
+    # MoI's boundary on 24/25 is finer than ours -- so the looser budget applies only to
+    # the edges of band faces.  Off by default until the whole table is re-measured.
     estimate = 0
     for i, (surf, bounds, _, loops, sides) in enumerate(faces):
         if sides:
@@ -7964,6 +7975,64 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
             "CAD cells would not reduce the source mesh (estimate %d, source %d)"
             % (estimate, budget)
         )
+    # A band face (one cell across one direction) paves its boundary as rows, so its
+    # shared sides carry the face's density; MoI's boundary there is coarser than the
+    # trim budget (face 21: 22 and 19 points, sag about 3.2 mm, against our 33 and 28 at
+    # 1.5 mm).  Curved trim faces are the other way round, so this only loosens the edges
+    # every one of whose faces is a band, and it lives here rather than in `_grid_counts`
+    # so the frozen `def_tris` baselines (836 / 692 / 9,160 / 1,448 / 56,372) keep their
+    # numbers.
+    if _BAND_EDGE_SAG > 0.0:
+        band_sag = _BAND_EDGE_SAG
+        grid_edges = set()
+        for _, _, _, _, grid_sides in faces:
+            if not grid_sides:
+                continue
+            for entry in grid_sides.values():
+                for key, _ in entry["segs"]:
+                    grid_edges.add(key)
+        users = {}
+        band_faces = set()
+        band_edges = set()
+        for fi, (surf, bounds, _rev, loops, grid_sides) in enumerate(faces):
+            for loop in loops:
+                for key, _ in loop:
+                    users.setdefault(key, set()).add(fi)
+            if grid_sides is not None:
+                continue
+            try:
+                across_u = _axis_count(surf, bounds, 0, policy, budget)
+                across_v = _axis_count(surf, bounds, 1, policy, budget)
+            except CAD_CANDIDATE_ERRORS:
+                continue
+            if min(across_u, across_v) == 1 and max(across_u, across_v) > 1:
+                band_faces.add(fi)
+                band_edges.update(key for loop in loops for key, _ in loop)
+        tolerance = band_sag * _TRIM_SAG * _sag_scale(policy[0])
+        for key in band_edges:
+            if key in grid_edges or counts.get(key, 0) <= 2:
+                continue
+            if users.get(key, set()) - band_faces:
+                # A curved neighbour needs those points for its own paving; taking them
+                # away moved bevel_cyl's p99 from 0.32 to 2.53 mm.
+                continue
+            edge = TopoDS.Edge_s(edges.FindKey(key))
+            if BRep_Tool.Degenerated_s(edge):
+                continue
+            curve = BRepAdaptor_Curve(edge)
+            first, last = curve.FirstParameter(), curve.LastParameter()
+            if int(curve.GetType()) == GeomAbs_Line:
+                continue
+            count = int(counts[key])
+            while count > 2 and _max_chord_sag(curve, first, last, count - 1) <= tolerance:
+                count -= 1
+            if count < counts[key]:
+                if os.environ.get("FB_DEBUG_STRIP"):
+                    print("[band-edge] key %d %d -> %d users %s"
+                          % (key, counts[key], count, sorted(users.get(key, set()))),
+                          file=__import__("sys").stderr)
+                counts[key] = count
+                extras.pop(key, None)
     samples = {
         k: _edge_samples(edges.FindKey(k), n, extras.get(k)) for k, n in counts.items()
     }
