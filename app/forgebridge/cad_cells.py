@@ -422,6 +422,10 @@ _TRIM_BAND = int(float(os.environ.get("FB_TRIM_BAND", "1") or 0))
 # on face 21's 1113 mm edge sit at about 3.2 mm of sag, twice the 1.5 mm trim floor.
 _BAND_EDGE_SAG = float(os.environ.get("FB_BAND_EDGE_SAG", "2.0") or 2.0)
 
+# Judge an axis by its own curve as well as by the surface normals: a straight ruling can
+# twist the normals without needing a second cell (Hull4 faces 23/26, MoI spends one row).
+_AXIS_STRAIGHT = int(float(os.environ.get("FB_AXIS_STRAIGHT", "0") or 0))
+
 
 def _parse_row_counts(text):
     """``"1:9,3:5"`` -> {1: 9, 3: 5}; anything else parses to nothing."""
@@ -1490,7 +1494,25 @@ def _ruled(surf, bounds, axis, fractions=(0.0, 0.5, 1.0), samples=16):
     return worst if read else None
 
 
-def _axis_count(surf, bounds, axis, policy, budget, tag=-1, bands=1):
+def _other_axis_is_wide(surf, bounds, axis, policy, budget, bands, probe):
+    """Does the *other* direction already carry a column grid?
+
+    The straight-row rule only speaks for a face that is a row of columns (Hull4's 23/26:
+    eleven and ten columns, one row).  The settle starts both counts at one and only ever
+    raises them, so the hint it passes in is not the answer on the first round; when it is
+    not, ask the other axis directly once (``probe=False`` stops that from recursing).
+    """
+    if max(int(bands), 1) >= 8:
+        return True
+    if not probe:
+        return False
+    try:
+        other = _axis_count(surf, bounds, 1 - axis, policy, budget, -1, 1, probe=False)
+    except CAD_CANDIDATE_ERRORS:
+        return False
+    return int(other) >= 8
+
+def _axis_count(surf, bounds, axis, policy, budget, tag=-1, bands=1, probe=True):
     angle, small, rough = policy
     # The three rows read here are the two bounds and the midline; each one is
     # measured on its own and the survivors are pooled at the end of the
@@ -1527,6 +1549,24 @@ def _axis_count(surf, bounds, axis, policy, budget, tag=-1, bands=1):
             [list(curve.Value(float(t)).Coord()) for t in _parameters(curve, 4, a, b)]
         )
         if float(np.linalg.norm(np.diff(row, axis=0), axis=1).sum()) <= floor:
+            continue
+        # A row can be straight while the surface twists across it: on Hull4's faces 23/26
+        # the v direction's curves are exactly straight (tangent turn 0) yet their normals
+        # rotate 33 deg, because the ruling twists.  A single cell still spans a straight
+        # ruling exactly -- and MoI spends one row there -- so a row whose own curve does
+        # not turn is not a row that needs dividing.
+        dense = np.asarray([list(curve.Value(float(t)).Coord())
+                            for t in np.linspace(a, b, 33)])
+        steps = np.diff(dense, axis=0)
+        steps /= np.maximum(np.linalg.norm(steps, axis=1, keepdims=True), 1e-12)
+        curve_turn = float(np.degrees(np.arccos(
+            np.clip((steps[:-1] * steps[1:]).sum(1), -1.0, 1.0))).sum())
+        if (curve_turn <= float(angle) + 1e-9 and _AXIS_STRAIGHT
+                and _other_axis_is_wide(surf, bounds, axis, policy, budget, bands, probe)):
+            picks.append(1)
+            if os.environ.get("FB_DEBUG_AXIS"):
+                print("  face=%d axis=%d frac=%.1f -> 1 (row is straight, %.2f deg)"
+                      % (tag, axis, fraction, curve_turn), file=__import__("sys").stderr)
             continue
 
         def measure(n, fraction=fraction, curve=curve, a=a, b=b):
