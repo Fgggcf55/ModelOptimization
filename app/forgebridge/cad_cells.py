@@ -8253,6 +8253,7 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
     }
     keys = _seam_keys(edges, samples)
     ps, ts, ns, runs, seams = [], [], [], [], []
+    face_triangles = []
     owners = []
     local = []
     smooth = {}
@@ -8497,6 +8498,7 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
         # a narrow triangle, and the part-wide guard must be able to tell such a
         # triangle from a face that is genuinely inside out.
         local.append(_facing(p, t, n) > 0)
+        face_triangles.append(len(t))
         ts.append(
             _append_face(
                 p, t, n, loops, keys, smooth, ps, ns, seams,
@@ -8660,6 +8662,7 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
             "component_metrics": [],
             "protected_components": 0,
             "cad_runs": runs,
+            "face_triangles": face_triangles,
             "cad_seams": seams,
             "cad_parameters": {
                 "angle_deg": policy[0],

@@ -97,7 +97,8 @@ def our_mesh():
     pos = np.asarray(result[0], float) * 1000.0
     tri = np.asarray(result[1], np.int64)
     runs = result[3].get("cad_runs", [])
-    return faces, classes_of, pos, tri, runs, len(triangles)
+    meta = result[3]
+    return faces, classes_of, pos, tri, runs, len(triangles), meta.get("face_triangles")
 
 
 def row_cells(index, surf, bounds, classes, budget, sides=None):
@@ -137,7 +138,17 @@ def row_cells(index, surf, bounds, classes, budget, sides=None):
     return 1
 
 
-def file_to_faces(faces, classes_of, runs, total, budget):
+def file_to_faces(faces, classes_of, runs, total, budget, face_triangles=None):
+    """Triangle ranges per face.  The tessellation records them now (round 179), which
+    is exact; the run replay below is only the fallback for records that lack them."""
+    if (face_triangles and len(face_triangles) == len(faces)
+            and sum(face_triangles) == total):
+        per_face, start = {}, 0
+        for index, count in enumerate(face_triangles):
+            per_face[index] = np.arange(start, start + count, dtype=np.int64)
+            start += count
+        return per_face, [(index + 1, ["recorded"], count)
+                          for index, count in enumerate(face_triangles)]
     per_face, cursor, start = {}, 0, 0
     audit = []
     for index, (surf, bounds, _r, _l, sides) in enumerate(faces):
@@ -245,8 +256,9 @@ def segments_of(uv, cells):
 def main():
     vertices, polys, owner = load_moi()
     counts = {int(k): v for k, v in json.loads(COUNTS.read_text(encoding="utf-8")).items()}
-    faces, classes_of, pos, tri, runs, budget = our_mesh()
-    per_face, audit = file_to_faces(faces, classes_of, runs, len(tri), budget)
+    faces, classes_of, pos, tri, runs, budget, face_triangles = our_mesh()
+    per_face, audit = file_to_faces(faces, classes_of, runs, len(tri), budget,
+                                   face_triangles)
     if os.environ.get("FB_UV_DEBUG"):
         for face, types, count in audit:
             block = per_face.get(face - 1, np.zeros(0, np.int64))
