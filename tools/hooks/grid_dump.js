@@ -15,7 +15,7 @@
 
 const EMIT_RVA = 0x484950;
 const NEXT_RVA = 0x4734D0;
-const MAX_NODES = 400;
+const MAX_NODES = 40000;
 
 let depth = 0;
 let nodes = 0;
@@ -67,12 +67,7 @@ function attachModule(moduleName) {
             }
             emitted++;
             try {
-                send({ kind: 'node', face: faceIdx, n: nodes, at: retval.toString(),
-                       u: [retval.add(0x18).readDouble(), retval.add(0x28).readDouble()],
-                       v: [retval.add(0x20).readDouble(), retval.add(0x30).readDouble()],
-                       idx: [retval.add(0xB8).readU32(), retval.add(0xC0).readU32(),
-                             retval.add(0xC8).readU32(), retval.add(0xD0).readU32(),
-                             retval.add(0xD8).readU32()] });
+                send({ kind: 'node', face: faceIdx, u0: retval.add(0x18).readDouble(), v0: retval.add(0x20).readDouble(), u1: retval.add(0x28).readDouble(), v1: retval.add(0x30).readDouble() });
             } catch (e) {
                 send({ kind: 'error', error: String(e) });
             }
@@ -84,4 +79,5 @@ function attachModule(moduleName) {
 
 attachModule('moi_lib.dll');
 send({ kind: 'ready' });
+
 
