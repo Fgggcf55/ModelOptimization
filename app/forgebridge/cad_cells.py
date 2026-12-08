@@ -1499,6 +1499,14 @@ def _ruled(surf, bounds, axis, fractions=(0.0, 0.5, 1.0), samples=16):
     return worst if read else None
 
 
+def _mesh_area(p, t):
+    """Surface area of one face's triangles, in the same units as the points (mm)."""
+    corners = np.asarray(p, float)[np.asarray(t)]
+    return float(0.5 * np.linalg.norm(
+        np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]),
+        axis=1).sum())
+
+
 def _row_curve_turn(curve, a, b, samples=33):
     """Total tangent turn of one iso row, in degrees (its own curve, not the normals)."""
     dense = np.asarray([list(curve.Value(float(t)).Coord())
@@ -7239,7 +7247,7 @@ def _rows_are_sound(p, t, n):
     return bool(np.all(_facing(exact, tri, np.asarray(n, float)) > 0))
 
 
-def _band_mesh(surf, bounds, reverse, loops, samples, classes, axis, cells):
+def _band_mesh(surf, bounds, reverse, loops, samples, classes, axis, cells, exact_bounds=False):
     """Pave a trim face as ``cells`` rows across ``axis``, one cell across the other.
 
     The trim path hands the face to a 2-D triangulation, so its density is the
@@ -7308,8 +7316,17 @@ def _band_mesh(surf, bounds, reverse, loops, samples, classes, axis, cells):
     dense = {side: len(chains[side][0]) >= int(cells) + 1 for side in chains}
 
     def corner(side, t):
+        """The row's corner: the parametric point on the bound, not the nearest sample.
+
+        Taking the nearest chain sample looks right until the samples are sparse: two
+        neighbouring rows can then both take the same sample, or skip over one, and the
+        rows stop tiling the face -- face 26 lost 20% of its area that way (round 164).
+        The bound itself is where the neighbouring face's edge runs, so the parametric
+        point is both exact and the seam's own coordinate; the chain's points ride along
+        the row as T-vertices either way.
+        """
         positions, coords, _points = chains[side]
-        if dense[side]:
+        if dense[side] and not exact_bounds:
             return coords[int(np.argmin(np.abs(positions - t)))]
         bound = lo if side == low_side else hi
         return (float(t), bound) if axis == 0 else (bound, float(t))
@@ -8229,16 +8246,27 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
                     key: side for side, entry in (sides or {}).items()
                     for key, _ in entry["segs"]}
                 p, t, n, rows = _band_mesh(surf, bounds, reverse, loops, samples,
-                                           known, axis, cells)
+                                           known, axis, cells, exact_bounds=bool(sides))
                 if not _rows_are_sound(p, t, n):
                     raise UnsupportedSurface("band rows would not survive the part check")
                 if sides:
                     # A grid face that keeps fewer than half its cells under the band is a
-                    # refusal, not a paving.
+                    # refusal, not a paving -- and so is one whose band does not cover the
+                    # face: the grid is the honest reference for what the face's area is,
+                    # and a band 20% short (or 38% over, which the parametric corners do
+                    # on a face whose bounds are only partly its sides) is wrong either
+                    # way (round 164).
                     expected = 2 * sides[0]["cells"] * sides[2]["cells"]
                     if len(t) < 0.5 * expected:
                         raise UnsupportedSurface(
                             "band kept %d of %d triangles" % (len(t), expected))
+                    band_area = _mesh_area(p, t)
+                    grid_p, grid_t, grid_n = _grid_mesh(surf, bounds, reverse, sides, samples)
+                    grid_area = _mesh_area(grid_p, grid_t)
+                    if not 0.95 * grid_area <= band_area <= 1.05 * grid_area:
+                        raise UnsupportedSurface(
+                            "band covers %.3f of the face against the grid's %.3f"
+                            % (band_area, grid_area))
                 row_counts = rows
                 if os.environ.get("FB_DEBUG_STRIP"):
                     print("[face] %d band %d tris" % (fi + 1, len(t)),
