@@ -7329,8 +7329,11 @@ def _band_mesh(surf, bounds, reverse, loops, samples, classes, axis, cells, exac
     ts = None
     if _BAND_BY_CHAINS:
         pooled = np.unique(np.concatenate([chains[side][0] for side in chains]))
-        if len(pooled) >= int(cells) + 1:
-            ts = np.interp(np.linspace(0.0, 1.0, int(cells) + 1),
+        if len(pooled) >= 4:
+            # More columns than the boundary can delimit is the same wedge problem: keep
+            # the rows the samples support instead of falling back to the parameter.
+            cells = min(int(cells), len(pooled) - 1)
+            ts = np.interp(np.linspace(0.0, 1.0, cells + 1),
                            np.linspace(0.0, 1.0, len(pooled)), pooled)
     if ts is None:
         ts = np.asarray(_parameters(curve, int(cells), a, b), float)
