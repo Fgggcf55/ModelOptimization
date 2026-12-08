@@ -7764,8 +7764,10 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
         elif sides is None:
             # A face triangulated in its own parameter space has no cells to
             # restore; its triangles go through the generic merge like a pole row,
-            # and must not be read back as coplanar cells.
-            run = ["trim", len(t)]
+            # and must not be read back as coplanar cells.  A strip is its own kind
+            # because its rows are the polygons MoI keeps: merging them into one
+            # n-gon took thirteen rows down to a single 23-gon (round 111).
+            run = ["strip" if strip_rows else "trim", len(t)]
         elif groups:
             plane = surf.Position()
             run = [

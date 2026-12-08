@@ -1,4 +1,4 @@
-"""Conservative polygon layouts for one already-triangulated mesh primitive.
+﻿"""Conservative polygon layouts for one already-triangulated mesh primitive.
 
 This module neither remeshes CAD surfaces nor welds positions. ``triangles``
 preserves the supplied arrays. ``quads_triangles`` removes only a common edge
@@ -565,7 +565,7 @@ def _cad_layout(pos, norm, tri, mode, runs, metrics):
         if len(run) not in (2, 3, 4):
             raise TopologyError('invalid CAD face run')
         kind, count = run[:2]
-        if kind not in ('grid', 'plane', 'pole', 'plane_cells', 'trim') or type(count) is not int or not 0 < count <= len(tri)-start:
+        if kind not in ('grid', 'plane', 'pole', 'plane_cells', 'trim', 'strip') or type(count) is not int or not 0 < count <= len(tri)-start:
             raise TopologyError('invalid CAD cell range')
         part = tri[start:start+count]
         if kind == 'plane_cells' and mode != 'ngons':
@@ -657,3 +657,4 @@ def _cad_layout(pos, norm, tri, mode, runs, metrics):
                    surface_bound_scope='sampled CAD corners with recorded raster diagonal')
     return TopologyResult(pos, norm, IndexRows(np.concatenate(polygons),np.r_[0,np.cumsum(widths)]),
                           IndexRows(np.concatenate(sources),np.r_[0,np.cumsum(sizes)]),metrics,rasters)
+
