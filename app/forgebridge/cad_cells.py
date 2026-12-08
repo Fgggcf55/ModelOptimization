@@ -408,7 +408,11 @@ _BAND_KEEP = int(float(os.environ.get("FB_BAND_KEEP", "0") or 0))
 # faces' points as extra vertices (face 1 at 12 degrees: nine rows, twenty-two points per
 # side, nv 5 to 10).  `_trim_mesh` draws the same face as a free 2-D triangulation, which is
 # where its 18 triangles against MoI's 43 come from.  See rounds 80 to 89.
-_STRIP_TRIM = int(float(os.environ.get("FB_STRIP_TRIM", "0") or 0))
+# Strip faces (three iso sides and one trim end) are paved with MoI's own row count.
+# The table is hull4's calibration, and the row count is the only thing it guesses --
+# the geometry is guarded by _strip_fits and by the part-level gates -- so it is on by
+# default: with it the per-face L1 on hull4's def 9 falls from 197 to 114 (round 182).
+_STRIP_TRIM = int(float(os.environ.get("FB_STRIP_TRIM", "1") or 0))
 
 # A trim face whose own cell count is one across one direction is a band: MoI paves it
 # as one row (or column) per cell, and its density is that count, not the boundary's.
