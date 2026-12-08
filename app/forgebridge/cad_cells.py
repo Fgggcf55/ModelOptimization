@@ -6943,8 +6943,13 @@ def _band_breaks(faces):
         for side, entry in sides.items():
             if entry.get("breaks") is not None or entry.get("pole") or not entry["segs"]:
                 continue
+            # ``side = 2 * fixed + at``: the side index names the *fixed* axis, so the
+            # curve to divide runs along the other one.  Reading it the other way round
+            # asked the u-curve for a v-side, and `_seam_union` then projected those
+            # parameters onto the edge as if they were the side's own -- 1,259 mm of
+            # disagreement on face 3 (round 63).
             fixed, at = divmod(side, 2)
-            curve, a, b = _iso(surf, bounds, fixed, float(at))
+            curve, a, b = _iso(surf, bounds, 1 - fixed, float(at))
             entry["breaks"] = _parameters(curve, int(entry["cells"]), a, b)
 
 
