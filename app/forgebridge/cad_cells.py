@@ -1,4 +1,4 @@
-"""CAD iso-curve cells for the second-stage mesh. Distances here are in STEP mm."""
+﻿"""CAD iso-curve cells for the second-stage mesh. Distances here are in STEP mm."""
 
 import base64
 import collections
@@ -8249,7 +8249,13 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
                 known = classes_of.get(fi) or {
                     key: side for side, entry in (sides or {}).items()
                     for key, _ in entry["segs"]}
-                p, t, n, rows = _band_mesh(surf, bounds, reverse, loops, samples,
+                # The band reads the shared samples and may write into them while it lays
+                # a row out; a band that refuses must not hand the fallback a changed set
+                # (quarter_cyl went from 0 open edges to 6 that way, and the part then
+                # refined to 6 degrees, round 168).
+                band_samples = {k: (v.copy() if hasattr(v, "copy") else v)
+                                 for k, v in samples.items()}
+                p, t, n, rows = _band_mesh(surf, bounds, reverse, loops, band_samples,
                                            known, axis, cells, exact_bounds=bool(sides))
                 if not _rows_are_sound(p, t, n):
                     raise UnsupportedSurface("band rows would not survive the part check")
