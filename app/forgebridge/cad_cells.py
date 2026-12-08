@@ -395,6 +395,14 @@ _SEAM_UNION = int(float(os.environ.get("FB_SEAM_UNION", "0") or 0))
 # what MoI does with its 445 flat T corners.
 _BAND_BREAKS = int(float(os.environ.get("FB_BAND_BREAKS", "0") or 0))
 
+# A band face's own count (five rows on Hull4's face 3) is what `_axis_count` reads;
+# the shared edge then carries the neighbour's seven, and the union writes that seven
+# back into the face too.  With this on the face keeps its five and the edge keeps its
+# seven, which is the situation MoI's n-gons live in: the extra points are T-vertices
+# on the coarser side.  `_grid_mesh` currently *drops* them (counted under
+# `FB_DEBUG_T`), so this is the step that turns the drop into a measurable input.
+_BAND_KEEP = int(float(os.environ.get("FB_BAND_KEEP", "0") or 0))
+
 # The largest deviation one face may carry, in millimetres, spent to *give back*
 # columns on a strip (``_thin_to_max``).  Section 157 measured the plate faces as
 # one block and concluded MoI's column counts and gate 6 were mutually exclusive;
@@ -1356,15 +1364,23 @@ def _sag_floor(measure, n, budget, tag=-1, axis=-1, fraction=0.0, floor=0.0):
         # resolution to read, so leave it to the angle rule, which already skips
         # it.  ``floor`` is the same threshold ``_axis_count`` masks a row with.
         if short_side <= max(floor, 1e-6 * long_side):
+            if os.environ.get("FB_DEBUG_ROW"):
+                print("SAG tag=%d face=%d axis=%d frac=%.1f n=%d long=%.0f short=%.0f skip=sliver"
+                      % (tag, tag + 1, axis, fraction, n, long_side, short_side),
+                      file=__import__("sys").stderr)
             break
         if long_side <= _ELONGATE * short_side:
+            if os.environ.get("FB_DEBUG_ROW"):
+                print("SAG tag=%d face=%d axis=%d frac=%.1f n=%d long=%.0f short=%.0f skip=square"
+                      % (tag, tag + 1, axis, fraction, n, long_side, short_side),
+                      file=__import__("sys").stderr)
             break
         sag = 0.5 * long_side * math.tan(math.radians(angle) / 4.0)
         cap = 0.5 * short_side * math.tan(math.radians(rim) / 4.0)
         ratio = sag / max(cap, 1e-12)
         if os.environ.get("FB_DEBUG_ROW"):
-            print("SAG face=%d axis=%d frac=%.1f n=%d long=%.0f short=%.0f sag=%.2f cap=%.2f"
-                  % (tag + 1, axis, fraction, n, long_side, short_side, sag, cap),
+            print("SAG tag=%d face=%d axis=%d frac=%.1f n=%d long=%.0f short=%.0f sag=%.2f cap=%.2f"
+                  % (tag, tag + 1, axis, fraction, n, long_side, short_side, sag, cap),
                   file=__import__("sys").stderr)
         if ratio <= 1.0 or n >= budget or sag <= _SAG_MM:
             break
@@ -7184,6 +7200,22 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
 
     _dbg_cells(faces, "settled")
     _dbg_keys(counts, "settled")
+    # The band's own column counts, read from the axis formula itself: by the time
+    # the settle above returns, the shared edge's count has already replaced them
+    # (round 62 measured 2x7 at the first stage dump), so there is nothing left to
+    # snapshot -- the face has to ask again.  See ``_BAND_KEEP``.
+    band_own = {}
+    if _BAND_KEEP:
+        for fi, (surf, bounds, _r, _l, sides) in enumerate(faces):
+            if not sides or not any(e.get("band") for e in sides.values()):
+                continue
+            for side, entry in sides.items():
+                if entry.get("pole") or not entry["segs"]:
+                    continue
+                moving = 1 - side // 2
+                band_own[(fi, side)] = max(
+                    1, int(_axis_count(surf, bounds, moving, policy, budget, fi))
+                )
     rebased = set()
     if _PAVE_BASE > 0.0:
         _pave_base(faces, counts, bases, edges, _PAVE_BASE, rebased)
@@ -7247,6 +7279,16 @@ def _grid_counts(faces, edges, policy, budget, extras=None):
             # the edge, because the two faces on it have different columns and
             # the edge has to carry both (section 141.2).
             _seam_union(faces, counts, edges, extras)
+    if _BAND_KEEP:
+        # Put the band's own counts back, after every stage that could overwrite
+        # them.  The edge stays at the union's number, so `_grid_mesh` sees a side
+        # with more samples than the face has cells -- the T-vertex case.
+        for (fi, side), cells in band_own.items():
+            entry = faces[fi][4][side]
+            if entry.get("pole") or not entry["segs"]:
+                continue
+            entry["cells"] = cells
+            entry.pop("breaks", None)
     estimate = 0
     for i, (surf, bounds, _, loops, sides) in enumerate(faces):
         if sides:
