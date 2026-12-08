@@ -7071,7 +7071,11 @@ def _strip_mesh(surf, bounds, reverse, loops, samples, classes, rows):
         tag = (round(u, 9), round(v, 9))
         if tag in index:
             return index[tag]
-        index[tag] = len(pos)
+        # The points themselves are evaluated from `uv` at the end, so the index has
+        # to count `uv`, not `pos` -- reading `len(pos)` here numbered every vertex
+        # zero, which made every triangle degenerate and had all of them culled as
+        # slivers (round 118).
+        index[tag] = len(uv)
         uv.append((u, v))
         return index[tag]
 
@@ -7756,8 +7760,16 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
             p, t, n, row_counts = _strip_mesh(surf, bounds, reverse, loops, samples,
                                               classes_of[fi], strip_rows)
             if os.environ.get("FB_DEBUG_STRIP"):
-                print("[strip] face %d meshed: %d verts, %d tris (rows %d, runs %d)"
-                      % (fi + 1, len(p), len(t), strip_rows, len(row_counts or [])),
+                P = np.asarray(p, float)[np.asarray(t)]
+                area = 0.5 * np.linalg.norm(
+                    np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]), axis=1)
+                print("[strip] face %d meshed: %d verts, %d tris (rows %d, runs %d) "
+                      "area min %.3e med %.3e max %.3e"
+                      % (fi + 1, len(p), len(t), strip_rows, len(row_counts or []),
+                         float(area.min()), float(np.median(area)), float(area.max())),
+                      file=__import__("sys").stderr)
+                print("[strip] tri[:3] %s shape %s"
+                      % (np.asarray(t)[:3].tolist(), np.asarray(t).shape),
                       file=__import__("sys").stderr)
         elif sides is None:
             p, t, n = _trim_mesh(surf, bounds, reverse, loops, samples, policy[0])
