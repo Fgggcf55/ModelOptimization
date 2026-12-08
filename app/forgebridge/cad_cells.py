@@ -7146,6 +7146,28 @@ def _finish_rows(surf, reverse, uv, tri, row_counts, exact=None):
     return pos, tri, normal, row_counts
 
 
+def _rows_are_sound(p, t, n):
+    """Would this row paving survive the part-wide winding and area check?
+
+    `_tessellate_once` reads every position back at float32 metres and refuses the
+    whole part over one reversed or flat triangle.  A band that would trip that can
+    fall back to the trim triangulation on its own, instead of taking the part off
+    the CAD path (bevel_cyl did exactly that when the band landed first).
+    """
+    tri = np.asarray(t, dtype=np.int64)
+    if not len(tri):
+        return False
+    exact = np.asarray(p, float) * 0.001
+    if not np.all(np.isfinite(exact)):
+        return False
+    corners = exact[tri]
+    area = 0.5 * np.linalg.norm(
+        np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1)
+    if not np.all(area > 0):
+        return False
+    return bool(np.all(_facing(exact, tri, np.asarray(n, float)) > 0))
+
+
 def _band_mesh(surf, bounds, reverse, loops, samples, classes, axis, cells):
     """Pave a trim face as ``cells`` rows across ``axis``, one cell across the other.
 
@@ -8033,9 +8055,13 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
                       file=__import__("sys").stderr)
         elif sides is None and band is not None:
             axis, cells = band
+            row_counts = None
             try:
-                p, t, n, row_counts = _band_mesh(surf, bounds, reverse, loops, samples,
-                                                 classes_of.get(fi) or {}, axis, cells)
+                p, t, n, rows = _band_mesh(surf, bounds, reverse, loops, samples,
+                                           classes_of.get(fi) or {}, axis, cells)
+                if not _rows_are_sound(p, t, n):
+                    raise UnsupportedSurface("band rows would not survive the part check")
+                row_counts = rows
             except CAD_CANDIDATE_ERRORS as exc:
                 # A band that cannot be closed on the boundary chains keeps the trim
                 # triangulation; the face is only lost to the band when it has no two
