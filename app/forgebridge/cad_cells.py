@@ -7065,6 +7065,7 @@ def _strip_mesh(surf, bounds, reverse, loops, samples, classes, rows):
         sides[side] = sorted(zip(grid[near], pts), key=lambda item: item[0])
 
     pos, uv, index, tri = [], [], {}, []
+    row_counts = []
 
     def add(u, v):
         tag = (round(u, 9), round(v, 9))
@@ -7094,6 +7095,9 @@ def _strip_mesh(surf, bounds, reverse, loops, samples, classes, rows):
             print("[strip] row %d ring %d" % (k, len(ring)), file=__import__("sys").stderr)
         for i in range(1, len(ring) - 1):
             tri.append((ring[0], ring[i], ring[i + 1]))
+        # Each row is one polygon in MoI's output, so the caller can keep the rows
+        # apart downstream -- the number of triangles fanned here is that row's.
+        row_counts.append(len(ring) - 2)
 
     if not tri:
         raise UnsupportedSurface("strip produced no triangles")
@@ -7103,7 +7107,7 @@ def _strip_mesh(surf, bounds, reverse, loops, samples, classes, rows):
     tri = np.asarray(tri, dtype=np.int64)
     if reverse:
         tri = tri[:, [0, 2, 1]]
-    return pos, tri, normal
+    return pos, tri, normal, row_counts
 
 
 def _dbg_cells(faces, tag):
@@ -7737,6 +7741,7 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
     for fi, (surf, bounds, reverse, loops, sides) in enumerate(faces):
         groups = None
         strip_rows = 0
+        row_counts = None
         if _STRIP_TRIM and sides is None:
             classes = classes_of.get(fi) or {}
             rows = _STRIP_ROWS_MAP.get(fi + 1, _STRIP_ROWS)
@@ -7748,11 +7753,11 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
         if sides:
             p, t, n = _grid_mesh(surf, bounds, reverse, sides, samples)
         elif sides is None and strip_rows:
-            p, t, n = _strip_mesh(surf, bounds, reverse, loops, samples,
-                                  classes_of[fi], strip_rows)
+            p, t, n, row_counts = _strip_mesh(surf, bounds, reverse, loops, samples,
+                                              classes_of[fi], strip_rows)
             if os.environ.get("FB_DEBUG_STRIP"):
-                print("[strip] face %d meshed: %d verts, %d tris (rows %d)"
-                      % (fi + 1, len(p), len(t), strip_rows),
+                print("[strip] face %d meshed: %d verts, %d tris (rows %d, runs %d)"
+                      % (fi + 1, len(p), len(t), strip_rows, len(row_counts or [])),
                       file=__import__("sys").stderr)
         elif sides is None:
             p, t, n = _trim_mesh(surf, bounds, reverse, loops, samples, policy[0])
@@ -7785,8 +7790,15 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
                 run.append(
                     [list(plane.XDirection().Coord()), list(plane.YDirection().Coord())]
                 )
-        owners.append(np.full(len(t), len(runs), dtype=np.int64))
-        runs.append(run)
+        # A strip keeps one run per row: its rows are the polygons MoI emits, and a
+        # single run let the assembly merge thirteen rows into one 23-gon (round 111).
+        if row_counts:
+            for count in row_counts:
+                owners.append(np.full(count, len(runs), dtype=np.int64))
+                runs.append(["strip", int(count)])
+        else:
+            owners.append(np.full(len(t), len(runs), dtype=np.int64))
+            runs.append(run)
         # Record the winding the face mesh itself produced, before its corners
         # are taken from the shared seam samples: that substitution can reverse
         # a narrow triangle, and the part-wide guard must be able to tell such a
