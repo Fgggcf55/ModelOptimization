@@ -7917,6 +7917,9 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
                         print("[winding] bad at %s"
                               % np.round(exact[t[i]], 4).tolist())
         raise UnsupportedSurface("winding or single-precision collapse")
+    if os.environ.get("FB_DEBUG_MERGE"):
+        print("[merge] final %d triangles, %d runs, %d owners"
+              % (len(t), len(runs), len(owners)), file=__import__("sys").stderr)
     agrees, why = _connectivity_agrees(source, triangles, p, t, policy[0])
     if not agrees:
         if os.environ.get("FB_WIRE_DEBUG"):
