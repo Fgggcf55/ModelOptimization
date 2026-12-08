@@ -426,6 +426,11 @@ _BAND_EDGE_SAG = float(os.environ.get("FB_BAND_EDGE_SAG", "2.0") or 2.0)
 # twist the normals without needing a second cell (Hull4 faces 23/26, MoI spends one row).
 _AXIS_STRAIGHT = int(float(os.environ.get("FB_AXIS_STRAIGHT", "0") or 0))
 
+# A grid face with one exactly straight direction and two sides that disagree by 1.5x is
+# MoI's one row of columns (23/26/27/28: 13-15 cells); the twelve grid faces whose sides
+# agree already match MoI cell for cell, so the asymmetry is the discriminator.
+_STRAIGHT_BAND = int(float(os.environ.get("FB_STRAIGHT_BAND", "0") or 0))
+
 
 def _parse_row_counts(text):
     """``"1:9,3:5"`` -> {1: 9, 3: 5}; anything else parses to nothing."""
@@ -1492,6 +1497,27 @@ def _ruled(surf, bounds, axis, fractions=(0.0, 0.5, 1.0), samples=16):
         worst = max(worst, float(np.linalg.norm(pts - chord, axis=1).max()))
         read = True
     return worst if read else None
+
+
+def _row_curve_turn(curve, a, b, samples=33):
+    """Total tangent turn of one iso row, in degrees (its own curve, not the normals)."""
+    dense = np.asarray([list(curve.Value(float(t)).Coord())
+                        for t in np.linspace(a, b, int(samples))])
+    steps = np.diff(dense, axis=0)
+    steps /= np.maximum(np.linalg.norm(steps, axis=1, keepdims=True), 1e-12)
+    if len(steps) < 2:
+        return 0.0
+    return float(np.degrees(np.arccos(
+        np.clip((steps[:-1] * steps[1:]).sum(1), -1.0, 1.0))).sum())
+
+
+def _is_straight_row(surf, bounds, axis, angle):
+    """Does this direction's mid row carry no turn at all?"""
+    try:
+        curve, a, b = _iso(surf, bounds, axis, 0.5)
+    except Exception:
+        return False
+    return _row_curve_turn(curve, a, b) <= float(angle) + 1e-9
 
 
 def _other_axis_is_wide(surf, bounds, axis, policy, budget, bands, probe):
@@ -8103,6 +8129,37 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
         strip_rows = 0
         row_counts = None
         band = None
+        if _STRAIGHT_BAND and sides:
+            # MoI's one row of columns: one direction exactly straight, and the two sides
+            # of the other direction sampled very differently (face 26: 13 against 28).
+            straight_u = _is_straight_row(surf, bounds, 0, policy[0])
+            straight_v = _is_straight_row(surf, bounds, 1, policy[0])
+            if straight_u != straight_v:
+                axis = 0 if straight_v else 1
+                pair = (2, 3) if axis == 0 else (0, 1)
+                natural = {}
+                for side in pair:
+                    entry = sides.get(side)
+                    if not entry or not entry["segs"]:
+                        natural = {}
+                        break
+                    total = 0
+                    for key, _ in entry["segs"]:
+                        edge = TopoDS.Edge_s(edges.FindKey(key))
+                        curve = BRepAdaptor_Curve(edge)
+                        total += int(_curve_count(curve, curve.FirstParameter(),
+                                                  curve.LastParameter(), *policy, budget))
+                    natural[side] = total
+                if len(natural) == 2:
+                    low, high = sorted(natural.values())
+                    if high >= 1.5 * max(low, 1):
+                        entry = sides.get(2 if axis == 0 else 0)
+                        cells = int(entry["cells"]) if entry else 0
+                        if cells > 1:
+                            band = (axis, cells)
+                            if os.environ.get("FB_DEBUG_STRIP"):
+                                print("[band] face %d straight row, sides %s cells %d"
+                                      % (fi + 1, natural, cells), file=__import__("sys").stderr)
         if _TRIM_BAND and sides is None:
             classes = classes_of.get(fi) or {}
             if any(side is not None for side in classes.values()):
@@ -8133,8 +8190,10 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
                     # the 2-D trim triangulation (see `_strip_fits`).
                     print("[strip] face %d kept as trim: too wide across the rows"
                           % (fi + 1), file=__import__("sys").stderr)
-        if sides:
+        if sides and band is None:
             p, t, n = _grid_mesh(surf, bounds, reverse, sides, samples)
+            if os.environ.get("FB_DEBUG_STRIP"):
+                print("[face] %d grid %d tris" % (fi + 1, len(t)), file=__import__("sys").stderr)
         elif sides is None and strip_rows:
             side_samples = samples
             if _STRIP_SIDE > 1:
@@ -8162,24 +8221,39 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
                 print("[strip] tri[:3] %s shape %s"
                       % (np.asarray(t)[:3].tolist(), np.asarray(t).shape),
                       file=__import__("sys").stderr)
-        elif sides is None and band is not None:
+        elif band is not None:
             axis, cells = band
             row_counts = None
             try:
+                known = classes_of.get(fi) or {
+                    key: side for side, entry in (sides or {}).items()
+                    for key, _ in entry["segs"]}
                 p, t, n, rows = _band_mesh(surf, bounds, reverse, loops, samples,
-                                           classes_of.get(fi) or {}, axis, cells)
+                                           known, axis, cells)
                 if not _rows_are_sound(p, t, n):
                     raise UnsupportedSurface("band rows would not survive the part check")
+                if sides:
+                    # A grid face that keeps fewer than half its cells under the band is a
+                    # refusal, not a paving.
+                    expected = 2 * sides[0]["cells"] * sides[2]["cells"]
+                    if len(t) < 0.5 * expected:
+                        raise UnsupportedSurface(
+                            "band kept %d of %d triangles" % (len(t), expected))
                 row_counts = rows
-            except CAD_CANDIDATE_ERRORS as exc:
-                # A band that cannot be closed on the boundary chains keeps the trim
-                # triangulation; the face is only lost to the band when it has no two
-                # chains at all, which `_band_mesh` refuses before touching geometry.
                 if os.environ.get("FB_DEBUG_STRIP"):
-                    print("[band] face %d fell back to trim: %s" % (fi + 1, exc),
+                    print("[face] %d band %d tris" % (fi + 1, len(t)),
+                          file=__import__("sys").stderr)
+            except CAD_CANDIDATE_ERRORS as exc:
+                # A band that cannot be closed on the boundary chains keeps the paver the
+                # face would have had: the grid for a grid face.
+                if os.environ.get("FB_DEBUG_STRIP"):
+                    print("[band] face %d fell back: %s" % (fi + 1, exc),
                           file=__import__("sys").stderr)
                 row_counts = None
-                p, t, n = _trim_mesh(surf, bounds, reverse, loops, samples, policy[0])
+                if sides:
+                    p, t, n = _grid_mesh(surf, bounds, reverse, sides, samples)
+                else:
+                    p, t, n = _trim_mesh(surf, bounds, reverse, loops, samples, policy[0])
         elif sides is None:
             p, t, n = _trim_mesh(surf, bounds, reverse, loops, samples, policy[0])
         else:
@@ -8244,6 +8318,9 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
     exact = np.asarray(np.vstack(ps) * 0.001, dtype=float)
     p = exact.astype(np.float32)
     t = np.vstack(ts)
+    if os.environ.get("FB_DEBUG_STRIP"):
+        print("[assemble] %d faces -> %d triangles, %d points"
+              % (len(ts), len(t), len(np.vstack(ps))), file=__import__("sys").stderr)
     n = np.asarray(np.vstack(ns), dtype=np.float32)
     # Recorded per face, so it has to survive the cull below alongside ``t``.
     wrong_all = np.concatenate(local) if local else np.zeros(0, dtype=bool)
@@ -8254,6 +8331,9 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
     # they are what turns a needle into a line.  Cull here, and rebuild the
     # per-face bookkeeping so the run lengths still describe this triangle list.
     keep = _sliver_mask(exact, t)
+    if os.environ.get("FB_DEBUG_STRIP") and not keep.all():
+        print("[assemble] sliver cull %d of %d" % (int((~keep).sum()), len(keep)),
+              file=__import__("sys").stderr)
     if not keep.all():
         spans, start = [], 0
         for run in runs:

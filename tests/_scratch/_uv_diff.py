@@ -1,4 +1,4 @@
-﻿"""Draw our paving and MoI's in each face's own (u, v) space.
+"""Draw our paving and MoI's in each face's own (u, v) space.
 
 The two exports live in different 3-D frames, so an overlay in space needs a fitted
 rotation and hides exactly the wiring differences we are chasing.  Projecting both onto
@@ -97,28 +97,55 @@ def our_mesh():
     pos = np.asarray(result[0], float) * 1000.0
     tri = np.asarray(result[1], np.int64)
     runs = result[3].get("cad_runs", [])
-    return faces, classes_of, pos, tri, runs
+    return faces, classes_of, pos, tri, runs, len(triangles)
 
 
-def strip_rows(index, surf, bounds, classes):
-    """How many runs this face contributes, and whether they are strip rows."""
-    if classes is None or not C._STRIP_TRIM:
-        return 1, False
-    rows = C._STRIP_ROWS_MAP.get(index + 1, C._STRIP_ROWS)
-    if rows <= 0 or C._strip_end(classes) is None:
-        return 1, False
-    if not C._strip_fits(surf, bounds, classes, ANGLE):
-        return 1, False
-    return int(rows), True
+def row_cells(index, surf, bounds, classes, budget, sides=None):
+    """How many runs this face contributes when its rows are polygons of their own."""
+    if sides:
+        # A grid face with one exactly straight direction and sides that disagree by 1.5x
+        # is paved as a band (round 156), one run per column.
+        if C._STRAIGHT_BAND:
+            straight_u = C._is_straight_row(surf, bounds, 0, ANGLE)
+            straight_v = C._is_straight_row(surf, bounds, 1, ANGLE)
+            if straight_u != straight_v:
+                axis = 0 if straight_v else 1
+                pair = (2, 3) if axis == 0 else (0, 1)
+                natural = []
+                for side in pair:
+                    entry = sides.get(side)
+                    if not entry or not entry["segs"]:
+                        natural = []
+                        break
+                    natural.append(sum(1 for _ in entry["segs"]))
+                if natural:
+                    cells = int(sides.get(2 if axis == 0 else 0, {}).get("cells", 0) or 0)
+                    if cells > 1:
+                        return cells
+        return 1
+    if classes is None:
+        return 1
+    if C._STRIP_TRIM:
+        rows = C._STRIP_ROWS_MAP.get(index + 1, C._STRIP_ROWS)
+        if (rows > 0 and C._strip_end(classes) is not None
+                and C._strip_fits(surf, bounds, classes, ANGLE)):
+            return int(rows)
+    if C._TRIM_BAND and any(side is not None for side in classes.values()):
+        try:
+            across_u = C._axis_count(surf, bounds, 0, (ANGLE, 0.0, 35.0), budget)
+            across_v = C._axis_count(surf, bounds, 1, (ANGLE, 0.0, 35.0), budget)
+        except Exception:
+            return 1
+        if min(across_u, across_v) == 1 and max(across_u, across_v) > 1:
+            return int(max(across_u, across_v))
+    return 1
 
 
-def file_to_faces(faces, classes_of, runs, total):
+def file_to_faces(faces, classes_of, runs, total, budget):
     per_face, cursor, start = {}, 0, 0
     audit = []
     for index, (surf, bounds, _r, _l, sides) in enumerate(faces):
-        take = 1
-        if sides is None:
-            take, _is_strip = strip_rows(index, surf, bounds, classes_of.get(index))
+        take = row_cells(index, surf, bounds, classes_of.get(index), budget, sides)
         take = min(take, max(0, len(runs) - cursor))
         count = sum(run[1] for run in runs[cursor:cursor + take])
         per_face[index] = np.arange(start, start + count, dtype=np.int64)
@@ -222,8 +249,8 @@ def segments_of(uv, cells):
 def main():
     vertices, polys, owner = load_moi()
     counts = {int(k): v for k, v in json.loads(COUNTS.read_text(encoding="utf-8")).items()}
-    faces, classes_of, pos, tri, runs = our_mesh()
-    per_face, audit = file_to_faces(faces, classes_of, runs, len(tri))
+    faces, classes_of, pos, tri, runs, budget = our_mesh()
+    per_face, audit = file_to_faces(faces, classes_of, runs, len(tri), budget)
     if os.environ.get("FB_UV_DEBUG"):
         for face, types, count in audit:
             block = per_face.get(face - 1, np.zeros(0, np.int64))
