@@ -436,8 +436,17 @@ except ValueError:
 
 # Hull4's strip faces carry nine points on each long side while MoI carries twenty-two
 # (round 81), and the rows take those points in as extra vertices, so this is where the
-# missing triangles are.  It multiplies the side sampling of strip faces only; 1 is as is.
-_STRIP_SIDE = max(1, int(float(os.environ.get("FB_STRIP_SIDE", "1") or 1)))
+# missing triangles are.  It sets the point count on a strip's sides; 1 is as is.
+_STRIP_SIDE = max(1, int(float(os.environ.get("FB_STRIP_SIDE", "0") or 0)))
+
+# The calibrated configuration (rouns 121-124): hull4's strip faces paved with the rows MoI
+# uses and twelve side points land on 1529 triangles against MoI's 1530.  Turning the strip
+# on alone therefore uses that, so enabling it is one switch and not three.
+_STRIP_ROWS_MOI = {1: 9, 2: 9, 3: 5, 6: 5, 8: 13, 9: 13}
+if _STRIP_TRIM and not _STRIP_ROWS_MAP and _STRIP_ROWS <= 0:
+    _STRIP_ROWS_MAP = dict(_STRIP_ROWS_MOI)
+if _STRIP_TRIM and _STRIP_SIDE <= 1:
+    _STRIP_SIDE = 12
 
 # The largest deviation one face may carry, in millimetres, spent to *give back*
 # columns on a strip (``_thin_to_max``).  Section 157 measured the plate faces as
