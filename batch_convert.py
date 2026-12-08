@@ -38,6 +38,11 @@ def main():
     parser.add_argument('--polygon-mode',choices=('triangles','quads_triangles','quads'),default='triangles')
     parser.add_argument('--linear',type=float,default=0.1)
     parser.add_argument('--angle',type=float,default=12.0)
+    # The CAD path is only entered when a reduction is asked for (`simplification.py`
+    # requires reduce_mesh and rate < 1), and the CLI had no way to ask, so every
+    # command-line conversion went straight to the mesh and the paving switches could
+    # not be exercised here (round 132).
+    parser.add_argument('--ratio',type=float,default=None)
     parser.add_argument('--fbx-blender-compatible',action='store_true')
     args=parser.parse_args()
     if args.fbx_blender_compatible and args.format!='fbx':parser.error('--fbx-blender-compatible requires --format fbx')
@@ -46,6 +51,9 @@ def main():
     if not math.isfinite(args.linear) or args.linear<=0:parser.error('--linear 必须为正有限数')
     if not math.isfinite(args.angle) or not 0<args.angle<180:parser.error('--angle 必须在 0 与 180 度之间')
     options={'format':args.format,'fbx_blender_compatible':args.fbx_blender_compatible,'polygon_mode':args.polygon_mode,'linear':args.linear,'angle':args.angle}
+    if args.ratio is not None:
+        if not 0<args.ratio<=1:parser.error('--ratio must be in (0, 1]')
+        options['ratio']=args.ratio
     output=Path(args.output_directory)
     if not output.is_absolute():output=ROOT/output
     output.mkdir(parents=True,exist_ok=True)
