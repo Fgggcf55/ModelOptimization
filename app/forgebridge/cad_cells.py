@@ -470,6 +470,16 @@ _STRIP_RESHAPE = os.environ.get("FB_STRIP_RESHAPE", "0") not in ("", "0")
 # and no others.
 ISO_FIT = 1e-2
 
+# A four-edge band can hand back one *end* that misses its own u bound by the
+# healing tolerance: on Hull4's face 3 the u = 0 end runs to u = 0.000132, which
+# is 22.6 um off over 141 mm -- 2.3x ISO_FIT, so the whole band was refused and
+# fell back to a single quad while MoI paves it into ten columns.  Retrying that
+# one edge against the same bound with a wider tolerance admits the band without
+# loosening the rule for the 246 genuinely non-iso faces ISO_FIT was measured
+# against: the retry only runs on four-edge loops, and only when the flag is on,
+# so the frozen 12 degree baseline is untouched by default.
+BAND_FIT = float(os.environ.get("FB_BAND_FIT", "0.0"))
+
 
 # OCP registers these as independent Python exceptions, including OutOfRange.
 # Limit recovery to optional CAD capture / resampling of one primitive.
@@ -542,7 +552,7 @@ def _domain_side(edge, face, surf, bounds):
     return side, span, inverted, True
 
 
-def _iso_side(edge, surf, bounds, curve, first, last, ends):
+def _iso_side(edge, surf, bounds, curve, first, last, ends, tol=ISO_FIT):
     """Which bound the edge's 3D curve lies on, or raise if it lies on none."""
     from OCP.BRepAdaptor import BRepAdaptor_Curve
 
@@ -561,7 +571,7 @@ def _iso_side(edge, surf, bounds, curve, first, last, ends):
             worst = float(np.linalg.norm(line - pts, axis=1).max())
             if best is None or worst < best[0]:
                 best = (worst, 2 * fixed + at, fixed)
-    if best is None or best[0] > ISO_FIT:
+    if best is None or best[0] > tol:
         raise UnsupportedSurface("trim cuts the UV rectangle")
     moving = 1 - best[2]
     lo, hi = float(ends[:, moving].min()), float(ends[:, moving].max())
@@ -683,7 +693,23 @@ def _domain_sides(surf, face, bounds, loops, edges):
                     TopAbs_REVERSED if reversed_ else TopAbs_FORWARD
                 )
             )
-            side, span, inverted, fitted = _domain_side(edge, face, surf, bounds)
+            try:
+                side, span, inverted, fitted = _domain_side(edge, face, surf, bounds)
+            except UnsupportedSurface:
+                # A band's end can miss its own bound by the healing tolerance (see
+                # ``BAND_FIT``).  Only a four-edge loop is retried, and only with the
+                # flag on, because the wider tolerance is justified by the loop shape
+                # (two rails and two ends) rather than by the edge alone.
+                if BAND_FIT <= 0.0 or len(loop) != 4:
+                    raise
+                curve = BRepAdaptor_Curve2d(edge, face)
+                first, last = curve.FirstParameter(), curve.LastParameter()
+                ends = np.array([curve.Value(t).Coord() for t in (first, last)])
+                side, span, inverted = _iso_side(
+                    edge, surf, np.asarray(bounds).reshape(2, 2),
+                    curve, first, last, ends, tol=BAND_FIT
+                )
+                fitted = True
             entry = sides.setdefault(
                 side, {"segs": [], "spans": [], "pole": False, "span": span, "cells": 0,
                        "fitted": False}
@@ -5413,7 +5439,11 @@ def _grid_mesh(surf, bounds, reverse, sides, samples):
             # 1.2 um on a 38 mm tunnel half.  The boundary vertices are the
             # shared CAD samples either way, so a disagreement this small is the
             # surface's, not the rebuild's; anything wider is a real gap.
-            if error > ISO_FIT:
+            # ``BAND_FIT`` widens this one test the same way ``_domain_sides``
+            # widens it to admit a band's end (see the constant): both readings
+            # are the same 21 um on Hull4's faces 3/6, so admitting the side and
+            # then refusing the mesh would only move the refusal here.
+            if error > max(ISO_FIT, BAND_FIT):
                 raise UnsupportedSurface(
                     "shared edge disagrees with the CAD surface: side %d, %.3e mm%s"
                     % (k, error, ", followed" if entry.get("follow") else ""))
