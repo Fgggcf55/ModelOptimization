@@ -431,6 +431,11 @@ _AXIS_STRAIGHT = int(float(os.environ.get("FB_AXIS_STRAIGHT", "0") or 0))
 # agree already match MoI cell for cell, so the asymmetry is the discriminator.
 _STRAIGHT_BAND = int(float(os.environ.get("FB_STRAIGHT_BAND", "0") or 0))
 
+# A band that breaks the part must not cost the part: the first failed attempt retries
+# the same angular step with these set, before the step is refined (round 168).
+_BANDS_USED = False
+_BAND_VETO = False
+
 
 def _parse_row_counts(text):
     """``"1:9,3:5"`` -> {1: 9, 3: 5}; anything else parses to nothing."""
@@ -7926,6 +7931,9 @@ def _refining_tessellate(shape, faces, edges, source, triangles, ratio, settings
     differ along the inscribed chords, so the exact-ring score stays at zero.
     Set ``FB_NO_REFINE=1`` to get the previous single-attempt behaviour back.
     """
+    global _BANDS_USED, _BAND_VETO
+    _BANDS_USED = False
+    _BAND_VETO = False
     attempt = settings
     refined = None
     floor = False
@@ -7942,6 +7950,15 @@ def _refining_tessellate(shape, faces, edges, source, triangles, ratio, settings
             floor = floor or bool(trace.get("floor"))
             if os.environ.get("FB_WIRE_DEBUG"):
                 print("[retry] %s deg: %s" % (trace.get("angle"), exc))
+            # A band that breaks the part must never cost the part: retry the same step
+            # once with the bands off.  The band is a density choice, and its rows can
+            # leave a seam the assembler cannot close (quarter_cyl's face 1 opened six
+            # edges the trim mesh does not have, round 168), while the step is what the
+            # caller asked for.
+            if _BANDS_USED and not _BAND_VETO:
+                _BAND_VETO = True
+                trace = {}
+                continue
             used = trace.get("angle")
             if (
                 used is None
@@ -8181,7 +8198,7 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
                             if os.environ.get("FB_DEBUG_STRIP"):
                                 print("[band] face %d straight row, sides %s cells %d"
                                       % (fi + 1, natural, cells), file=__import__("sys").stderr)
-        if _TRIM_BAND and sides is None:
+        if _TRIM_BAND and sides is None and not _BAND_VETO:
             classes = classes_of.get(fi) or {}
             if any(side is not None for side in classes.values()):
                 try:
@@ -8245,6 +8262,7 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
         elif band is not None:
             axis, cells = band
             row_counts = None
+            fallback = None
             try:
                 known = classes_of.get(fi) or {
                     key: side for side, entry in (sides or {}).items()
@@ -8254,31 +8272,46 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
                 # (quarter_cyl went from 0 open edges to 6 that way, and the part then
                 # refined to 6 degrees, round 168).
                 band_samples = {k: (v.copy() if hasattr(v, "copy") else v)
-                                 for k, v in samples.items()}
+                                for k, v in samples.items()}
+                if os.environ.get("FB_DEBUG_STRIP"):
+                    before = {k: float(np.asarray(v, float).sum()) for k, v in samples.items()}
                 p, t, n, rows = _band_mesh(surf, bounds, reverse, loops, band_samples,
                                            known, axis, cells, exact_bounds=bool(sides))
                 if not _rows_are_sound(p, t, n):
                     raise UnsupportedSurface("band rows would not survive the part check")
                 if sides:
                     # A grid face that keeps fewer than half its cells under the band is a
-                    # refusal, not a paving -- and so is one whose band does not cover the
-                    # face: the grid is the honest reference for what the face's area is,
-                    # and a band 20% short (or 38% over, which the parametric corners do
-                    # on a face whose bounds are only partly its sides) is wrong either
-                    # way (round 164).
+                    # refusal, not a paving.
                     expected = 2 * sides[0]["cells"] * sides[2]["cells"]
                     if len(t) < 0.5 * expected:
                         raise UnsupportedSurface(
                             "band kept %d of %d triangles" % (len(t), expected))
-                    band_area = _mesh_area(p, t)
+                # The band has to cover the face.  For a grid face the reference is the
+                # grid's area (a band 20% short or 38% over is wrong either way, round
+                # 164); for a trim face the honest test is topological, not areal: the
+                # free 2-D triangulation covers the trimmed domain's chords and so reads
+                # up to 20% larger, but a band that opens more edges than it does leaves
+                # a seam the assembler cannot close -- quarter_cyl's face 1 opened six
+                # that the trim mesh does not have and sent the whole part to 6 degrees
+                # (round 168).
+                if sides:
                     grid_p, grid_t, grid_n = _grid_mesh(surf, bounds, reverse, sides, samples)
-                    grid_area = _mesh_area(grid_p, grid_t)
-                    if not 0.95 * grid_area <= band_area <= 1.05 * grid_area:
+                    reference = _mesh_area(grid_p, grid_t)
+                    fallback = (grid_p, grid_t, grid_n)
+                    band_area = _mesh_area(p, t)
+                    if not 0.95 * reference <= band_area <= 1.05 * reference:
                         raise UnsupportedSurface(
                             "band covers %.3f of the face against the grid's %.3f"
-                            % (band_area, grid_area))
+                            % (band_area, reference))
+
                 row_counts = rows
+                globals()["_BANDS_USED"] = True
                 if os.environ.get("FB_DEBUG_STRIP"):
+                    after = {k: float(np.asarray(v, float).sum()) for k, v in samples.items()}
+                    changed = [k for k in before if abs(before[k] - after[k]) > 1e-9]
+                    if changed:
+                        print("[band] face %d mutated samples %s" % (fi + 1, changed),
+                              file=__import__("sys").stderr)
                     print("[face] %d band %d tris" % (fi + 1, len(t)),
                           file=__import__("sys").stderr)
             except CAD_CANDIDATE_ERRORS as exc:
@@ -8288,7 +8321,9 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
                     print("[band] face %d fell back: %s" % (fi + 1, exc),
                           file=__import__("sys").stderr)
                 row_counts = None
-                if sides:
+                if fallback is not None:
+                    p, t, n = fallback
+                elif sides:
                     p, t, n = _grid_mesh(surf, bounds, reverse, sides, samples)
                 else:
                     p, t, n = _trim_mesh(surf, bounds, reverse, loops, samples, policy[0])
