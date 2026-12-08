@@ -7041,6 +7041,59 @@ def _band_breaks(faces):
             entry["breaks"] = _parameters(curve, int(entry["cells"]), a, b)
 
 
+def _strip_end(classes):
+    """The direction a strip's rows cross, from the one side that is not an iso side.
+
+    ``None`` when the face is not "three iso sides plus one trim end" at all.
+    """
+    known = {key: side for key, side in classes.items() if side is not None}
+    missing = [side for side in (0, 1, 2, 3) if side not in known.values()]
+    if len(known) != 3 or len(missing) != 1:
+        return None
+    # A strip row runs across the axis the missing end lies on.
+    return 1 if missing[0] in (2, 3) else 0
+
+
+def _strip_fits(surf, bounds, classes, angle):
+    """Is one cell across the strip sound on this face?
+
+    `_strip_mesh` spans the direction that is not the row direction in a single
+    cell: only its two bounds and the neighbouring sides' points land in a row.
+    That is right for the narrow bands MoI paves this way -- hull4's strip faces
+    sag 0.000 to 0.081 mm across that span -- but nothing checked it, so the
+    quarter cylinder in the fixture (70.71 mm chord, 90 degrees of arc, 14.645 mm
+    sag) was paved as one column too, and the strip spanned the arc with a 70 mm
+    triangle through the solid.
+
+    The budget is the trim sag floor at this angle, or the sag a chord is allowed
+    to carry when it turns by that angle (``L * angle / 8`` for a chord ``L``),
+    whichever is larger: a wide, barely curved band still passes.
+    """
+    axis = _strip_end(classes)
+    if axis is None:
+        return False
+    other = 1 - axis
+    curve, a, b = _iso(surf, bounds, other, 0.5)
+    sag = _chord_sag(curve, a, b)
+    if not math.isfinite(sag):
+        return False
+    chord = float(
+        np.linalg.norm(
+            np.asarray(curve.Value(float(b)).Coord(), float)
+            - np.asarray(curve.Value(float(a)).Coord(), float)
+        )
+    )
+    try:
+        turn = abs(float(angle))
+    except (TypeError, ValueError):
+        turn = 0.0
+    allowed = max(
+        _TRIM_SAG * _sag_scale(turn),
+        math.radians(turn) / 8.0 * chord if turn > 0.0 else 0.0,
+    )
+    return sag <= allowed
+
+
 def _strip_mesh(surf, bounds, reverse, loops, samples, classes, rows):
     """Pave a "three iso sides plus one trim end" face as a strip (see ``_STRIP_TRIM``).
 
@@ -7052,11 +7105,9 @@ def _strip_mesh(surf, bounds, reverse, loops, samples, classes, rows):
     (u, v) index, so the strip is watertight along its own boundaries.
     """
     known = {key: side for key, side in classes.items() if side is not None}
-    missing = [side for side in (0, 1, 2, 3) if side not in known.values()]
-    if len(known) != 3 or len(missing) != 1:
+    axis = _strip_end(classes)
+    if axis is None:
         raise UnsupportedSurface("not a strip face")
-    end = missing[0]
-    axis = 1 if end in (2, 3) else 0
     other = 1 - axis
     pair = (0, 1) if axis == 1 else (2, 3)
     curve, a, b = _iso(surf, bounds, axis, 0.5)
@@ -7785,10 +7836,16 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
             classes = classes_of.get(fi) or {}
             rows = _STRIP_ROWS_MAP.get(fi + 1, _STRIP_ROWS)
             if rows > 0 and len([1 for v in classes.values() if v is not None]) == 3:
-                strip_rows = rows
-                if os.environ.get("FB_DEBUG_STRIP"):
-                    print("[strip] face %d rows %d classes %s"
-                          % (fi + 1, strip_rows, classes), file=__import__("sys").stderr)
+                if _strip_fits(surf, bounds, classes, policy[0]):
+                    strip_rows = rows
+                    if os.environ.get("FB_DEBUG_STRIP"):
+                        print("[strip] face %d rows %d classes %s"
+                              % (fi + 1, strip_rows, classes), file=__import__("sys").stderr)
+                elif os.environ.get("FB_DEBUG_STRIP"):
+                    # One cell across this face would sag past the angle's budget, so it keeps
+                    # the 2-D trim triangulation (see `_strip_fits`).
+                    print("[strip] face %d kept as trim: too wide across the rows"
+                          % (fi + 1), file=__import__("sys").stderr)
         if sides:
             p, t, n = _grid_mesh(surf, bounds, reverse, sides, samples)
         elif sides is None and strip_rows:
