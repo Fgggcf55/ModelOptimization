@@ -1,4 +1,4 @@
-﻿"""CAD iso-curve cells for the second-stage mesh. Distances here are in STEP mm."""
+"""CAD iso-curve cells for the second-stage mesh. Distances here are in STEP mm."""
 
 import base64
 import collections
@@ -467,7 +467,11 @@ _STRIP_ROWS_MOI = {1: 9, 2: 9, 3: 5, 6: 5, 8: 13, 9: 13}
 if _STRIP_TRIM and not _STRIP_ROWS_MAP and _STRIP_ROWS <= 0:
     _STRIP_ROWS_MAP = dict(_STRIP_ROWS_MOI)
 if _STRIP_TRIM and _STRIP_SIDE <= 1:
-    _STRIP_SIDE = 12
+    # Thirteen, not twelve: with twelve the long sides of faces 1/2 come out 40 against
+    # MoI's 43 and faces 8/9 48 against 50; thirteen lands them at 42/42 and 50/50, and
+    # costs one triangle on each of 3/6 (21 -> 22 against MoI's 20).  Per-face L1 over
+    # those six faces goes 12 -> 6 (round 167).
+    _STRIP_SIDE = 13
 
 # The largest deviation one face may carry, in millimetres, spent to *give back*
 # columns on a strip (``_thin_to_max``).  Section 157 measured the plate faces as
