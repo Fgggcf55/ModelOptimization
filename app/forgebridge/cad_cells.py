@@ -435,6 +435,14 @@ _AXIS_STRAIGHT = int(float(os.environ.get("FB_AXIS_STRAIGHT", "0") or 0))
 # agree already match MoI cell for cell, so the asymmetry is the discriminator.
 _STRAIGHT_BAND = int(float(os.environ.get("FB_STRAIGHT_BAND", "1") or 0))
 
+# Keep only one interior boundary sample per cell side on a band (round 184).  Off:
+# every sample the neighbour needs, which is what keeps the seam watertight.
+# Two interior boundary samples per cell side: one keeps Moi's T-vertex density but
+# overshoots downwards (face 21 41 -> 36), three changes nothing, two lands 21 on 41 and
+# 26 on 43 against Moi's 41 and 39, and drops the part's p99 from 29.5 to 27.7 mm
+# (round 184).
+_BAND_THIN = int(float(os.environ.get("FB_BAND_THIN", "2") or 0))
+
 # A band that breaks the part must not cost the part: the first failed attempt retries
 # the same angular step with these set, before the step is refined (round 168).
 _BANDS_USED = False
@@ -7462,6 +7470,12 @@ def _band_mesh(surf, bounds, reverse, loops, samples, classes, axis, cells, exac
         for side in (high_side, low_side):
             positions, coords, _points = chains[side]
             inside = [i for i, value in enumerate(positions) if t0 < value < t1]
+            if _BAND_THIN and len(inside) > _BAND_THIN:
+                # A one-row band carries every boundary sample its neighbour needs, and a
+                # coarse column then holds several of them; Moi keeps one or two T-vertices
+                # a side where we keep three or four (round 184).  Keep an even spread.
+                picks = np.linspace(0, len(inside) - 1, _BAND_THIN).round().astype(int)
+                inside = [inside[int(k)] for k in sorted(set(picks.tolist()))]
             if side == low_side:
                 inside = inside[::-1]
             for i in inside:
