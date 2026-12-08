@@ -440,6 +440,10 @@ _BAND_VETO = False
 # is what MoI's own export looks like in UV (round 173).  Off: equal 3D cell widths.
 _ROWS_BY_PARAM = int(float(os.environ.get("FB_ROWS_BY_PARAM", "0") or 0))
 
+# Place a band's rows on quantiles of its boundary samples instead of on the iso
+# parameter (round 175).  Off: the earlier arc-length placement.
+_BAND_BY_CHAINS = int(float(os.environ.get("FB_BAND_BY_CHAINS", "1") or 0))
+
 
 def _parse_row_counts(text):
     """``"1:9,3:5"`` -> {1: 9, 3: 5}; anything else parses to nothing."""
@@ -7306,9 +7310,6 @@ def _band_mesh(surf, bounds, reverse, loops, samples, classes, axis, cells, exac
         raise UnsupportedSurface("band face has no boundary on one side")
 
     curve, a, b = _iso(surf, bounds, axis, 0.5)
-    ts = np.asarray(_parameters(curve, int(cells), a, b), float)
-    if len(ts) != int(cells) + 1:
-        raise UnsupportedSurface("band cells could not be placed")
     grid = np.linspace(a, b, 400)
     dense = np.asarray([list(curve.Value(float(t)).Coord()) for t in grid])
 
@@ -7319,6 +7320,22 @@ def _band_mesh(surf, bounds, reverse, loops, samples, classes, axis, cells, exac
         where = np.linalg.norm(dense[None, :, :] - points[:, None, :], axis=2).argmin(axis=1)
         order = np.argsort(grid[where])
         chains[side] = (grid[where][order], uv[order], points[order])
+
+    # Rows go where the boundary is sampled, not where the iso parameter happens to be
+    # uniform: on hull4's face 21 arc-length spacing put ten rows in the first 43% of u
+    # and squeezed thirteen into tiny steps, so one row's ring swallowed every remaining
+    # chain point and drew a single fan across half the face (round 175).  Quantiles of
+    # the two chains' own projection positions cannot do that.
+    ts = None
+    if _BAND_BY_CHAINS:
+        pooled = np.unique(np.concatenate([chains[side][0] for side in chains]))
+        if len(pooled) >= int(cells) + 1:
+            ts = np.interp(np.linspace(0.0, 1.0, int(cells) + 1),
+                           np.linspace(0.0, 1.0, len(pooled)), pooled)
+    if ts is None:
+        ts = np.asarray(_parameters(curve, int(cells), a, b), float)
+    if len(ts) != int(cells) + 1:
+        raise UnsupportedSurface("band cells could not be placed")
 
     uv, index, tri = [], {}, []
     row_counts = []
