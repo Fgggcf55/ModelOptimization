@@ -5421,6 +5421,17 @@ def _grid_mesh(surf, bounds, reverse, sides, samples):
             # The position comes from the edge's own sample (bit-for-bit with the
             # neighbour's copy of that point); the normal is this face's, because
             # the edge does not carry one and the two faces on it differ.
+            if os.environ.get("FB_DEBUG_T"):
+                # The edge carries the union of every face's columns (28 points for
+                # a 15-column and a 13-column face), so a face with fewer cells uses
+                # a subset and the rest are dropped here.  Dropping them leaves the
+                # neighbour's vertex sitting in the middle of an edge with no
+                # counterpart -- a T-junction.  Count them: this is the size of the
+                # T-vertex problem, and where it happens.
+                used = len(np.unique(near))
+                print("[t] side %d grid %d edge %d used %d dropped %d"
+                      % (k, len(idx), len(shared), used, len(shared) - used),
+                      file=__import__("sys").stderr)
             pos[idx], normal[idx] = shared[near], edge_normals
             continue
         tolerance = max(1e-5, np.linalg.norm(np.ptp(shared, axis=0)) * 1e-7)
