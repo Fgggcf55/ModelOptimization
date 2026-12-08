@@ -410,6 +410,13 @@ _BAND_KEEP = int(float(os.environ.get("FB_BAND_KEEP", "0") or 0))
 # where its 18 triangles against MoI's 43 come from.  See rounds 80 to 89.
 _STRIP_TRIM = int(float(os.environ.get("FB_STRIP_TRIM", "0") or 0))
 
+# A trim face whose own cell count is one across one direction is a band: MoI paves it
+# as one row (or column) per cell, and its density is that count, not the boundary's.
+# `_axis_count` already answers it -- faces 21/29 are 1 x 23, faces 4/5 are 17 x 1 --
+# but the trim path never asked, so those faces were 63/66 and 29 triangles against
+# MoI's 41 and 51 (round 143).  Off by default until the whole table is re-measured.
+_TRIM_BAND = int(float(os.environ.get("FB_TRIM_BAND", "0") or 0))
+
 
 def _parse_row_counts(text):
     """``"1:9,3:5"`` -> {1: 9, 3: 5}; anything else parses to nothing."""
@@ -7094,6 +7101,149 @@ def _strip_fits(surf, bounds, classes, angle):
     return sag <= allowed
 
 
+def _finish_rows(surf, reverse, uv, tri, row_counts, exact=None):
+    """Positions, winding and zero-area removal for a row of fanned polygons.
+
+    Shared by the strip and the band: both fan one n-gon per row and both have to
+    hand back a mesh the assembler accepts.  ``exact`` is ``(uv, points)`` for the
+    boundary samples a node may have come from; a node sitting on one is snapped
+    back onto it, so the seam stays bit-for-bit the neighbour's.
+    """
+    if not tri:
+        raise UnsupportedSurface("row paving produced no triangles")
+    us = np.asarray([point[0] for point in uv], float)
+    vs = np.asarray([point[1] for point in uv], float)
+    pos, normal = _surface_points(surf, us, vs, reverse)
+    if exact is not None:
+        exact_uv = np.asarray(exact[0], float).reshape(-1, 2)
+        exact_pts = np.asarray(exact[1], float).reshape(-1, 3)
+        if len(exact_uv) and len(exact_uv) == len(exact_pts):
+            span = max(float(np.ptp(exact_uv[:, 0])), float(np.ptp(exact_uv[:, 1])), 1.0)
+            limit = 1e-7 * span
+            flat_uv = np.asarray(uv, float)
+            for i, (u, v) in enumerate(flat_uv):
+                distance = np.hypot(exact_uv[:, 0] - u, exact_uv[:, 1] - v)
+                near = int(np.argmin(distance))
+                if distance[near] <= limit:
+                    pos[i] = exact_pts[near]
+    tri = np.asarray(tri, dtype=np.int64)
+    row_of_tri = np.repeat(np.arange(len(row_counts)), row_counts)
+    facing = _facing(pos, tri, normal)
+    if facing.size:
+        back = facing < 0.0
+        if back.any():
+            tri[back] = tri[back][:, [0, 2, 1]]
+        corners = np.asarray(pos, float)[tri]
+        area = 0.5 * np.linalg.norm(
+            np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]),
+            axis=1)
+        keep = area > 1e-9
+        if not keep.all():
+            tri = tri[keep]
+            row_of_tri = row_of_tri[keep]
+            row_counts = [int(np.count_nonzero(row_of_tri == k))
+                          for k in range(len(row_counts))]
+    return pos, tri, normal, row_counts
+
+
+def _band_mesh(surf, bounds, reverse, loops, samples, classes, axis, cells):
+    """Pave a trim face as ``cells`` rows across ``axis``, one cell across the other.
+
+    The trim path hands the face to a 2-D triangulation, so its density is the
+    boundary's: hull4's faces 21/29 carry 66 boundary points and come out 63/66
+    triangles against MoI's 41, while ``_axis_count`` already says those faces are
+    one row of 23 columns.  MoI paves exactly that, so this builds it -- cell
+    boundaries on the axis' own parameter, corners and T-vertices from the two
+    boundary chains, and each cell becomes one polygon (as in MoI's output).
+
+    ``axis`` is the direction the rows cross: 0 makes each row span the v box and
+    the cells run across u.  Sides that no class named are assigned to the nearer
+    ``other`` bound by their own parameter, which is what lets a face bounded by two
+    trim curves and two iso sides take part (face 4/5 are 17 rows of one column).
+    """
+    other = 1 - axis
+    low_side, high_side = (0, 1) if other == 0 else (2, 3)
+    lo, hi = float(bounds[2 * other]), float(bounds[2 * other + 1])
+
+    parts = {low_side: [], high_side: []}
+    unclassified = []
+    for key, side in classes.items():
+        points = samples.get(key)
+        if points is None or len(points) < 2:
+            continue
+        if side in parts:
+            parts[side].append(np.asarray(points, float))
+        elif side is None:
+            unclassified.append(np.asarray(points, float))
+    if unclassified:
+        for points, uv in zip(unclassified, _surface_uv(surf, bounds, unclassified)):
+            uv = np.asarray(uv, float)
+            near_low = abs(float(np.median(uv[:, other])) - lo)
+            near_high = abs(float(np.median(uv[:, other])) - hi)
+            parts[low_side if near_low <= near_high else high_side].append(points)
+    if not parts[low_side] or not parts[high_side]:
+        raise UnsupportedSurface("band face has no boundary on one side")
+
+    curve, a, b = _iso(surf, bounds, axis, 0.5)
+    ts = np.asarray(_parameters(curve, int(cells), a, b), float)
+    if len(ts) != int(cells) + 1:
+        raise UnsupportedSurface("band cells could not be placed")
+    grid = np.linspace(a, b, 400)
+    dense = np.asarray([list(curve.Value(float(t)).Coord()) for t in grid])
+
+    chains = {}
+    for side, pieces in parts.items():
+        points = np.vstack(pieces)
+        uv = np.asarray(_surface_uv(surf, bounds, [points])[0], float)
+        where = np.linalg.norm(dense[None, :, :] - points[:, None, :], axis=2).argmin(axis=1)
+        order = np.argsort(grid[where])
+        chains[side] = (grid[where][order], uv[order], points[order])
+
+    uv, index, tri = [], {}, []
+    row_counts = []
+
+    def add(u, v):
+        tag = (round(float(u), 9), round(float(v), 9))
+        if tag not in index:
+            index[tag] = len(uv)
+            uv.append((float(u), float(v)))
+        return index[tag]
+
+    # A chain that carries at least one point per cell gives the row's corner directly;
+    # a coarse one (an iso side sampled only at its ends) would return the same corner
+    # for every row and collapse them, so the corner there is the parametric iso point.
+    dense = {side: len(chains[side][0]) >= int(cells) + 1 for side in chains}
+
+    def corner(side, t):
+        positions, coords, _points = chains[side]
+        if dense[side]:
+            return coords[int(np.argmin(np.abs(positions - t)))]
+        bound = lo if side == low_side else hi
+        return (float(t), bound) if axis == 0 else (bound, float(t))
+
+    for k in range(int(cells)):
+        t0, t1 = float(ts[k]), float(ts[k + 1])
+        low, high = corner(low_side, t0), corner(high_side, t0)
+        ring = [add(*low), add(*high)]
+        for side in (high_side, low_side):
+            positions, coords, _points = chains[side]
+            inside = [i for i, value in enumerate(positions) if t0 < value < t1]
+            if side == low_side:
+                inside = inside[::-1]
+            for i in inside:
+                ring.append(add(*coords[i]))
+            ring.append(add(*corner(side, t1)))
+        if os.environ.get("FB_DEBUG_STRIP"):
+            print("[band] row %d ring %d" % (k, len(ring)), file=__import__("sys").stderr)
+        for i in range(1, len(ring) - 1):
+            tri.append((ring[0], ring[i], ring[i + 1]))
+        row_counts.append(len(ring) - 2)
+
+    exact = (np.vstack([chains[side][1] for side in (low_side, high_side)]),
+              np.vstack([chains[side][2] for side in (low_side, high_side)]))
+    return _finish_rows(surf, reverse, uv, tri, row_counts, exact=exact)
+
+
 def _strip_mesh(surf, bounds, reverse, loops, samples, classes, rows):
     """Pave a "three iso sides plus one trim end" face as a strip (see ``_STRIP_TRIM``).
 
@@ -7127,7 +7277,11 @@ def _strip_mesh(surf, bounds, reverse, loops, samples, classes, rows):
         grid = np.linspace(sa, sb, 400)
         dense = np.asarray([list(side_curve.Value(float(t)).Coord()) for t in grid])
         near = np.linalg.norm(dense[None, :, :] - pts[:, None, :], axis=2).argmin(axis=1)
-        sides[side] = sorted(zip(grid[near], pts), key=lambda item: item[0])
+        # A side split into several trim pieces contributes all of their points; taking
+        # only the last piece left the rows' T-vertices on one fragment (round 143).
+        sides.setdefault(side, []).extend(zip(grid[near], pts))
+    for side in list(sides):
+        sides[side] = sorted(sides[side], key=lambda item: item[0])
 
     pos, uv, index, tri = [], [], {}, []
     row_counts = []
@@ -7170,34 +7324,7 @@ def _strip_mesh(surf, bounds, reverse, loops, samples, classes, rows):
 
     if not tri:
         raise UnsupportedSurface("strip produced no triangles")
-    us = np.asarray([point[0] for point in uv], float)
-    vs = np.asarray([point[1] for point in uv], float)
-    pos, normal = _surface_points(surf, us, vs, reverse)
-    tri = np.asarray(tri, dtype=np.int64)
-    # The ring order follows the parameter grid, which is not the face's outward
-    # orientation on every surface; ask the surface normals which way each fan came
-    # out and flip the backwards ones (a reversed strip is refused downstream as
-    # "winding or single-precision collapse").
-    row_of_tri = np.repeat(np.arange(len(row_counts)), row_counts)
-    facing = _facing(pos, tri, normal)
-    if facing.size:
-        back = facing < 0.0
-        if back.any():
-            tri[back] = tri[back][:, [0, 2, 1]]
-        # A fan can also produce triangles with no area at all -- the last row ends on
-        # an edge with only its two ends sampled, so two corners coincide.  They carry
-        # no shape and the assembler refuses the part over them.
-        corners = np.asarray(pos, float)[tri]
-        area = 0.5 * np.linalg.norm(
-            np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]),
-            axis=1)
-        keep = area > 1e-9
-        if not keep.all():
-            tri = tri[keep]
-            row_of_tri = row_of_tri[keep]
-            row_counts = [int(np.count_nonzero(row_of_tri == k))
-                          for k in range(len(row_counts))]
-    return pos, tri, normal, row_counts
+    return _finish_rows(surf, reverse, uv, tri, row_counts)
 
 
 def _dbg_cells(faces, tag):
@@ -7824,7 +7951,7 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
     local = []
     smooth = {}
     classes_of = {}
-    if _STRIP_TRIM and (_STRIP_ROWS > 0 or _STRIP_ROWS_MAP):
+    if (_STRIP_TRIM and (_STRIP_ROWS > 0 or _STRIP_ROWS_MAP)) or _TRIM_BAND:
         # The side classes are cheap to recompute and the strip path is off by default,
         # so the flag pays for them rather than threading one more argument through the
         # whole tessellation chain (see round 88).
@@ -7844,7 +7971,24 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
         groups = None
         strip_rows = 0
         row_counts = None
-        if _STRIP_TRIM and sides is None:
+        band = None
+        if _TRIM_BAND and sides is None:
+            classes = classes_of.get(fi) or {}
+            if any(side is not None for side in classes.values()):
+                try:
+                    across_u = _axis_count(surf, bounds, 0, policy, budget)
+                    across_v = _axis_count(surf, bounds, 1, policy, budget)
+                except CAD_CANDIDATE_ERRORS:
+                    across_u = across_v = 0
+                if min(across_u, across_v) == 1 and max(across_u, across_v) > 1:
+                    # One cell across one direction means the face is a band: the rows
+                    # cross the direction that has the cells.
+                    band = (0 if across_v == 1 else 1, int(max(across_u, across_v)))
+                    if os.environ.get("FB_DEBUG_STRIP"):
+                        print("[band] face %d %s cells %d"
+                              % (fi + 1, "rows across u" if band[0] == 0 else "rows across v",
+                                 band[1]), file=__import__("sys").stderr)
+        if _STRIP_TRIM and sides is None and band is None:
             classes = classes_of.get(fi) or {}
             rows = _STRIP_ROWS_MAP.get(fi + 1, _STRIP_ROWS)
             if rows > 0 and len([1 for v in classes.values() if v is not None]) == 3:
@@ -7887,6 +8031,20 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
                 print("[strip] tri[:3] %s shape %s"
                       % (np.asarray(t)[:3].tolist(), np.asarray(t).shape),
                       file=__import__("sys").stderr)
+        elif sides is None and band is not None:
+            axis, cells = band
+            try:
+                p, t, n, row_counts = _band_mesh(surf, bounds, reverse, loops, samples,
+                                                 classes_of.get(fi) or {}, axis, cells)
+            except CAD_CANDIDATE_ERRORS as exc:
+                # A band that cannot be closed on the boundary chains keeps the trim
+                # triangulation; the face is only lost to the band when it has no two
+                # chains at all, which `_band_mesh` refuses before touching geometry.
+                if os.environ.get("FB_DEBUG_STRIP"):
+                    print("[band] face %d fell back to trim: %s" % (fi + 1, exc),
+                          file=__import__("sys").stderr)
+                row_counts = None
+                p, t, n = _trim_mesh(surf, bounds, reverse, loops, samples, policy[0])
         elif sides is None:
             p, t, n = _trim_mesh(surf, bounds, reverse, loops, samples, policy[0])
         else:
