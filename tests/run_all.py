@@ -1,4 +1,4 @@
-"""Run every suite in order and report a compact summary.
+﻿"""Run every suite in order and report a compact summary.
 
 Usage (from the delivered package root, or anywhere):
     runtime\\python.exe tests\\run_all.py            # functional suites
@@ -37,6 +37,7 @@ SUITES = [
     ("t22_cad_connectivity.py", "重建网格与源三角化的连通性判据"),
     ("t23_batch_cad_path.py", "batch_convert 的减面比例真的走 CAD 路径"),
     ("t24_strip_face_guard.py", "条带不得把弯曲面一格里跨过去"),
+    ("t25_band_paving.py", "单格方向的面按自己的格数铺成行带"),
 ]
 
 
