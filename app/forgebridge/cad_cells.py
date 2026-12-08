@@ -7109,8 +7109,29 @@ def _strip_mesh(surf, bounds, reverse, loops, samples, classes, rows):
     vs = np.asarray([point[1] for point in uv], float)
     pos, normal = _surface_points(surf, us, vs, reverse)
     tri = np.asarray(tri, dtype=np.int64)
-    if reverse:
-        tri = tri[:, [0, 2, 1]]
+    # The ring order follows the parameter grid, which is not the face's outward
+    # orientation on every surface; ask the surface normals which way each fan came
+    # out and flip the backwards ones (a reversed strip is refused downstream as
+    # "winding or single-precision collapse").
+    row_of_tri = np.repeat(np.arange(len(row_counts)), row_counts)
+    facing = _facing(pos, tri, normal)
+    if facing.size:
+        back = facing < 0.0
+        if back.any():
+            tri[back] = tri[back][:, [0, 2, 1]]
+        # A fan can also produce triangles with no area at all -- the last row ends on
+        # an edge with only its two ends sampled, so two corners coincide.  They carry
+        # no shape and the assembler refuses the part over them.
+        corners = np.asarray(pos, float)[tri]
+        area = 0.5 * np.linalg.norm(
+            np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]),
+            axis=1)
+        keep = area > 1e-9
+        if not keep.all():
+            tri = tri[keep]
+            row_of_tri = row_of_tri[keep]
+            row_counts = [int(np.count_nonzero(row_of_tri == k))
+                          for k in range(len(row_counts))]
     return pos, tri, normal, row_counts
 
 
