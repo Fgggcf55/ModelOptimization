@@ -7748,6 +7748,10 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
         elif sides is None and strip_rows:
             p, t, n = _strip_mesh(surf, bounds, reverse, loops, samples,
                                   classes_of[fi], strip_rows)
+            if os.environ.get("FB_DEBUG_STRIP"):
+                print("[strip] face %d meshed: %d verts, %d tris (rows %d)"
+                      % (fi + 1, len(p), len(t), strip_rows),
+                      file=__import__("sys").stderr)
         elif sides is None:
             p, t, n = _trim_mesh(surf, bounds, reverse, loops, samples, policy[0])
         else:
