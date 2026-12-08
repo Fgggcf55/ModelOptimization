@@ -436,6 +436,10 @@ _STRAIGHT_BAND = int(float(os.environ.get("FB_STRAIGHT_BAND", "0") or 0))
 _BANDS_USED = False
 _BAND_VETO = False
 
+# Divide a face's rows evenly in the surface parameter instead of in arc length, which
+# is what MoI's own export looks like in UV (round 173).  Off: equal 3D cell widths.
+_ROWS_BY_PARAM = int(float(os.environ.get("FB_ROWS_BY_PARAM", "0") or 0))
+
 
 def _parse_row_counts(text):
     """``"1:9,3:5"`` -> {1: 9, 3: 5}; anything else parses to nothing."""
@@ -1036,6 +1040,13 @@ def _sag_grade(curves, n, a, b, ratio, rounds=6, samples=7):
 
 def _parameters(curve, n, a, b):
     if curve.GetType() in (GeomAbs_Line, GeomAbs_Circle) or n == 1:
+        return np.linspace(a, b, n + 1)
+    if _ROWS_BY_PARAM:
+        # MoI divides a face's rows evenly in the surface *parameter*, not in arc
+        # length: on hull4's face 21 its 22 lines are equidistant in u, while our
+        # 23 rows come out with u steps from 9.5 to 113.0 for the same 113.1 mm of
+        # 3D arc (round 173).  That is a look-alike choice, not a better mesh -- the
+        # cells it makes are twelve times wider at one end.
         return np.linspace(a, b, n + 1)
     length = GCPnts_AbscissaPoint.Length_s(curve, a, b)
     if not math.isfinite(length) or length <= _ZERO_LENGTH:
