@@ -19,7 +19,7 @@ def inner_edges(surface, bounds, rings):
     return grid.inner_segments(loops, bounds)
 
 
-def whole_wire(actual, owners):
+def whole_wire(actual, owners, *, details=False):
     xyz, rows = read(ORACLE / "hull4_moi.obj")
     xyz = xyz[:, [0, 2, 1]] * [1, -1, 1]
     ref_owners = json.loads((ORACLE / "moi_owner.json").read_text())["owner"]
@@ -35,16 +35,32 @@ def whole_wire(actual, owners):
         ref = [xyz[r] for r, o in zip(rows, ref_owners, strict=True) if o == i]
         mesh = [r for r, o in zip(actual, owners, strict=True) if o == i]
         left, right = [inner_edges(surface, bounds, group) for group in (ref, mesh)]
+        fractions = [None, None]
         for k, (source, target) in enumerate(((left, right), (right, left))):
             if len(source):
                 length = np.linalg.norm(source[:, 1] - source[:, 0], axis=1).sum()
                 total[k] += length
-                matched = length * grid.covered(source, target) if len(target) else 0.0
+                fractions[k] = grid.covered(source, target) if len(target) else 0.0
+                matched = length * fractions[k]
                 hits[k] += matched
                 missed[i, k] = length - matched
+        if details:
+            rates = ["—" if f is None else f"{f:.2%}" for f in fractions]
+            print(f"| {i+1} | {len(ref)} | {len(mesh)} | {rates[0]} | {rates[1]} |")
     print(f"Whole {len(faces)} CAD faces, normalized UV-length weighted MoI -> FBX {hits[0]/total[0]:.4%}, "
           f"FBX -> MoI {hits[1]/total[1]:.4%}")
     for k, direction in enumerate(("MoI -> FBX", "FBX -> MoI")):
         order = np.argsort(-missed[:, k], kind="stable")[:5]
         print(f"Unmatched share of whole {direction} line length: " +
               ", ".join(f"face {i+1} {missed[i,k]/total[k]:.2%}" for i in order))
+
+if __name__ == "__main__":
+    import argparse
+    from pathlib import Path
+    from _r230_root_strips import load_prior
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("fbx", type=Path)
+    args = parser.parse_args()
+    points, rows, owners = load_prior(args.fbx)
+    whole_wire([points[r] for r in rows], owners, details=True)
