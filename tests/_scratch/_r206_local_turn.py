@@ -15,7 +15,7 @@ from _r201_seams import run
 
 
 def local_turn(face, *, center_budget=False, direction_weights=None, reclip_domain=None, native_trim=None,
-               probe_boundaries=False):
+               probe_boundaries=False, redundant_split=None):
     domain, baseline = grid.candidate(face)
     surface, bounds, *_ = grid.faces[face - 1]
     curves = []
@@ -86,6 +86,9 @@ def local_turn(face, *, center_budget=False, direction_weights=None, reclip_doma
         if turns[axis] > grid.policy[0] or (center_budget and turns[axis] > 0):
             heapq.heappush(queue, (-turns[axis], key, axis))
 
+        return key
+
+    terminal_merges = []
     for u, w in zip(axes[0], axes[0][1:]):
         for v, t in zip(axes[1], axes[1][1:]):
             for cell in get_parts(domain.intersection(box(u, v, w, t))):
@@ -104,8 +107,16 @@ def local_turn(face, *, center_budget=False, direction_weights=None, reclip_doma
         if len(children) < 2 or len(leaves) - 1 + len(children) > budget:
             continue
         del leaves[key]
-        for region, part in children:
-            add(region, part)
+        child_keys = [add(region, part) for region, part in children]
+        if redundant_split is not None and redundant_split(cell, axis, mid):
+            terminal_merges.append((key, cell, child_keys))
+    # Merge only siblings that were both leaves when refinement finished.
+    final_keys = set(leaves)
+    for key, cell, child_keys in terminal_merges:
+        if final_keys.issuperset(child_keys):
+            for child in child_keys:
+                del leaves[child]
+            leaves[key] = cell
     if reclip_domain is not None:
         # Keep every accepted R208 split. Only reclip leaf rectangles meeting
         # the changed part of the trim, so fine cells away from the pole agree.

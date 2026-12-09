@@ -11,8 +11,7 @@ from _r208_pole_spacing import pole_weights
 from _r210_native_refinement import NativeTrim
 
 
-def edge_densities(face, trim, *, count_intervals=None, interpolate_spacing=False, adjust_span=None,
-                   base_weights=pole_weights):
+def pole_columns(face, trim):
     surface, bounds, _, loops, _ = grid.faces[face - 1]
     limits = (bounds[:2], bounds[2:])
     coarse = min(grid.C._axis_count(surface, bounds, axis, grid.policy, 232492)
@@ -51,6 +50,15 @@ def edge_densities(face, trim, *, count_intervals=None, interpolate_spacing=Fals
                 print(face, "pole column", (start, stop), "CAD rail intervals",
                       [len(samples) - 1 for samples, _ in rails])
     assert columns, "No collapsed side with two sampled CAD rails"
+    return columns
+
+
+def edge_densities(face, trim, *, count_intervals=None, interpolate_spacing=False, adjust_span=None,
+                   base_weights=pole_weights, columns=None):
+    surface, bounds, *_ = grid.faces[face - 1]
+    limits = (bounds[:2], bounds[2:])
+    if columns is None:
+        columns = pole_columns(face, trim)
     base_weight = base_weights(surface, bounds)
 
     def weights(cell):
@@ -89,16 +97,18 @@ def edge_densities(face, trim, *, count_intervals=None, interpolate_spacing=Fals
 
 
 def experiment(folder, *, round_number=212, count_intervals=None, interpolate_spacing=False, adjust_span=None,
-               base_weights=pole_weights):
+               base_weights=pole_weights, merge_rule=None):
     trims = {face: NativeTrim(face) for face in TARGET}
 
     def build(face):
         trim = trims[face]
+        columns = pole_columns(face, trim)
         density = edge_densities(face, trim, count_intervals=count_intervals,
                                  interpolate_spacing=interpolate_spacing, adjust_span=adjust_span,
-                                 base_weights=base_weights)
+                                 base_weights=base_weights, columns=columns)
         return local_turn(face, center_budget=True, direction_weights=lambda surface, bounds: density,
-                          native_trim=trim, probe_boundaries=True)
+                          native_trim=trim, probe_boundaries=True,
+                          redundant_split=merge_rule(trim, columns) if merge_rule else None)
 
     run(folder, round_number=round_number, cell_builder=build, pole_trims=trims)
 

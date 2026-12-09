@@ -102,7 +102,9 @@ if __name__ == "__main__":
     previous = parser.add_mutually_exclusive_group()
     previous.add_argument("--compare-r207", type=Path, help="compare R207 and R208")
     previous.add_argument("--compare-r208", type=Path, help="compare R208 and R209")
-    previous.add_argument("--compare", type=Path, help="previous FBX with the same face counts")
+    previous.add_argument("--compare", type=Path, help="previous FBX to compare")
+    parser.add_argument("--prior-counts", type=int, nargs=2, metavar=("FACE24", "FACE25"),
+                        help="previous polygon counts when different from the current file")
     parser.add_argument("--labels", nargs=2, help="before/after round labels with --compare")
     parser.add_argument("--png", type=Path)
     parser.add_argument("--uv-window", type=float, nargs=4, metavar=("UMIN", "UMAX", "VMIN", "VMAX"),
@@ -118,7 +120,7 @@ if __name__ == "__main__":
         parser.error("a previous FBX and --png must be supplied together")
     if prior:
         print(labels[0])
-        before = score(prior, args.face_counts, show_runs=args.vertical_runs)
+        before = score(prior, args.prior_counts or args.face_counts, show_runs=args.vertical_runs)
         print(labels[1])
     after = score(args.fbx, args.face_counts, show_runs=args.vertical_runs)
     if args.png:

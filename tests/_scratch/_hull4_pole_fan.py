@@ -42,7 +42,7 @@ def pole_rays(rings, indices, pole):
     return vectors / np.linalg.norm(vectors, axis=1)[:, None]
 
 
-def inspect(before, after, count, output, labels=("R208", "R209")):
+def inspect(before, after, count, output, labels=("R208", "R209"), prior_count=None):
     vertices, polygons = read(ORACLE / "hull4_moi.obj")
     vertices = vertices[:, [0, 2, 1]] * [1, -1, 1]
     owners = json.loads((ORACLE / "moi_owner.json").read_text())["owner"]
@@ -56,8 +56,9 @@ def inspect(before, after, count, output, labels=("R208", "R209")):
         indices = [p for p, owner in zip(polygons, owners, strict=True) if owner + 1 == face]
         ref = [vertices[p] for p in indices]
         ref_dirs = pole_rays(ref, indices, pole)
-        for row, (label, path) in enumerate(zip(labels, (before, after), strict=True)):
-            actual, idx = fbx_face(path, face, count)
+        cases = zip(labels, (before, after), (prior_count or count, count), strict=True)
+        for row, (label, path, face_count) in enumerate(cases):
+            actual, idx = fbx_face(path, face, face_count)
             dirs = pole_rays(actual, idx, pole)
             print(f"face {face} {label} inner edges incident at pole: MoI {len(ref_dirs)}, FBX {len(dirs)}")
             if len(dirs) and len(ref_dirs):
@@ -93,8 +94,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("before", type=Path)
     parser.add_argument("after", type=Path)
-    parser.add_argument("count", type=int, help="polygon count on each target face in both files")
+    parser.add_argument("count", type=int, help="current polygon count on each target face")
     parser.add_argument("png", type=Path)
+    parser.add_argument("--prior-count", type=int, help="previous polygon count per target face")
     parser.add_argument("--labels", nargs=2, default=("R208", "R209"))
     args = parser.parse_args()
-    inspect(args.before, args.after, args.count, args.png, args.labels)
+    inspect(args.before, args.after, args.count, args.png, args.labels, args.prior_count)
