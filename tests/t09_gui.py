@@ -35,7 +35,14 @@ def pump(app, cond, timeout=420.0, label=""):
 
 
 def main():
-    from PySide6.QtWidgets import QApplication
+    try:
+        from PySide6.QtWidgets import QApplication
+    except ImportError as exc:
+        # A headless/portable interpreter has no Qt stack; the GUI test then SKIPs
+        # instead of failing, so a fresh clone's run_all does not report a defect
+        # that belongs to the environment.
+        print("  [SKIP] PySide6 不可用（%s），跳过 GUI 测试" % exc)
+        return S.finish()
 
     import forgebridge.gui as gui
 
