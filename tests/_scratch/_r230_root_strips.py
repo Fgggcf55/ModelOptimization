@@ -39,9 +39,11 @@ def accumulated_turn(surface, bounds, lo, hi, *, axis=0):
     return np.asarray(angles)
 
 
-def root_stations(surface, bounds, lo, hi, count, *, axis=0):
+def root_stations(surface, bounds, lo, hi, count, *, axis=0, dyadic=False):
     turn = accumulated_turn(surface, bounds, lo, hi, axis=axis)
     roots = min(count, max(1, int(np.ceil(turn.mean() / grid.policy[0]))))
+    if dyadic:
+        roots = 1 << min((roots-1).bit_length(), int(count).bit_length()-1)
     print(f"Mean integrated CAD turn {turn.mean():.4f} degrees, {roots} regular root intervals")
     stations = list(np.linspace(lo, hi, roots + 1))
     while len(stations) <= count:
