@@ -535,6 +535,34 @@ def _group_ring(corners):
     return np.asarray(ring, dtype=np.int64)
 
 
+def _strip_polygon(pos, part):
+    """Recover one recorded row when its triangles tile a simple projected disk."""
+    from .polygon_merge import _cross, _plane_coordinates, _simple
+    ring = _group_ring(part)
+    if ring is None or len(ring) != len(part) + 2:
+        return None
+    corner = {v: i for i, v in enumerate(ring)}
+    if any(v not in corner for v in np.unique(part)):
+        return None
+    local = np.array([[corner[v] for v in tri] for tri in part])
+    xy = _plane_coordinates(np.asarray(pos[ring], dtype=float))
+    if xy is None or not _simple(xy):
+        return None
+    a, b, c = xy[local].transpose(1, 0, 2)
+    if np.any(_cross(b - a, c - a) <= 0):
+        return None
+    if len(ring) == 4:
+        # Consumers may triangulate a quad along either diagonal. Reject a
+        # concavity, and put our shared diagonal at corners 0 and 2 for preview.
+        sides = np.roll(xy, -1, axis=0) - xy
+        if np.any(_cross(sides, np.roll(sides, -1, axis=0)) <= 0):
+            return None
+        if np.count_nonzero(local == 0) == 1:
+            ring = np.roll(ring, -1)
+            local = (local - 1) % 4
+    return ring, local
+
+
 def _plane_cell_rings(pos, part, norm, sizes, base):
     """Boundary ring of each recorded opening cell.
 
@@ -573,6 +601,16 @@ def _cad_layout(pos, norm, tri, mode, runs, metrics):
             # their own guarantee (pairs only), so the run falls back to a plain
             # planar region and goes through the same builder as a ``plane`` run.
             kind, run = 'plane', ('plane', count, run[2])
+        if kind == 'strip' and mode == 'ngons' and count > 1:
+            row = _strip_polygon(pos, part)
+            if row is not None:
+                ring, local = row
+                if len(ring) > 4:
+                    rasters[len(polygons)] = local
+                polygons.append(ring)
+                sources.append(np.arange(start, start + count))
+                start += count
+                continue
         if kind == 'plane_cells':
             for ring, group in _plane_cell_rings(pos, part, norm, run[3], start):
                 polygons.append(ring)
