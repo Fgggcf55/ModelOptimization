@@ -1,4 +1,4 @@
-﻿"""Run hull4's definition 9 through the product's own per-part chain.
+"""Run hull4's definition 9 through the product's own per-part chain.
 
 The CLI can reach the CAD path now (`--ratio` is forwarded as `--retain-ratio`), but
 definition 9 only exists inside the capture store.  Writing it out as STEP changed its
@@ -108,6 +108,49 @@ def grade(name, points, triangles):
         m = per > lo
         print("          over %.1f mm: %4d tris  %5.1f%% of area"
               % (lo, m.sum(), 100 * area[m].sum() / area.sum()))
+    return per, area
 
 
-grade("result", out, tri)
+# The 12 degree gates, re-based on 2026-12-09 (round 186, decision A: keep MoI's
+# wiring).  Gates 3-6 used to be 0.5/0.5/0.5/0.3 x MoI; matching MoI's one-row
+# bands on faces 26/28 costs exactly that headroom, so they are now read against
+# MoI itself: our mesh may be no coarser than MoI's own (1.0 x).  The MoI numbers
+# are the 12 degree oracle's (hull4_moi.obj, 31 faces).
+GATES = {
+    "tris": 1913,          # 1.25 x MoI's 1,530
+    "area": 61.35,         # source area, +-0.5%
+    "area_frac": 0.005,
+    "p50_area": 6.841,     # 1.0 x MoI
+    "p90_area": 29.904,
+    "p99_area": 64.028,
+    "max": 64.028,
+}
+
+
+def gates(per, area):
+    row = [
+        ("1 tris", "%d" % len(per), "<= %d" % GATES["tris"],
+         len(per) <= GATES["tris"]),
+        ("2 area", "%.2f m2" % (area.sum() / 1e6),
+         "src %.2f +-0.5%%" % GATES["area"],
+         abs(area.sum() / 1e6 - GATES["area"]) <= GATES["area_frac"] * GATES["area"]),
+    ]
+    for label, q, key in (("3 p50 area", 50, "p50_area"),
+                          ("4 p90 area", 90, "p90_area"),
+                          ("5 p99 area", 99, "p99_area")):
+        value = wpct(per, area, q)
+        row.append((label, "%.3f mm" % value, "<= %.3f" % GATES[key],
+                    value <= GATES[key]))
+    top = float(per.max())
+    row.append(("6 max", "%.3f mm" % top, "<= %.3f" % GATES["max"],
+                top <= GATES["max"]))
+    print("gates (12 deg, decision A):")
+    for label, value, limit, ok in row:
+        print("  %-10s %-12s %-18s %s" % (label, value, limit, "PASS" if ok else "FAIL"))
+    print("  7 outline  not measured here")
+    return all(item[3] for item in row)
+
+
+per, area = grade("result", out, tri)
+gates(per, area)
+
