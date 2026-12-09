@@ -14,7 +14,7 @@ import _r196_trim_grid as grid
 from _r201_seams import run
 
 
-def local_turn(face, *, center_budget=False):
+def local_turn(face, *, center_budget=False, direction_weights=None):
     domain, baseline = grid.candidate(face)
     surface, bounds, *_ = grid.faces[face - 1]
     curves = []
@@ -24,6 +24,7 @@ def local_turn(face, *, center_budget=False):
         counts.append(grid.C._axis_count(surface, bounds, axis, grid.policy, 232492))
     coarse = min(counts)
     axes = [grid.C._parameters(curve, coarse, lo, hi) for curve, lo, hi in curves]
+    weights = direction_weights(surface, bounds) if direction_weights is not None else None
     tolerance = domain.area * 1e-12
     budget = len(baseline)
     if center_budget:
@@ -61,6 +62,8 @@ def local_turn(face, *, center_budget=False):
         key = next(serial), bounds_uv
         leaves[key] = cell
         turns = [normal_turn(cell, axis) for axis in (0, 1)]
+        if weights is not None:
+            turns = np.multiply(turns, weights(cell))
         axis = int(np.argmax(turns))
         if turns[axis] > grid.policy[0] or (center_budget and turns[axis] > 0):
             heapq.heappush(queue, (-turns[axis], key, axis))
