@@ -35,7 +35,7 @@ def vertical_runs(wires, low_u):
                 runs[-1] = (u, runs[-1][1], max(end, runs[-1][2]))
             else:
                 runs.append((u, start, end))
-    return " ".join(f"{u:.3f}[{v:.3f},{w:.3f}]" for u, v, w in runs)
+    return runs
 
 
 def score(path, counts, *, show_runs=False):
@@ -57,9 +57,16 @@ def score(path, counts, *, show_runs=False):
         detail[face] = (low_u, bounds, reference_uv, actual_uv)
         actual = grid.inner_segments(actual_uv, bounds)
         reference = grid.inner_segments(reference_uv, bounds)
+        if show_runs:
+            ref_runs, fbx_runs = (vertical_runs(wires, low_u) for wires in (reference, actual))
+            for name, runs in (("MoI", ref_runs), ("FBX", fbx_runs)):
+                spans = " ".join(f"{u:.5f}[{v:.5f},{w:.5f}]" for u, v, w in runs)
+                print(f"face {face} {name} constant-U spans: {spans}")
+            if ref_runs and len(ref_runs) == len(fbx_runs):
+                errors = np.abs(np.asarray(ref_runs) - fbx_runs)
+                print(f"face {face} ordered spans, mean/max |dU| {errors[:, 0].mean():.6f} "
+                      f"{errors[:, 0].max():.6f}, max |dV| {errors[:, 1:].max():.6f}")
         for label, source, target in (("MoI->FBX", reference, actual), ("FBX->MoI", actual, reference)):
-            if show_runs:
-                print(f"face {face} {label.split('->')[0]} constant-U spans:", vertical_runs(source, low_u))
             tip = clipped_wires(source, low_u)
             dx, dy = np.abs(tip[:, 1] - tip[:, 0]).T
             vertical = dx <= np.tan(np.radians(5)) * dy

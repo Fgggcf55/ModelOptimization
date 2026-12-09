@@ -3,6 +3,7 @@
 Run from the repo root with PYTHONPATH=app:tests and pass an output directory.
 """
 import argparse
+import json
 from collections import Counter, defaultdict
 from pathlib import Path
 from unittest.mock import patch
@@ -285,6 +286,12 @@ def run(folder, *, round_number=201, cell_builder=None, pole_trims=None):
     for face in TARGET:
         print("Face",face,"arities",sorted(Counter(lengths[owners==face-1]).items()))
     vertices, polygons = read(product.ORACLE/"hull4_moi.obj")
+    ref_owners = np.asarray(json.loads((product.ORACLE / "moi_owner.json").read_text())["owner"])
+    assert len(ref_owners) == len(polygons) and len(owners) == len(actual)
+    assert set(owners) == set(ref_owners)
+    actual_counts, ref_counts = np.bincount(owners), np.bincount(ref_owners)
+    for face in np.argsort(-np.abs(actual_counts - ref_counts), kind="stable")[:6]:
+        print(f"Whole part count gap, CAD face {face + 1}: FBX {actual_counts[face]}, MoI {ref_counts[face]}")
     reference = [(vertices[poly][:,[0,2,1]]*[1,-1,1]) for poly in polygons]
     product.draw_comparison(folder/f"hull4-r{round_number}-comparison.png", reference, actual,
                             product.measure_faces(actual, owners),
