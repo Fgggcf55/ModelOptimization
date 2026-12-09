@@ -250,13 +250,16 @@ def verify(indices, points, owners, expected):
         print(f"Edge {key}: {len(ids)-1} shared segments, {same} with same winding")
 
 
-def run(folder, *, round_number=201, cell_builder=None, pole_trims=None):
+def run(folder, *, round_number=201, cell_builder=None, pole_trims=None, layout_change=None):
     folder.mkdir(parents=True, exist_ok=True)
     base, base_owners = product.export_product(folder)
     rings, owners, expected = prepare(base, base_owners, cell_builder, pole_trims)
     repair_isolated_winding(rings, owners, expected)
-    lengths = np.array([len(r) for r in rings])
     points, rows = control_points(rings, owners, expected, base, base_owners, folder / "hull4-def9.fbx")
+    if layout_change is not None:
+        rows, owners = layout_change(points, rows, owners)
+        rings = [points[row] for row in rows]
+    lengths = np.array([len(r) for r in rings])
     verify(rows, points, owners, expected)
     path = folder / f"hull4-r{round_number}-ngons.fbx"
     scene = Scene(folder / "hull4-def9.glb")
@@ -296,6 +299,7 @@ def run(folder, *, round_number=201, cell_builder=None, pole_trims=None):
     product.draw_comparison(folder/f"hull4-r{round_number}-comparison.png", reference, actual,
                             product.measure_faces(actual, owners),
                             product_label=f"ForgeBridge R{round_number} FBX (ngons)")
+    return actual, owners
 
 
 if __name__ == "__main__":

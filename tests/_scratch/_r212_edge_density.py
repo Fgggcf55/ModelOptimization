@@ -97,7 +97,7 @@ def edge_densities(face, trim, *, count_intervals=None, interpolate_spacing=Fals
 
 
 def experiment(folder, *, round_number=212, count_intervals=None, interpolate_spacing=False, adjust_span=None,
-               base_weights=pole_weights, merge_rule=None, order_merged=None, place_cells=None):
+               base_weights=pole_weights, merge_rule=None, order_merged=None, place_cells=None, layout_change=None):
     trims = {face: NativeTrim(face) for face in TARGET}
 
     def build(face):
@@ -111,7 +111,7 @@ def experiment(folder, *, round_number=212, count_intervals=None, interpolate_sp
                            redundant_split=merge_rule(trim, columns) if merge_rule else None, order_merged=order_merged)
         return place_cells(cells, trim, columns) if place_cells else cells
 
-    run(folder, round_number=round_number, cell_builder=build, pole_trims=trims)
+    return run(folder, round_number=round_number, cell_builder=build, pole_trims=trims, layout_change=layout_change)
 
 
 if __name__ == "__main__":
