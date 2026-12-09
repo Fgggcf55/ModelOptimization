@@ -42,7 +42,7 @@ def pole_rays(rings, indices, pole):
     return vectors / np.linalg.norm(vectors, axis=1)[:, None]
 
 
-def inspect(before, after, count, output):
+def inspect(before, after, count, output, labels=("R208", "R209")):
     vertices, polygons = read(ORACLE / "hull4_moi.obj")
     vertices = vertices[:, [0, 2, 1]] * [1, -1, 1]
     owners = json.loads((ORACLE / "moi_owner.json").read_text())["owner"]
@@ -56,7 +56,7 @@ def inspect(before, after, count, output):
         indices = [p for p, owner in zip(polygons, owners, strict=True) if owner + 1 == face]
         ref = [vertices[p] for p in indices]
         ref_dirs = pole_rays(ref, indices, pole)
-        for row, (label, path) in enumerate((("R208", before), ("R209", after))):
+        for row, (label, path) in enumerate(zip(labels, (before, after), strict=True)):
             actual, idx = fbx_face(path, face, count)
             dirs = pole_rays(actual, idx, pole)
             print(f"face {face} {label} inner edges incident at pole: MoI {len(ref_dirs)}, FBX {len(dirs)}")
@@ -91,9 +91,10 @@ def inspect(before, after, count, output):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("r208", type=Path)
-    parser.add_argument("r209", type=Path)
+    parser.add_argument("before", type=Path)
+    parser.add_argument("after", type=Path)
     parser.add_argument("count", type=int, help="polygon count on each target face in both files")
     parser.add_argument("png", type=Path)
+    parser.add_argument("--labels", nargs=2, default=("R208", "R209"))
     args = parser.parse_args()
-    inspect(args.r208, args.r209, args.count, args.png)
+    inspect(args.before, args.after, args.count, args.png, args.labels)

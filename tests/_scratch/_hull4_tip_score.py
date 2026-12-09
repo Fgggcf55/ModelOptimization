@@ -80,10 +80,15 @@ if __name__ == "__main__":
     previous = parser.add_mutually_exclusive_group()
     previous.add_argument("--compare-r207", type=Path, help="compare R207 and R208")
     previous.add_argument("--compare-r208", type=Path, help="compare R208 and R209")
+    previous.add_argument("--compare", type=Path, help="previous FBX with the same face counts")
+    parser.add_argument("--labels", nargs=2, help="before/after round labels with --compare")
     parser.add_argument("--png", type=Path)
     args = parser.parse_args()
-    prior = args.compare_r207 or args.compare_r208
+    if bool(args.compare) != bool(args.labels):
+        parser.error("--compare requires --labels BEFORE AFTER")
+    prior = args.compare_r207 or args.compare_r208 or args.compare
     labels = ("R208", "R209") if args.compare_r208 else ("R207", "R208")
+    labels = args.labels or labels
     if bool(prior) != bool(args.png):
         parser.error("a previous FBX and --png must be supplied together")
     if prior:

@@ -14,7 +14,7 @@ import _r196_trim_grid as grid
 from _r201_seams import run
 
 
-def local_turn(face, *, center_budget=False, direction_weights=None, reclip_domain=None):
+def local_turn(face, *, center_budget=False, direction_weights=None, reclip_domain=None, native_trim=None):
     domain, baseline = grid.candidate(face)
     surface, bounds, *_ = grid.faces[face - 1]
     curves = []
@@ -32,6 +32,8 @@ def local_turn(face, *, center_budget=False, direction_weights=None, reclip_doma
         centers = [(np.asarray(a[:-1]) + a[1:]) / 2 for a in fine_axes]
         budget = sum(domain.covers(Point(u, v)) for u in centers[0] for v in centers[1])
 
+    if native_trim is not None:
+        domain = native_trim.domain
     tolerance = domain.area * 1e-12
 
     @cache
@@ -48,6 +50,8 @@ def local_turn(face, *, center_budget=False, direction_weights=None, reclip_doma
                 if span.is_empty or span.geom_type != "LineString":
                     continue
                 points = np.linspace(span.coords[0], span.coords[-1], 5)
+                if native_trim is not None:
+                    native_trim.limit_normals(points, axis)
                 _, normals = grid.C._surface_points(surface, *points.T, False)
                 dot = np.einsum("ij,ij->i", normals[:-1], normals[1:])
                 cross = np.linalg.norm(np.cross(normals[:-1], normals[1:]), axis=1)
