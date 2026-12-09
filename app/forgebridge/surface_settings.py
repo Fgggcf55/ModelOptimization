@@ -11,6 +11,14 @@ def slider_angle(position):
     return round(12.0 + (3.0 - 12.0) * (2.0 * position - 1.0), 2)
 
 
+def optimization_rule(position=0.5, mode="ngons"):
+    """Settings for a new desktop conversion at this slider position."""
+    rule = {"ratio": position, "mode": mode}
+    if mode == "ngons":
+        rule.update(angle_deg=slider_angle(position), small_mm=0., rough_deg=35.)
+    return rule
+
+
 def angular_limit(angle, rough, minimum, span):
     return max(angle, rough) if minimum > 0 and span < minimum else angle
 

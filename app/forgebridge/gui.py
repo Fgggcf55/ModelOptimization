@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
     QScrollArea, QFrame, QStackedWidget, QAbstractSpinBox, QSizePolicy)
 from .part_tree import PartTree
 from .staged import DEFAULT, available_output, existing_project
-from .surface_settings import slider_angle
+from .surface_settings import optimization_rule, slider_angle
 from .navigation import (DEFAULT_PROFILE, PROFILE_3DSMAX, PROFILE_MAYA,
                          active_profile, nav_hint, normalize_profile, set_active_profile)
 from .preview import Preview
@@ -199,13 +199,13 @@ class Window(QMainWindow):
         self.selection_note=label('勾选要一起处理的部件','muted',True);edit_col.addWidget(self.selection_note)
         row=QHBoxLayout();row.addWidget(label('面数保留比例','field'));row.addStretch()
         self.retain_ratio=QDoubleSpinBox();self.retain_ratio.setObjectName('ratio');self.retain_ratio.setDecimals(2)
-        self.retain_ratio.setRange(.01,1.);self.retain_ratio.setSingleStep(.01);self.retain_ratio.setValue(1.)
+        self.retain_ratio.setRange(.01,1.);self.retain_ratio.setSingleStep(.01);self.retain_ratio.setValue(optimization_rule()['ratio'])
         self.retain_ratio.setAccessibleName('面数保留比例');self.retain_ratio.setButtonSymbols(QAbstractSpinBox.NoButtons)
         self.retain_ratio.setFixedWidth(64);self.retain_ratio.setAlignment(Qt.AlignCenter)
-        self.retain_ratio.setToolTip('1.00 保留基础网格。小零件和边界会影响实际保留面数。')
+        self.retain_ratio.setToolTip('允许多边面按曲面取样密度布线。中点 0.50 对应 12°；实际面数取决于模型。')
         row.addWidget(self.retain_ratio);edit_col.addLayout(row)
         self.rate_slider=QSlider(Qt.Horizontal);self.rate_slider.setAccessibleName('目标保留百分比')
-        self.rate_slider.setRange(1,100);self.rate_slider.setValue(100);self.rate_slider.setPageStep(5)
+        self.rate_slider.setRange(1,100);self.rate_slider.setValue(round(self.retain_ratio.value()*100));self.rate_slider.setPageStep(5)
         edit_col.addWidget(self.rate_slider);self.retain_note=label('','muted',True);self.retain_note.hide()
         self.rate_slider.valueChanged.connect(lambda value:self.retain_ratio.setValue(value/100))
         self.retain_ratio.valueChanged.connect(self._draft_edited)
@@ -213,6 +213,7 @@ class Window(QMainWindow):
         row=QHBoxLayout();self.face_label=label('布线方式','field');row.addWidget(self.face_label)
         self.polygon_mode=QComboBox();self.polygon_mode.setAccessibleName('所选部件的布线方式')
         for title,value in POLYGON_MODES:self.polygon_mode.addItem(title,value)
+        self.polygon_mode.setCurrentIndex(self.polygon_mode.findData(optimization_rule()['mode']))
         row.addWidget(self.polygon_mode,1);edit_col.addLayout(row)
         self.polygon_note=label('','muted',True);edit_col.addWidget(self.polygon_note)
         self.polygon_mode.currentIndexChanged.connect(self.update_polygon_note)
@@ -728,7 +729,7 @@ class Window(QMainWindow):
         rules=self.displayed['rules']
         n=len(chosen)
         if n:
-            values={(r['ratio'],r['mode']) for i in chosen for r in (rules.get(str(i),DEFAULT),)}
+            values={(r['ratio'],r['mode']) for i in chosen for r in (rules.get(str(i),optimization_rule()),)}
             if len(values)==1 and not keep_draft:
                 ratio,mode=next(iter(values))
                 self.updating_controls=True
@@ -750,7 +751,7 @@ class Window(QMainWindow):
 
     def _draft_edited(self,*_):
         if not self.updating_controls and self.tree.checked_nodes and self.displayed:
-            self.draft_touched=any(rule != self.displayed['rules'].get(i,DEFAULT) for i,rule in self._edit_options().items())
+            self.draft_touched=any(rule != self.displayed['rules'].get(i,optimization_rule()) for i,rule in self._edit_options().items())
             self._buttons()
 
     def _buttons(self):
@@ -798,7 +799,9 @@ class Window(QMainWindow):
         value=self.retain_ratio.value()
         mode=self.polygon_mode.currentData()
         self.rate_slider.setValue(round(value*100))
-        if value==1:
+        if mode=='ngons':
+            text=f'多边面密度 {value:.2f} · 新设置的曲面取样角 {slider_angle(value):g}°。'
+        elif value==1:
             text=('100% · 按曲面角度布线，不做额外减面。' if mode in ('quads_triangles','ngons')
                   else '100% · 保留基础网格，不减面。')
         else:
@@ -1003,7 +1006,14 @@ class Window(QMainWindow):
         edits={}
         for i in self.tree.checked_nodes:
             mode=self.polygon_mode.currentData()
-            rule=dict(DEFAULT) if reset else dict(ratio=self.retain_ratio.value(),mode=mode)
+            previous=self.displayed['rules'].get(str(i),{})
+            position=self.retain_ratio.value()
+            if reset:
+                rule=dict(DEFAULT)
+            elif previous.get('ratio')==position and previous.get('mode')==mode:
+                rule=dict(previous)
+            else:
+                rule=optimization_rule(position,mode)
             edits[str(i)]=rule
         return edits
 
