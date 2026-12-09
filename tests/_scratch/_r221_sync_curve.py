@@ -110,7 +110,7 @@ class CurveSync:
 
 
 def run(folder, prior, *, round_number=221, rebuild_face=None, order_quad=None, reposition=None,
-        baseline_positions=None, merge_strips=None, order_new_strip=None, score_faces=(10, 2, 1, 5, 7)):
+        baseline_positions=None, merge_strips=None, order_new_strip=None, reorder_peaks=None, score_faces=(10, 2, 1, 5, 7)):
     sync = CurveSync(7)
     original = {}
 
@@ -167,6 +167,10 @@ def run(folder, prior, *, round_number=221, rebuild_face=None, order_quad=None, 
                 assert any(np.array_equal(np.roll(packed[index], shift), ordered)
                            for shift in range(len(ordered)))
                 packed[index] = ordered
+        if reorder_peaks is not None:
+            original["rings"] = [points[r].copy() for r in packed]
+            original["owners"] = np.asarray(labels)
+            packed = reorder_peaks(points, packed, original["owners"])
         return IndexRows(np.concatenate(packed), np.r_[0, np.cumsum(list(map(len, packed)))]), np.asarray(labels)
 
     actual, owners = experiment(folder, round_number=round_number, count_intervals=intersected_intervals,
@@ -202,6 +206,15 @@ def run(folder, prior, *, round_number=221, rebuild_face=None, order_quad=None, 
             start, = np.flatnonzero(np.linalg.norm(b - a[0], axis=1) < 1e-7)
             np.testing.assert_allclose(a, np.roll(b, -start, axis=0), atol=1e-7, rtol=0)
     changed = sync.faces if rebuild_face is None else {rebuild_face[0]}
+    if reorder_peaks is not None:
+        np.testing.assert_array_equal(original["owners"], owners)
+        for before, after in zip(prior_rows, rows, strict=True):
+            assert len(before) == len(after)
+            if before != after:
+                assert any(np.array_equal(np.roll(before, shift), after) for shift in range(len(before)))
+        changed = {int(o)+1 for o, a, b in zip(owners, prior_rows, rows, strict=True) if a != b}
+        for f in changed:
+            assert boundary_incidence(prior, owners, f) == boundary_incidence(path, owners, f)
     unchanged_before = [r for o,r in zip(original["owners"],prior_rows,strict=True) if o+1 not in changed]
     unchanged_after = [r for o,r in zip(owners,rows,strict=True) if o+1 not in changed]
     assert unchanged_before == unchanged_after
