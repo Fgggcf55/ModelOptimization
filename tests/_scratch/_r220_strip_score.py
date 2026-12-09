@@ -39,8 +39,9 @@ def compare(files, layouts, labels, output, faces=(10, 1, 5, 7), show_vertices=F
         ref_lines = grid.inner_segments(ref, bounds)
         domain = grid.trim_domain(f)
         stations = (np.arange(21) + .5) / 21
-        probes = [s.Value(u,v).Coord() for u in bounds[0]+stations*(bounds[1]-bounds[0])
-                  for v in bounds[2]+stations*(bounds[3]-bounds[2]) if domain.covers(Point(u,v))]
+        uv_probes = [(u,v) for u in bounds[0]+stations*(bounds[1]-bounds[0])
+                     for v in bounds[2]+stations*(bounds[3]-bounds[2]) if domain.covers(Point(u,v))]
+        probes = [s.Value(u,v).Coord() for u,v in uv_probes]
         for path, owners, rings, (tri, poly_ids) in zip(files, labels, layouts, meshes, strict=True):
             group = [ring for ring, o in zip(rings, owners, strict=True) if o+1 == f]
             xyz, inv = np.unique(np.concatenate(group), axis=0, return_inverse=True)
@@ -56,7 +57,8 @@ def compare(files, layouts, labels, output, faces=(10, 1, 5, 7), show_vertices=F
                                                 normal[ok], sq[ok]) for p in probes]
             print(f"{path.stem} face {f}: MoI {len(ref)}, FBX {len(group)}, "
                   f"MoI->FBX {grid.covered(ref_lines, lines):.4%}, FBX->MoI {grid.covered(lines, ref_lines):.4%}, "
-                  f"{len(probes)} CAD samples p95/max {np.percentile(distances,95):.3f}/{max(distances):.3f} mm")
+                  f"{len(probes)} CAD samples p95/max {np.percentile(distances,95):.3f}/{max(distances):.3f} mm, "
+                  f"peak native UV {np.round(uv_probes[int(np.argmax(distances))], 5)}")
         for ax, polys, name, color in zip(axes[row], (ref, actual), ("MoI", "ForgeBridge FBX"),
                                           ("#234e75","#185c50"), strict=True):
             lines = [(np.vstack([poly,poly[0]])-bounds[::2])/(np.asarray(bounds[1::2])-bounds[::2]) for poly in polys]

@@ -21,7 +21,7 @@ from _r213_discrete_edge_intervals import intersected_intervals
 from _r217_sparse_rail import sparse_rail_rule
 from _r218_pole_loop_start import start_at_pole
 from _r219_pole_parameters import place_dividers
-from _r220_boundary_strips import boundary
+from _r220_boundary_strips import boundary, boundary_incidence
 from _r220_strip_score import compare
 
 
@@ -109,26 +109,57 @@ class CurveSync:
         return IndexRows(np.concatenate(output), np.r_[0,np.cumsum(list(map(len,output)))]), owners
 
 
-def run(folder, prior):
+def run(folder, prior, *, round_number=221, rebuild_face=None):
     sync = CurveSync(7)
-    actual, owners = experiment(folder, round_number=221, count_intervals=intersected_intervals,
+    original = {}
+
+    def transform(points, rows, owners):
+        original["owners"] = owners.copy()
+        rows, owners = sync(points, rows, owners)
+        if rebuild_face is None:
+            original["rings"] = sync.prior
+            return rows, owners
+        original["rings"] = [points[r] for r in rows]
+        face, rebuild = rebuild_face
+        chosen = [r for r, o in zip(rows, owners, strict=True) if o + 1 == face]
+        replacement, reason = rebuild(face, chosen, points)
+        print(f"Face {face}: {len(chosen)} -> {len(replacement)}, {reason}")
+        packed, labels = [], []
+        for r, owner in zip(rows, owners, strict=True):
+            group = [r]
+            if owner + 1 == face:
+                group, replacement = replacement, []
+            packed.extend(group)
+            labels.extend([owner] * len(group))
+        return IndexRows(np.concatenate(packed), np.r_[0, np.cumsum(list(map(len, packed)))]), np.asarray(labels)
+
+    actual, owners = experiment(folder, round_number=round_number, count_intervals=intersected_intervals,
                                 interpolate_spacing=True, base_weights=partial(pole_weights, use_opposite_edge=True),
                                 merge_rule=sparse_rail_rule, order_merged=start_at_pole,
-                                place_cells=place_dividers, layout_change=sync)
+                                place_cells=place_dividers, layout_change=transform)
     old = read_back(prior)
-    for ring, expected in zip(old, sync.prior, strict=True):
+    for ring, expected in zip(old, original["rings"], strict=True):
         np.testing.assert_allclose(ring, expected, atol=1e-7, rtol=0)
-    path = folder/"hull4-r221-ngons.fbx"
+    path = folder / f"hull4-r{round_number}-ngons.fbx"
     rows, = FBX(path).polygons()
-    xyz = np.empty((max(map(max,rows))+1,3))
-    for row,ring in zip(rows,actual,strict=True):
+    xyz = np.empty((max(map(max, rows))+1, 3))
+    for row, ring in zip(rows, actual, strict=True):
         xyz[row] = ring
     verify(rows, xyz, owners, sync.expected)
     prior_rows, = FBX(prior).polygons()
-    for owner, before, after in zip(owners, prior_rows, rows, strict=True):
-        if owner+1 not in sync.faces:
-            np.testing.assert_array_equal(before, after)
-    compare((prior,path), (old,actual), (owners,owners), folder/"hull4-r221-seam.png", faces=(10,2,1,5,7), show_vertices=True)
+    changed = sync.faces if rebuild_face is None else {rebuild_face[0]}
+    unchanged_before = [r for o,r in zip(original["owners"],prior_rows,strict=True) if o+1 not in changed]
+    unchanged_after = [r for o,r in zip(owners,rows,strict=True) if o+1 not in changed]
+    assert unchanged_before == unchanged_after
+    if rebuild_face is not None:
+        face = rebuild_face[0]
+        before = boundary_incidence(prior, original["owners"], face)
+        after = boundary_incidence(path, owners, face)
+        assert before is not None and before == after
+        paired = sum(v == (1, 0) for v in after.values())
+        print(f"Face {face} read-back retained {len(after)} boundary segments, {paired} paired")
+    compare((prior,path), (old,actual), (original["owners"],owners), folder/f"hull4-r{round_number}-seam.png",
+            faces=(10,2,1,5,7), show_vertices=True)
 
 
 if __name__ == "__main__":
