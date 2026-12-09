@@ -31,11 +31,11 @@ def monotone_rail(points, rows, key, curve):
     return chain, ts, error
 
 
-def run(prior, output):
+def run(prior, output, *, key=5, round_number=251, score_faces=(8, 2, 7, 1, 10),
+        other_edges=(19, 10, 1, 3, 14, 16, 7)):
     points, rows, owners = load_prior(prior)
     original = points.copy()
     before = [original[row] for row in rows]
-    key = 5
     sync = CurveSync(key)
     edge = TopoDS.Edge_s(grid.edges.FindKey(key))
     curve = BRepAdaptor_Curve(edge)
@@ -53,7 +53,7 @@ def run(prior, output):
     np.testing.assert_array_equal(updated, owners)
     after = [list(row) for row in revised]
     expected = dict(sync.expected)
-    for other in (19, 10, 1, 3, 14, 16, 7):
+    for other in other_edges:
         sides = CurveSync(other).faces
         selected = [r for r,o in zip(after, owners, strict=True) if o+1 == min(sides)]
         chain, *_ = curve_chain(points, selected, TopoDS.Edge_s(grid.edges.FindKey(other)))
@@ -71,9 +71,9 @@ def run(prior, output):
         if owner+1 not in sync.faces:
             np.testing.assert_array_equal(original[old], points[new])
     print(f"{np.count_nonzero(np.linalg.norm(original-points,axis=1)>1e-7)} existing points moved; 0 new points")
-    export_and_compare(output, prior, 251, points, after, owners, before, owners, expected,
-                       score_faces=(8, 2, 7, 1, 10), patch_faces=sorted(sync.faces), error_face=8)
-    path = output / "hull4-r251-ngons.fbx"
+    export_and_compare(output, prior, round_number, points, after, owners, before, owners, expected,
+                       score_faces=score_faces, patch_faces=sorted(sync.faces), error_face=score_faces[0])
+    path = output / f"hull4-r{round_number}-ngons.fbx"
     for f in range(1, len(grid.faces)+1):
         old = boundary_incidence(prior, owners, f)
         new = boundary_incidence(path, owners, f)
