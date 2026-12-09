@@ -29,11 +29,11 @@ def tessellation(path, rings):
             return xyz[data["triangles"]], data["owners"]
 
 
-def compare(files, layouts, labels, output):
+def compare(files, layouts, labels, output, faces=(10, 1, 5, 7), show_vertices=False):
     meshes = [tessellation(p, rings) for p, rings in zip(files, layouts, strict=True)]
-    fig, axes = plt.subplots(4, 2, figsize=(10, 10), layout="constrained")
+    fig, axes = plt.subplots(len(faces), 2, squeeze=False, figsize=(10, 2.5 * len(faces)), layout="constrained")
     fig.suptitle("Hull4 def 9  /  Editable polygon edges  /  Normalized surface coordinates")
-    for row, f in enumerate((10, 1, 5, 7)):
+    for row, f in enumerate(faces):
         s, bounds, *_ = grid.faces[f-1]
         ref = grid.reference(f)
         ref_lines = grid.inner_segments(ref, bounds)
@@ -61,6 +61,9 @@ def compare(files, layouts, labels, output):
                                           ("#234e75","#185c50"), strict=True):
             lines = [(np.vstack([poly,poly[0]])-bounds[::2])/(np.asarray(bounds[1::2])-bounds[::2]) for poly in polys]
             ax.add_collection(LineCollection(lines, colors=color, linewidths=1.15))
+            if show_vertices:
+                uv = np.unique(np.concatenate(lines), axis=0)
+                ax.scatter(*uv.T, s=7, color=color, zorder=3)
             ax.set(xlim=(-.02,1.02),ylim=(-.02,1.02),title=f"{name}  /  Face {f}  /  {len(polys)} polygons")
     fig.savefig(output,dpi=165)
     plt.close(fig)
