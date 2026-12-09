@@ -9,7 +9,7 @@ from _r201_seams import run
 from _r206_local_turn import local_turn
 
 
-def pole_weights(surface, bounds):
+def pole_weights(surface, bounds, *, use_opposite_edge=False):
     limits = (bounds[:2], bounds[2:])
 
     @cache
@@ -32,7 +32,14 @@ def pole_weights(surface, bounds):
         result = np.ones(2)
         for axis, end in poles:
             lo, hi = limits[axis]
-            station = (cell.bounds[axis] + cell.bounds[axis+2]) / 2
+            low, high = cell.bounds[axis], cell.bounds[axis+2]
+            station = (low + high) / 2
+            if use_opposite_edge:
+                # The physical pole cell terminates in one point. Its only
+                # finite transverse side lies opposite that point.
+                pole_bound, opposite = (low, high) if end == lo else (high, low)
+                if abs(pole_bound - end) <= (hi - lo) * 1e-10:
+                    station = opposite
             if (station - (lo + hi) / 2) * (end - (lo + hi) / 2) <= 0:
                 continue
             local = width(axis, station)

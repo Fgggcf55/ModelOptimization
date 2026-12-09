@@ -11,7 +11,8 @@ from _r208_pole_spacing import pole_weights
 from _r210_native_refinement import NativeTrim
 
 
-def edge_densities(face, trim, *, count_intervals=None, interpolate_spacing=False, adjust_span=None):
+def edge_densities(face, trim, *, count_intervals=None, interpolate_spacing=False, adjust_span=None,
+                   base_weights=pole_weights):
     surface, bounds, _, loops, _ = grid.faces[face - 1]
     limits = (bounds[:2], bounds[2:])
     coarse = min(grid.C._axis_count(surface, bounds, axis, grid.policy, 232492)
@@ -50,7 +51,7 @@ def edge_densities(face, trim, *, count_intervals=None, interpolate_spacing=Fals
                 print(face, "pole column", (start, stop), "CAD rail intervals",
                       [len(samples) - 1 for samples, _ in rails])
     assert columns, "No collapsed side with two sampled CAD rails"
-    base_weight = pole_weights(surface, bounds)
+    base_weight = base_weights(surface, bounds)
 
     def weights(cell):
         result = base_weight(cell)
@@ -87,13 +88,15 @@ def edge_densities(face, trim, *, count_intervals=None, interpolate_spacing=Fals
     return weights
 
 
-def experiment(folder, *, round_number=212, count_intervals=None, interpolate_spacing=False, adjust_span=None):
+def experiment(folder, *, round_number=212, count_intervals=None, interpolate_spacing=False, adjust_span=None,
+               base_weights=pole_weights):
     trims = {face: NativeTrim(face) for face in TARGET}
 
     def build(face):
         trim = trims[face]
         density = edge_densities(face, trim, count_intervals=count_intervals,
-                                 interpolate_spacing=interpolate_spacing, adjust_span=adjust_span)
+                                 interpolate_spacing=interpolate_spacing, adjust_span=adjust_span,
+                                 base_weights=base_weights)
         return local_turn(face, center_budget=True, direction_weights=lambda surface, bounds: density,
                           native_trim=trim, probe_boundaries=True)
 
