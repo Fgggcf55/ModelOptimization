@@ -109,7 +109,8 @@ class CurveSync:
         return IndexRows(np.concatenate(output), np.r_[0,np.cumsum(list(map(len,output)))]), owners
 
 
-def run(folder, prior, *, round_number=221, rebuild_face=None, order_quad=None, reposition=None):
+def run(folder, prior, *, round_number=221, rebuild_face=None, order_quad=None, reposition=None,
+        baseline_positions=None, score_faces=(10, 2, 1, 5, 7)):
     sync = CurveSync(7)
     original = {}
 
@@ -137,6 +138,8 @@ def run(folder, prior, *, round_number=221, rebuild_face=None, order_quad=None, 
             for i, (r, owner) in enumerate(zip(packed, labels, strict=True)):
                 if owner + 1 == face and len(r) == 4:
                     packed[i] = order_quad(face, r, points)
+        if baseline_positions is not None:
+            baseline_positions(points, packed, np.asarray(labels), sync)
         if reposition is not None:
             original["rings"] = [points[r].copy() for r in packed]
             original["owners"] = np.asarray(labels)
@@ -177,7 +180,7 @@ def run(folder, prior, *, round_number=221, rebuild_face=None, order_quad=None, 
         paired = sum(v == (1, 0) for v in after.values())
         print(f"Face {face} read-back retained {len(after)} boundary segments, {paired} paired")
     compare((prior,path), (old,actual), (original["owners"],owners), folder/f"hull4-r{round_number}-seam.png",
-            faces=(10,2,1,5,7), show_vertices=True)
+            faces=score_faces, show_vertices=True)
     return actual, owners
 
 
