@@ -14,10 +14,9 @@ from _r249_native_strip_spacing import cut_stations
 from _r257_cap_stations import normal_profiles
 
 
-def angular_stations(surface,bounds):
-    us=np.linspace(*bounds[:2],513)
-    turns=normal_profiles(surface,bounds,us)
-    stops=[0,len(us)-1]
+def refined_indices(us,turns,roots):
+    assert roots>0 and (len(us)-1)%roots==0
+    stops=list(range(0,len(us),(len(us)-1)//roots))
     while True:
         costs=[max(turns[:,b]-turns[:,a]) for a,b in zip(stops,stops[1:])]
         index=int(np.argmax(costs))
@@ -26,6 +25,13 @@ def angular_stations(surface,bounds):
         a,b=stops[index:index+2]
         assert b-a>=2
         stops.insert(index+1,(a+b)//2)
+    return stops
+
+
+def angular_stations(surface,bounds):
+    us=np.linspace(*bounds[:2],513)
+    turns=normal_profiles(surface,bounds,us)
+    stops=refined_indices(us,turns,roots=1)
     print("Integrated profile turns",turns[:,-1].round(3),"native intervals",len(stops)-1,
           "interior stations",us[stops[1:-1]].round(6))
     return us[stops[1:-1]]
