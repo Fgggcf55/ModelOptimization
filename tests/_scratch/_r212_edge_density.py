@@ -11,7 +11,7 @@ from _r208_pole_spacing import pole_weights
 from _r210_native_refinement import NativeTrim
 
 
-def edge_densities(face, trim, *, count_intervals=None, interpolate_spacing=False):
+def edge_densities(face, trim, *, count_intervals=None, interpolate_spacing=False, adjust_span=None):
     surface, bounds, _, loops, _ = grid.faces[face - 1]
     limits = (bounds[:2], bounds[2:])
     coarse = min(grid.C._axis_count(surface, bounds, axis, grid.policy, 232492)
@@ -62,12 +62,16 @@ def edge_densities(face, trim, *, count_intervals=None, interpolate_spacing=Fals
             # Fractional rail indices measure how many existing CAD edge
             # intervals this cell spans, even when a corner is between samples.
             spans = []
-            for samples, indices in rails:
+            for side, (samples, indices) in zip(limits[1 - axis], rails, strict=True):
                 if count_intervals is None:
                     left, right = np.interp([low, high], samples, indices)
                     spans.append(right - left)
                 else:
-                    spans.append(count_intervals(samples, low, high))
+                    span = count_intervals(samples, low, high)
+                    if adjust_span is not None:
+                        left, right = np.interp([low, high], samples, indices)
+                        span = adjust_span(surface, box, axis, side, span, right - left)
+                    spans.append(span)
             cross = 1 - axis
             station = (box[cross] + box[cross + 2]) / 2
             if interpolate_spacing:
@@ -83,13 +87,13 @@ def edge_densities(face, trim, *, count_intervals=None, interpolate_spacing=Fals
     return weights
 
 
-def experiment(folder, *, round_number=212, count_intervals=None, interpolate_spacing=False):
+def experiment(folder, *, round_number=212, count_intervals=None, interpolate_spacing=False, adjust_span=None):
     trims = {face: NativeTrim(face) for face in TARGET}
 
     def build(face):
         trim = trims[face]
         density = edge_densities(face, trim, count_intervals=count_intervals,
-                                 interpolate_spacing=interpolate_spacing)
+                                 interpolate_spacing=interpolate_spacing, adjust_span=adjust_span)
         return local_turn(face, center_budget=True, direction_weights=lambda surface, bounds: density,
                           native_trim=trim, probe_boundaries=True)
 
