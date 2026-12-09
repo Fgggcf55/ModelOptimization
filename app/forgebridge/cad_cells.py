@@ -447,8 +447,9 @@ _BAND_THIN = int(float(os.environ.get("FB_BAND_THIN", "2") or 0))
 # The low side is walked from t1 back to t0, so the corner belongs before those points;
 # the old order doubled back across the row.  Trim bands have curved sides and lose
 # area that way (21 -8%, 29 -13%), while a straight grid band's old order is already
-# right.  0 = off, 1 = trim bands only, 2 = every band.
-_BAND_CLOSE = int(float(os.environ.get("FB_BAND_CLOSE", "0") or 0))
+# right.  0 = off, 1 = trim bands only, 2 = every band.  On by default since round 189:
+# 4/5, 21 and 29 then carry the source mesh's own areas (0.0994 / 0.5110 / 0.5110).
+_BAND_CLOSE = int(float(os.environ.get("FB_BAND_CLOSE", "1") or 0))
 
 # A band that breaks the part must not cost the part: the first failed attempt retries
 # the same angular step with these set, before the step is refined (round 168).
@@ -464,9 +465,13 @@ _ROWS_BY_PARAM = int(float(os.environ.get("FB_ROWS_BY_PARAM", "0") or 0))
 _BAND_BY_CHAINS = int(float(os.environ.get("FB_BAND_BY_CHAINS", "1") or 0))
 
 # How far the surface may leave a one-row band's chord before the band is refused, in
-# millimetres.  The default mesh's own worst excursion is 14.5 mm, so six keeps the
-# band to faces whose one-row paving is no worse than the grid it replaces.
-_BAND_SAG_MM = float(os.environ.get("FB_BAND_SAG_MM", "20.0") or 0.0)
+# millimetres.  The default mesh's own worst excursion is 14.5 mm, so ten keeps the
+# band to faces whose one-row paving is no worse than the grid it replaces.  Round 189
+# measured the difference: at 20 mm faces 26/28 keep a 1-row band and the part's max
+# deviation is 37.517 mm, the by-area p90 23.158; at 10 mm they fall back to the 2x15
+# grid and the same part reads max 14.470 / by-area 3.117-10.174-13.221, with the area
+# 61.37 (gate 2 +0.03%) instead of 61.63 (+0.46%).
+_BAND_SAG_MM = float(os.environ.get("FB_BAND_SAG_MM", "10.0") or 0.0)
 
 
 def _parse_row_counts(text):
