@@ -15,7 +15,7 @@ from _r201_seams import run
 
 
 def local_turn(face, *, center_budget=False, direction_weights=None, reclip_domain=None, native_trim=None,
-               probe_boundaries=False, redundant_split=None):
+               probe_boundaries=False, redundant_split=None, order_merged=None):
     domain, baseline = grid.candidate(face)
     surface, bounds, *_ = grid.faces[face - 1]
     curves = []
@@ -112,11 +112,13 @@ def local_turn(face, *, center_budget=False, direction_weights=None, reclip_doma
             terminal_merges.append((key, cell, child_keys))
     # Merge only siblings that were both leaves when refinement finished.
     final_keys = set(leaves)
+    merged_cells = []
     for key, cell, child_keys in terminal_merges:
         if final_keys.issuperset(child_keys):
             for child in child_keys:
                 del leaves[child]
             leaves[key] = cell
+            merged_cells.append(cell)
     if reclip_domain is not None:
         # Keep every accepted R208 split. Only reclip leaf rectangles meeting
         # the changed part of the trim, so fine cells away from the pole agree.
@@ -134,6 +136,12 @@ def local_turn(face, *, center_budget=False, direction_weights=None, reclip_doma
     assert len(cells) == len(leaves)
     assert union_all(cells).symmetric_difference(domain).area < 100 * tolerance
     assert abs(sum(cell.area for cell in cells) - domain.area) < 100 * tolerance
+    if order_merged is not None:
+        # Polygonization inserts adjacent T-junctions into the surviving rings.
+        # Match the region, not the pre-polygonization sequence of vertices.
+        for merged in merged_cells:
+            index, = [i for i, polygon in enumerate(cells) if polygon.equals(merged)]
+            cells[index] = order_merged(cells[index], native_trim, grid.faces[face - 1][2])
     print(face, "base axis intervals", coarse, "polygons", len(cells), "cap", budget)
     return cells
 

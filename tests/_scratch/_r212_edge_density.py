@@ -97,7 +97,7 @@ def edge_densities(face, trim, *, count_intervals=None, interpolate_spacing=Fals
 
 
 def experiment(folder, *, round_number=212, count_intervals=None, interpolate_spacing=False, adjust_span=None,
-               base_weights=pole_weights, merge_rule=None):
+               base_weights=pole_weights, merge_rule=None, order_merged=None):
     trims = {face: NativeTrim(face) for face in TARGET}
 
     def build(face):
@@ -108,7 +108,7 @@ def experiment(folder, *, round_number=212, count_intervals=None, interpolate_sp
                                  base_weights=base_weights, columns=columns)
         return local_turn(face, center_budget=True, direction_weights=lambda surface, bounds: density,
                           native_trim=trim, probe_boundaries=True,
-                          redundant_split=merge_rule(trim, columns) if merge_rule else None)
+                          redundant_split=merge_rule(trim, columns) if merge_rule else None, order_merged=order_merged)
 
     run(folder, round_number=round_number, cell_builder=build, pole_trims=trims)
 
