@@ -370,6 +370,8 @@ class _Canvas(QOpenGLWidget):
             if mode != NONE:
                 owner.nav_mode = mode
                 owner.nav_button = event.button()
+                if mode == ORBIT:
+                    owner.retarget_orbit()
                 if mode == LOOK:
                     owner.begin_look(self, event.position())
             event.accept()
@@ -730,6 +732,25 @@ class Preview(QWidget):
         if self.geometry is not None:
             self._frame(*np.asarray(self.geometry.summary['bounds_m']))
             self.update()
+
+    def retarget_orbit(self):
+        """Orbit around the selection, like Max; with none, around the whole scene."""
+        bounds = self.selection_bounds()
+        if bounds is None and self.geometry is not None:
+            b = np.asarray(self.geometry.summary['bounds_m'], float)
+            bounds = (b[:3], b[3:])
+        if bounds is None:
+            return
+        center = (np.asarray(bounds[0], float) + np.asarray(bounds[1], float)) * 0.5
+        eye = np.asarray(self.nav.eye(), float)
+        offset = eye - center
+        distance = float(np.linalg.norm(offset))
+        if distance <= 1e-9:
+            return
+        self.nav.pivot = center
+        self.nav.distance = distance
+        self.nav._clamp_distance()
+        self.nav.set_back(offset / distance)
 
     def _frame(self, low, high, *, margin=1.15):
         self.nav.frame_all(low, high, margin=margin)

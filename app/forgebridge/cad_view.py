@@ -402,7 +402,13 @@ class CadView(QWidget):
         mesh=bool(self.visuals[i][0])
         wire=self.mode=='网格'
         overlay=self.mode=='网格＋实体'
-        obj.Attributes().SetFaceBoundaryDraw(overlay and not mesh)
+        boundary=bool(overlay and not mesh)
+        # A presentation built with the old boundary flag keeps its edge primitive
+        # through SetDisplayMode + Redisplay, so switching 网格＋实体 -> 实体 left the
+        # CAD wireframe stuck on the solid; remember whether this call flips it and
+        # rebuild the presentation in that case.
+        boundary_changed=bool(obj.Attributes().FaceBoundaryDraw())!=boundary
+        obj.Attributes().SetFaceBoundaryDraw(boundary)
         mode=0 if wire else 1
         if mesh:
             # Empty B-rep face boundaries are drawn separately from the exact FBX polygon edges.
@@ -410,9 +416,10 @@ class CadView(QWidget):
                 self._edge_lines(i)[0].Display()
             elif i in self.lines:
                 self.lines[i][0].Erase()
-        if initial or not self.context.IsDisplayed(obj):
+        if initial or boundary_changed or not self.context.IsDisplayed(obj):
             # After Erase() only Display() brings the presentation back;
-            # Redisplay() on an erased object is a no-op.
+            # Redisplay() on an erased object is a no-op.  Display() also rebuilds
+            # the primitive set, which is what a changed boundary flag needs.
             self.context.Display(obj,mode,0,False)
         else:
             self.context.SetDisplayMode(obj,mode,False)
@@ -595,6 +602,33 @@ class CadView(QWidget):
         self.view.ZFitAll()
         self._redraw()
 
+    def _retarget_orbit(self):
+        """Orbit around the selection, like Max; with none, around the assembly.
+
+        The camera keeps its position: the offset to the new centre becomes the new
+        orbit radius and its direction, so the first drag starts from exactly the
+        view the user had.  The selected part then stays put while the rest swings,
+        which is the whole point of Max's selection-centred orbit.
+        """
+        box = self._bounds() if self.selection else self._all_bounds()
+        if box.IsVoid():
+            box = self._all_bounds()
+        if box.IsVoid():
+            return
+        vals = box.Get()
+        center = np.array([(vals[0] + vals[3]) * 0.5,
+                           (vals[1] + vals[4]) * 0.5,
+                           (vals[2] + vals[5]) * 0.5], float)
+        eye = np.asarray(self.nav.eye(), float)
+        offset = eye - center
+        distance = float(np.linalg.norm(offset))
+        if distance <= 1e-9:
+            return
+        self.nav.pivot = center
+        self.nav.distance = distance
+        self.nav._clamp_distance()
+        self.nav.set_back(offset / distance)
+
     def focus_selection(self):
         if not self.view or not self.selection:
             return
@@ -640,6 +674,8 @@ class CadView(QWidget):
         if mode!=NONE and self.view:
             self.nav_mode=mode
             self.nav_button=event.button()
+            if mode==ORBIT:
+                self._retarget_orbit()
             if mode==LOOK:
                 self._begin_look(event.position())
             event.accept()

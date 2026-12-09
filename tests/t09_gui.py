@@ -106,6 +106,20 @@ def main():
     S.note("view", {"cad_view": w.cad_view is not None, "view_error": w.view_error})
     S.eq("load.status_busy_cleared", w.is_busy, False)
 
+    # Display modes must cycle without error, and 网格＋实体 -> 实体 must rebuild the
+    # CAD presentation (round 193: the old boundary flag used to leave the wireframe
+    # stuck on the solid).  This cannot see the pixels, but it walks the path; a
+    # headless box without a native view skips it instead of failing.
+    view = getattr(w.cad_view, "view", None) if w.cad_view is not None else None
+    if view is not None:
+        w.view_error = None
+        for mode in ("网格＋实体", "实体", "网格", "实体"):
+            w.display_mode.setCurrentText(mode)
+            app.processEvents()
+        S.check("display.mode_cycle", w.view_error is None, w.view_error)
+    else:
+        S.finding("P4", "本机没有原生 CAD 视口，跳过显示模式循环", w.view_error)
+
     # the metrics card must sit flush with the scene-tree card
     from PySide6.QtWidgets import QFrame as _QFrame
 
