@@ -1,9 +1,9 @@
-"""Godot-style 3D viewport navigation, shared by both viewports.
+"""3D viewport navigation, shared by both viewports.
 
-Mirrors the Godot 4 Scene view camera (see the handover spec
-`godot-scene-camera-spec.md`): orbit on middle drag, pan on Shift+middle,
-zoom on Ctrl+middle or the wheel, free look while the right button is held,
-F to frame the selection.
+Two selectable habits (Profile A = 3ds Max, Profile B = Maya) share one command set;
+only the bindings differ.  The camera model itself follows the Godot 4 Scene view
+camera (see the handover spec `godot-scene-camera-spec.md`): orbit, pan, zoom, a
+free look while the right button is held, and F to frame the selection.
 
 Two deliberate adaptations for a CAD world measured in millimetres:
 
@@ -25,6 +25,41 @@ import math
 import numpy as np
 
 NONE, ORBIT, PAN, ZOOM, LOOK = "none", "orbit", "pan", "zoom", "look"
+
+# Two viewport habits, switched from the CAD assembly toolbar.  The command names are
+# the same in both; only the mouse/key bindings differ, so nothing is decided inside a
+# key handler beyond "which profile is active".
+PROFILE_3DSMAX = "3dsmax"
+PROFILE_MAYA = "maya"
+DEFAULT_PROFILE = PROFILE_3DSMAX
+PROFILE_LABELS = {PROFILE_3DSMAX: "3ds Max", PROFILE_MAYA: "Maya"}
+PROFILES = (PROFILE_3DSMAX, PROFILE_MAYA)
+
+
+def normalize_profile(value):
+    return PROFILE_MAYA if str(value or "").strip().lower() == PROFILE_MAYA else PROFILE_3DSMAX
+
+
+_ACTIVE = DEFAULT_PROFILE
+
+
+def active_profile():
+    return _ACTIVE
+
+
+def set_active_profile(value):
+    """Switch the viewport habit; the next mouse press and key use it immediately."""
+    global _ACTIVE
+    _ACTIVE = normalize_profile(value)
+    return _ACTIVE
+
+
+def nav_hint(profile=None):
+    """One-line mouse hint for the given (or active) profile."""
+    if (normalize_profile(profile) if profile is not None else _ACTIVE) == PROFILE_MAYA:
+        return "Alt+左键环绕 · Alt+中键平移 · Alt+右键或滚轮缩放 · 右键拖拽自由环视"
+    return "中键平移 · Alt+中键环绕 · Ctrl+Alt+中键或滚轮缩放 · 右键拖拽自由环视"
+
 
 DEFAULTS = dict(
     orbit_sensitivity=0.25,      # degrees per pixel
@@ -234,14 +269,33 @@ class Navigator:
         }
 
 
-def mode_for_mouse(button, *, shift=False, ctrl=False, middle=None, right=None):
-    """Map a press to a navigation mode, decided once on press (spec rule 1)."""
-    if middle is not None and button == middle:
-        if ctrl:
-            return ZOOM
-        if shift:
+def mode_for_mouse(button, *, shift=False, ctrl=False, alt=False, middle=None,
+                   left=None, right=None, profile=None):
+    """Map a press to a navigation mode, decided once on press (spec rule 1).
+
+    Profile A (3ds Max): middle drag pans, Alt+middle orbits, Ctrl+Alt+middle
+    dollies, the wheel zooms.  Profile B (Maya): Alt+left orbits, Alt+middle pans,
+    Alt+right dollies, the wheel zooms.  Right drag is this viewer's own free look
+    in both profiles -- neither habit spends the plain right button on navigation,
+    so it collides with no menu.  A profile never falls through to the other one:
+    F/T/Z and the middle/right buttons mean exactly one thing at a time.
+    """
+    if (normalize_profile(profile) if profile is not None else _ACTIVE) == PROFILE_MAYA:
+        if alt and left is not None and button == left:
+            return ORBIT
+        if alt and middle is not None and button == middle:
             return PAN
-        return ORBIT
+        if alt and right is not None and button == right:
+            return ZOOM                      # dolly, same state as the wheel
+        if right is not None and button == right:
+            return LOOK
+        return NONE
+    if middle is not None and button == middle:
+        if ctrl and alt:
+            return ZOOM                      # dolly
+        if alt:
+            return ORBIT
+        return PAN
     if right is not None and button == right:
         return LOOK
     return NONE

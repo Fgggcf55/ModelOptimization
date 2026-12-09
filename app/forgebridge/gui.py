@@ -19,6 +19,8 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, 
 from .part_tree import PartTree
 from .staged import DEFAULT, available_output, existing_project
 from .surface_settings import slider_angle
+from .navigation import (DEFAULT_PROFILE, PROFILE_3DSMAX, PROFILE_MAYA,
+                         active_profile, nav_hint, normalize_profile, set_active_profile)
 from .preview import Preview
 from .workspace_ui import (STYLE, PRODUCT_NAME, apply_theme, dark_palette, product_icon,
                            label, button, rule, Segments, BrandMark, EmptyView)
@@ -121,6 +123,7 @@ class Window(QMainWindow):
         header.addStretch();layout.addLayout(header)
         body=QHBoxLayout();body.setSpacing(14);layout.addLayout(body,1)
         self._build_controls(body);self._build_view(body)
+        self._load_nav_profile()
         self._install_shortcuts()
         self.log=SessionLog()
         foot=QHBoxLayout();self.status=label('等待选择模型','muted');self.status.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
@@ -234,14 +237,19 @@ class Window(QMainWindow):
         box=QVBoxLayout(frame);box.setContentsMargins(11,10,11,10);box.setSpacing(8)
         bar=QHBoxLayout();self.preview_title=label('三维预览','section');bar.addWidget(self.preview_title);bar.addStretch()
         legend=label('<span style="color:#22844b">●</span> 选中&nbsp;&nbsp;&nbsp;<span style="color:#cc7026">●</span> 已减面','muted')
-        nav_hint = ('中键拖动旋转 · Shift+中键平移 · Ctrl+中键或滚轮缩放\n'
-                    '按住右键自由视角：W/S 推进拉远，A/D 平移，Q/E 上下，Shift 加速、Alt 减速\n'
-                    '单击选择（Ctrl 增减、Shift 追加）· Ctrl+A 全选 · Ctrl+Z 撤回 · F 前视图 · T 顶视图 · Z 聚焦 · Home 复位 · 7 面数 · Esc 清空选择')
-        legend.setToolTip(nav_hint)
+        self.legend=legend
+        legend.setToolTip(nav_hint())
         bar.addWidget(legend)
+        # Operation habit: 3ds Max by default, click to switch to Maya and back.
+        # The command set is the same in both -- only the bindings change -- and the
+        # switch takes effect on the next mouse press or key (see navigation.py).
+        self.nav_profile_btn=button('操作：3ds Max',self._toggle_nav_profile,'toggleChip')
+        self.nav_profile_btn.setCheckable(True)
+        self.nav_profile_btn.setToolTip('视口操作习惯：3ds Max（中键平移 / Alt+中键旋转）↔ Maya（Alt+左键旋转 / Alt+中键平移）。点击切换，立即生效。')
+        bar.addWidget(self.nav_profile_btn)
         self.display_mode=QComboBox();self.display_mode.addItems(['实体','网格','网格＋实体'])
         self.display_mode.setAccessibleName('可视化方式')
-        self.display_mode.setToolTip('CAD 显示原始边界，已转换部件显示网格布线\n' + nav_hint)
+        self.display_mode.setToolTip('CAD 显示原始边界，已转换部件显示网格布线\n' + nav_hint())
         self.display_mode.currentTextChanged.connect(self._display_mode)
         self.reset_btn=button('复位',lambda:self._viewer().reset(),'textButton')
         self.focus_btn=button('聚焦',lambda:self._viewer().focus_selection(),'textButton')
@@ -286,6 +294,64 @@ class Window(QMainWindow):
 
     def _viewer(self):
         return self.cad_view if self.cad_view is not None and self.stack.currentWidget() is self.cad_view else self.preview
+
+    # -- operation habit (3ds Max / Maya) -----------------------------------
+    def _nav_tooltip(self):
+        """Mouse + key hint for the active profile; also used on the display combo."""
+        maya = active_profile() == PROFILE_MAYA
+        keys = ('F 框显选中 · A 框显全部 · Z 留给 Maya 编辑撤销（本软件无）'
+                if maya else 'F 前视图 · T 顶视图 · Z 聚焦')
+        return (nav_hint() + '\n'
+                '按住右键自由视角：W/S 推进拉远，A/D 平移，Q/E 上下，Shift 加速、Alt 减速\n'
+                '单击选择（Ctrl 增减、Shift 追加）· Ctrl+A 全选 · Ctrl+Z 撤回 · '
+                + keys + ' · Home 复位 · 7 面数 · Esc 清空选择')
+
+    def _toggle_nav_profile(self, checked):
+        set_active_profile(PROFILE_MAYA if checked else PROFILE_3DSMAX)
+        self._apply_nav_profile(notify=True)
+        self._save_nav_profile()
+
+    def _apply_nav_profile(self, profile=None, notify=False):
+        profile = set_active_profile(profile or active_profile())
+        maya = profile == PROFILE_MAYA
+        self.nav_profile_btn.blockSignals(True)
+        self.nav_profile_btn.setChecked(maya)
+        self.nav_profile_btn.blockSignals(False)
+        self.nav_profile_btn.setText('操作：Maya' if maya else '操作：3ds Max')
+        text = self._nav_tooltip()
+        self.legend.setToolTip(text)
+        self.display_mode.setToolTip('CAD 显示原始边界，已转换部件显示网格布线\n' + text)
+        if notify:
+            self.status.setText('视口操作习惯已切换为 ' + ('Maya' if maya else '3ds Max'))
+
+    def _load_nav_profile(self):
+        profile = DEFAULT_PROFILE
+        try:
+            from .cad_workspace import home
+            path = home() / 'preferences.json'
+            if path.is_file():
+                data = json.loads(path.read_text('utf-8')) or {}
+                profile = normalize_profile(data.get('navigation_profile'))
+        except (OSError, ValueError):
+            profile = DEFAULT_PROFILE
+        self._apply_nav_profile(profile)
+
+    def _save_nav_profile(self):
+        try:
+            from .cad_workspace import home
+            path = home() / 'preferences.json'
+            path.parent.mkdir(parents=True, exist_ok=True)
+            data = {}
+            if path.is_file():
+                try:
+                    data = json.loads(path.read_text('utf-8')) or {}
+                except ValueError:
+                    data = {}
+            data['navigation_profile'] = active_profile()
+            path.write_text(json.dumps(data, ensure_ascii=False, indent=2), 'utf-8')
+        except OSError:
+            pass
+
 
     def _raise_view_stats(self):
         if self.view_stats.isVisible():

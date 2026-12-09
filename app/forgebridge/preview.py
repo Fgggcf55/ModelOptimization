@@ -18,7 +18,8 @@ from PySide6.QtGui import (QGuiApplication, QMatrix4x4, QOffscreenSurface, QOpen
 from PySide6.QtOpenGL import QOpenGLBuffer, QOpenGLShader, QOpenGLShaderProgram
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QWidget, QLabel, QVBoxLayout, QApplication
-from .navigation import LOOK, NONE, ORBIT, PAN, ZOOM, Navigator, mode_for_mouse
+from .navigation import (LOOK, NONE, ORBIT, PAN, PROFILE_MAYA, ZOOM, Navigator,
+                         active_profile, mode_for_mouse)
 from .preview_geometry import load_geometry
 from .viewport_pick import pick_node
 
@@ -363,7 +364,9 @@ class _Canvas(QOpenGLWidget):
             mods = event.modifiers()
             mode = mode_for_mouse(event.button(), shift=bool(mods & Qt.ShiftModifier),
                                   ctrl=bool(mods & Qt.ControlModifier),
-                                  middle=Qt.MiddleButton, right=Qt.RightButton)
+                                  alt=bool(mods & Qt.AltModifier),
+                                  left=Qt.LeftButton, middle=Qt.MiddleButton,
+                                  right=Qt.RightButton)
             if mode != NONE:
                 owner.nav_mode = mode
                 owner.nav_button = event.button()
@@ -453,17 +456,36 @@ class _Canvas(QOpenGLWidget):
         owner = self.owner
         key = event.key()
         text = event.text().lower()
-        if key == Qt.Key_F and not event.modifiers():
-            owner.set_axis_view('front')
-            event.accept()
-            return
-        if key == Qt.Key_T and not event.modifiers():
-            owner.set_axis_view('top')
-            event.accept()
-            return
-        if key == Qt.Key_Z:
-            owner.focus_selection()
-        elif key == Qt.Key_Home:
+        maya = active_profile() == PROFILE_MAYA
+        if maya:
+            # Maya habit: F frames the selection, A frames all, Z is its edit undo
+            # (this viewer has no edit undo, so Z does nothing here).
+            if key == Qt.Key_F and not event.modifiers():
+                owner.focus_selection()
+                event.accept()
+                return
+            if key == Qt.Key_A and not event.modifiers() and owner.nav_mode != LOOK:
+                owner.frame_all()
+                event.accept()
+                return
+            if key == Qt.Key_Z:
+                event.accept()
+                return
+        else:
+            # 3ds Max habit: F/T are axis views, Z frames the selection.
+            if key == Qt.Key_F and not event.modifiers():
+                owner.set_axis_view('front')
+                event.accept()
+                return
+            if key == Qt.Key_T and not event.modifiers():
+                owner.set_axis_view('top')
+                event.accept()
+                return
+            if key == Qt.Key_Z:
+                owner.focus_selection()
+                event.accept()
+                return
+        if key == Qt.Key_Home:
             owner.reset()
         elif key == Qt.Key_Escape:
             owner.end_navigation(self)
@@ -702,6 +724,12 @@ class Preview(QWidget):
         else:
             self.nav.frame((0, 0, 0), 1.0)
         self.update()
+
+    def frame_all(self):
+        """Fit everything without changing the viewing angle (Maya's A)."""
+        if self.geometry is not None:
+            self._frame(*np.asarray(self.geometry.summary['bounds_m']))
+            self.update()
 
     def _frame(self, low, high, *, margin=1.15):
         self.nav.frame_all(low, high, margin=margin)

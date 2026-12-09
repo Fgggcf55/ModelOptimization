@@ -40,7 +40,8 @@ def _keep_until_exit(*objects):
         if obj is not None:
             incref(id(obj))
 from .cad_source import read_definition, styled_definition
-from .navigation import (LOOK, NONE, ORBIT, PAN, ZOOM, Navigator, mode_for_mouse)
+from .navigation import (LOOK, NONE, ORBIT, PAN, PROFILE_MAYA, ZOOM, Navigator,
+                         active_profile, mode_for_mouse)
 from .preview_geometry import load_geometry
 
 
@@ -581,6 +582,19 @@ class CadView(QWidget):
             self.view.ZFitAll()
             self._redraw()
 
+    def frame_all(self):
+        """Fit the whole assembly without changing the viewing angle (Maya's A)."""
+        if not self.view:
+            return
+        box = self._all_bounds()
+        if box.IsVoid():
+            return
+        vals = box.Get()
+        self.nav.frame_all(vals[:3], vals[3:], margin=1.15)
+        self._apply_camera()
+        self.view.ZFitAll()
+        self._redraw()
+
     def focus_selection(self):
         if not self.view or not self.selection:
             return
@@ -621,7 +635,8 @@ class CadView(QWidget):
         mods=event.modifiers()
         mode=mode_for_mouse(event.button(),shift=bool(mods&Qt.ShiftModifier),
                             ctrl=bool(mods&Qt.ControlModifier),
-                            middle=Qt.MiddleButton,right=Qt.RightButton)
+                            alt=bool(mods&Qt.AltModifier),
+                            left=Qt.LeftButton,middle=Qt.MiddleButton,right=Qt.RightButton)
         if mode!=NONE and self.view:
             self.nav_mode=mode
             self.nav_button=event.button()
@@ -706,17 +721,36 @@ class CadView(QWidget):
     def keyPressEvent(self,event):
         key=event.key()
         text=event.text().lower()
-        if key==Qt.Key_F and not event.modifiers():
-            self.set_axis_view('front')
-            event.accept()
-            return
-        if key==Qt.Key_T and not event.modifiers():
-            self.set_axis_view('top')
-            event.accept()
-            return
-        if key==Qt.Key_Z:
-            self.focus_selection()
-        elif key==Qt.Key_Home:
+        maya = active_profile() == PROFILE_MAYA
+        if maya:
+            # Maya habit: F frames the selection, A frames all, Z is its edit undo
+            # (this viewer has no edit undo, so Z does nothing here).
+            if key==Qt.Key_F and not event.modifiers():
+                self.focus_selection()
+                event.accept()
+                return
+            if key==Qt.Key_A and not event.modifiers() and self.nav_mode!=LOOK:
+                self.frame_all()
+                event.accept()
+                return
+            if key==Qt.Key_Z:
+                event.accept()
+                return
+        else:
+            # 3ds Max habit: F/T are axis views, Z frames the selection.
+            if key==Qt.Key_F and not event.modifiers():
+                self.set_axis_view('front')
+                event.accept()
+                return
+            if key==Qt.Key_T and not event.modifiers():
+                self.set_axis_view('top')
+                event.accept()
+                return
+            if key==Qt.Key_Z:
+                self.focus_selection()
+                event.accept()
+                return
+        if key==Qt.Key_Home:
             self.reset()
         elif key==Qt.Key_Escape:
             self._stop_navigation()
