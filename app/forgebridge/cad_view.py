@@ -697,6 +697,20 @@ class CadView(QWidget):
                 self._look_dirty=True
             return
         if self.nav_mode!=NONE:
+            # Max lets you press Alt *during* a middle drag to turn the pan into an
+            # orbit (and release it to come back).  Re-read the modifiers on every
+            # move: the mode is no longer fixed at press time.
+            if self.nav_mode in (PAN,ORBIT,ZOOM) and self.nav_button is not None:
+                mods=event.modifiers()
+                live=mode_for_mouse(self.nav_button,
+                                    shift=bool(mods&Qt.ShiftModifier),
+                                    ctrl=bool(mods&Qt.ControlModifier),
+                                    alt=bool(mods&Qt.AltModifier),
+                                    left=Qt.LeftButton,middle=Qt.MiddleButton,right=Qt.RightButton)
+                if live in (PAN,ORBIT,ZOOM) and live!=self.nav_mode:
+                    self.nav_mode=live
+                    if live==ORBIT:
+                        self._retarget_orbit()
             if self.last_pos is None:
                 self.last_pos=pos
             dx=pos.x()-self.last_pos.x()

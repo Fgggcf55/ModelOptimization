@@ -395,6 +395,20 @@ class _Canvas(QOpenGLWidget):
                 # the 16 ms look tick repaints; see cad_view for the same rule
             return
         if owner.nav_mode != NONE:
+            # Max lets you press Alt *during* a middle drag to turn the pan into an
+            # orbit (and release it to come back); re-read the modifiers per move.
+            if owner.nav_mode in (PAN, ORBIT, ZOOM) and owner.nav_button is not None:
+                mods = event.modifiers()
+                live = mode_for_mouse(owner.nav_button,
+                                      shift=bool(mods & Qt.ShiftModifier),
+                                      ctrl=bool(mods & Qt.ControlModifier),
+                                      alt=bool(mods & Qt.AltModifier),
+                                      left=Qt.LeftButton, middle=Qt.MiddleButton,
+                                      right=Qt.RightButton)
+                if live in (PAN, ORBIT, ZOOM) and live != owner.nav_mode:
+                    owner.nav_mode = live
+                    if live == ORBIT:
+                        owner.retarget_orbit()
             if owner.last_pos is None:
                 owner.last_pos = event.position()
             pos = event.position()

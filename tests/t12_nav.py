@@ -268,9 +268,9 @@ def part_b(app):
         canvas.mousePressEvent(event)
         return event
 
-    def move(pos, buttons):
+    def move(pos, buttons, mods=Qt.NoModifier):
         event = QMouseEvent(QEvent.MouseMove, QPointF(*pos), QPointF(*pos),
-                            Qt.NoButton, buttons, Qt.NoModifier)
+                            Qt.NoButton, buttons, mods)
         canvas.mouseMoveEvent(event)
         return event
 
@@ -284,7 +284,7 @@ def part_b(app):
     start = owner.nav.state()
     press(Qt.MiddleButton, Qt.AltModifier)
     S.eq("preview.mmb_mode", owner.nav_mode, ORBIT)
-    move((450, 340), Qt.MiddleButton)
+    move((450, 340), Qt.MiddleButton, Qt.AltModifier)
     S.check("preview.orbit_changed", owner.nav.state()["yaw_deg"] != start["yaw_deg"])
     S.eq("preview.orbit_pivot_fixed", owner.nav.pivot.tolist(), start["pivot"])
     release(Qt.MiddleButton)
@@ -294,17 +294,35 @@ def part_b(app):
     before = owner.nav.state()
     press(Qt.MiddleButton, Qt.ShiftModifier)
     S.eq("preview.shift_mmb_mode", owner.nav_mode, PAN)
-    move((520, 360), Qt.MiddleButton)
+    move((520, 360), Qt.MiddleButton, Qt.ShiftModifier)
     S.check("preview.pan_moved_pivot",
             owner.nav.pivot.tolist() != before["pivot"], owner.nav.pivot.tolist())
     S.near("preview.pan_kept_yaw", owner.nav.state()["yaw_deg"], before["yaw_deg"], 1e-9)
+    release(Qt.MiddleButton)
+
+    # Alt pressed *during* a middle drag turns the pan into an orbit (Max), with no
+    # camera jump at the switch; releasing Alt turns it back into a pan.
+    owner.nav.frame((0.0, 0.0, 0.0), 50.0)
+    press(Qt.MiddleButton)
+    S.eq("preview.mid_drag_pan", owner.nav_mode, PAN)
+    move((420, 310), Qt.MiddleButton)
+    eye_before = owner.nav.eye().copy()
+    same = QPointF(420, 310)
+    canvas.mouseMoveEvent(QMouseEvent(QEvent.MouseMove, same, same, Qt.NoButton,
+                                      Qt.MiddleButton, Qt.AltModifier))
+    S.eq("preview.alt_mid_drag_orbits", owner.nav_mode, ORBIT)
+    S.near("preview.alt_switch_no_jump",
+           float(np.linalg.norm(owner.nav.eye() - eye_before)), 0.0, 1e-12)
+    canvas.mouseMoveEvent(QMouseEvent(QEvent.MouseMove, same, same, Qt.NoButton,
+                                      Qt.MiddleButton, Qt.NoModifier))
+    S.eq("preview.release_alt_pans_again", owner.nav_mode, PAN)
     release(Qt.MiddleButton)
 
     # ctrl+alt+middle changes distance only (Max's dolly)
     before = owner.nav.state()
     press(Qt.MiddleButton, Qt.ControlModifier | Qt.AltModifier)
     S.eq("preview.ctrl_mmb_mode", owner.nav_mode, ZOOM)
-    move((400, 380), Qt.MiddleButton)
+    move((400, 380), Qt.MiddleButton, Qt.ControlModifier | Qt.AltModifier)
     S.check("preview.zoom_changed_distance", owner.nav.distance > before["distance"],
             (owner.nav.distance, before["distance"]))
     S.check("preview.zoom_kept_pivot",
@@ -568,10 +586,10 @@ def part_d(app):
         cv.mousePressEvent(QMouseEvent(QEvent.MouseButtonPress, QPointF(centre),
                                        QPointF(centre), button, button, mods))
 
-    def move(dx, dy, button):
+    def move(dx, dy, button, mods=Qt.NoModifier):
         pos = QPointF(centre.x() + dx, centre.y() + dy)
         cv.mouseMoveEvent(QMouseEvent(QEvent.MouseMove, pos, pos, Qt.NoButton,
-                                      button, Qt.NoModifier))
+                                      button, mods))
 
     def release(button, mods=Qt.NoModifier):
         cv.mouseReleaseEvent(QMouseEvent(QEvent.MouseButtonRelease, QPointF(centre),
@@ -583,7 +601,7 @@ def part_d(app):
 
     press(Qt.MiddleButton, Qt.AltModifier)
     S.eq("window.mmb_orbits", cv.nav_mode, ORBIT)
-    move(80, 40, Qt.MiddleButton)
+    move(80, 40, Qt.MiddleButton, Qt.AltModifier)
     app.processEvents()
     cam = cv.view.Camera()
     direction_after = (cam.Direction().X(), cam.Direction().Y(), cam.Direction().Z())
@@ -605,7 +623,7 @@ def part_d(app):
     center_before = (cam.Center().X(), cam.Center().Y(), cam.Center().Z())
     press(Qt.MiddleButton, Qt.ShiftModifier)
     S.eq("window.shift_mmb_pans", cv.nav_mode, PAN)
-    move(120, -60, Qt.MiddleButton)
+    move(120, -60, Qt.MiddleButton, Qt.ShiftModifier)
     app.processEvents()
     release(Qt.MiddleButton)
     cam = cv.view.Camera()
