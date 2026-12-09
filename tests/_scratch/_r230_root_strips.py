@@ -71,7 +71,8 @@ def strip_lines(points, rows, owners):
     return np.array(sorted(edges, key=lambda line: line[0][0]))
 
 
-def export_and_compare(output, prior, round_number, points, rows, owners, before, previous_owners, expected):
+def export_and_compare(output, prior, round_number, points, rows, owners, before, previous_owners, expected,
+                       *, score_faces=(10,2,4,1,5,7), patch_faces=(2,4,10), error_face=10):
     output.mkdir(parents=True, exist_ok=True)
     stem = f"hull4-r{round_number}"
     path = output / f"{stem}-ngons.fbx"
@@ -87,15 +88,15 @@ def export_and_compare(output, prior, round_number, points, rows, owners, before
     actual = [xyz[r] for r in decoded]
     print("Actual FBX", FBX(path).counts())
     np.savez(path.with_suffix(".owners.npz"), owners=owners, sha256=hashlib.sha256(path.read_bytes()).hexdigest())
-    check_patches(actual, owners, (2,4,10))
+    check_patches(actual, owners, patch_faces)
     verts, polys = read(product.ORACLE / "hull4_moi.obj")
     ref = [verts[r][:,[0,2,1]] * [1,-1,1] for r in polys]
     product.draw_comparison(output / f"{stem}-comparison.png", ref, actual,
                             product.measure_faces(actual,owners), product_label=f"ForgeBridge R{round_number} FBX (ngons)")
     whole_wire(actual,owners)
     compare((prior,path), (before,actual), (previous_owners,owners), output / f"{stem}-seam.png",
-            faces=(10,2,4,1,5,7), show_vertices=True)
-    compare_reference(10,path,actual,owners,output / f"{stem}-error.png")
+            faces=score_faces, show_vertices=True)
+    compare_reference(error_face,path,actual,owners,output / f"{stem}-error.png")
     peaks = locate_peaks(path,actual,owners,LIMIT)
     print("Remaining above-limit display triangles",len(peaks))
 
