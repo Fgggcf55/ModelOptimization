@@ -7558,10 +7558,14 @@ def _strip_mesh(surf, bounds, reverse, loops, samples, classes, rows):
             if t0 < moving < t1:
                 ring.append(at(hi, moving))
         ring.append(add(hi, t1) if axis == 1 else add(t1, hi))
+        # The low side is walked from t1 back to t0, so its corner at t1 has to
+        # come *before* those points.  Appending it after them made the ring jump
+        # back across the row: a bow-tie whose fan left part of the row uncovered
+        # (face 9 covered 59% of its area that way, round 186).
+        ring.append(add(lo, t1) if axis == 1 else add(t1, lo))
         for moving, _point in sorted(sides.get(pair[0], []), key=lambda item: -item[0]):
             if t0 < moving < t1:
                 ring.append(at(lo, moving))
-        ring.append(add(lo, t1) if axis == 1 else add(t1, lo))
         if os.environ.get("FB_DEBUG_STRIP"):
             print("[strip] row %d ring %d" % (k, len(ring)), file=__import__("sys").stderr)
         for i in range(1, len(ring) - 1):
