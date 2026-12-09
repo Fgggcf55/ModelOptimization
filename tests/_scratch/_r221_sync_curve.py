@@ -109,7 +109,7 @@ class CurveSync:
         return IndexRows(np.concatenate(output), np.r_[0,np.cumsum(list(map(len,output)))]), owners
 
 
-def run(folder, prior, *, round_number=221, rebuild_face=None, order_quad=None):
+def run(folder, prior, *, round_number=221, rebuild_face=None, order_quad=None, reposition=None):
     sync = CurveSync(7)
     original = {}
 
@@ -137,6 +137,10 @@ def run(folder, prior, *, round_number=221, rebuild_face=None, order_quad=None):
             for i, (r, owner) in enumerate(zip(packed, labels, strict=True)):
                 if owner + 1 == face and len(r) == 4:
                     packed[i] = order_quad(face, r, points)
+        if reposition is not None:
+            original["rings"] = [points[r].copy() for r in packed]
+            original["owners"] = np.asarray(labels)
+            reposition(points, packed, np.asarray(labels), sync)
         return IndexRows(np.concatenate(packed), np.r_[0, np.cumsum(list(map(len, packed)))]), np.asarray(labels)
 
     actual, owners = experiment(folder, round_number=round_number, count_intervals=intersected_intervals,
@@ -153,7 +157,9 @@ def run(folder, prior, *, round_number=221, rebuild_face=None, order_quad=None):
         xyz[row] = ring
     verify(rows, xyz, owners, sync.expected)
     prior_rows, = FBX(prior).polygons()
-    if order_quad is not None:
+    if reposition is not None:
+        assert prior_rows == rows
+    elif order_quad is not None:
         for a, b in zip(prior_rows, rows, strict=True):
             assert len(a) == len(b) and any(np.array_equal(np.roll(a, k), b) for k in range(len(a)))
         for a, b in zip(old, actual, strict=True):
