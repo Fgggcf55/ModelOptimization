@@ -1,0 +1,94 @@
+"""Refine a coarse equal-arc lattice in the direction of the local normal turn."""
+import argparse
+import heapq
+from functools import cache
+from itertools import count
+from pathlib import Path
+
+import numpy as np
+from shapely import get_parts, union_all
+from shapely.geometry import LineString, box
+from shapely.ops import polygonize
+
+import _r196_trim_grid as grid
+from _r201_seams import run
+
+
+def local_turn(face):
+    domain, baseline = grid.candidate(face)
+    surface, bounds, *_ = grid.faces[face - 1]
+    curves = []
+    counts = []
+    for axis in (0, 1):
+        curves.append(grid.C._iso(surface, bounds, axis, 0.5))
+        counts.append(grid.C._axis_count(surface, bounds, axis, grid.policy, 232492))
+    coarse = min(counts)
+    axes = [grid.C._parameters(curve, coarse, lo, hi) for curve, lo, hi in curves]
+    tolerance = domain.area * 1e-12
+
+    @cache
+    def midpoint(axis, lo, hi):
+        return grid.C._parameters(curves[axis][0], 2, lo, hi)[1]
+
+    def normal_turn(cell, axis):
+        lo = cell.bounds[:2]
+        hi = cell.bounds[2:]
+        worst = 0.0
+        for fixed in np.linspace(lo[1-axis], hi[1-axis], 5)[1:-1]:
+            line = [(lo[0], fixed), (hi[0], fixed)] if axis == 0 else [(fixed, lo[1]), (fixed, hi[1])]
+            for span in get_parts(cell.intersection(LineString(line))):
+                if span.is_empty or span.geom_type != "LineString":
+                    continue
+                points = np.linspace(span.coords[0], span.coords[-1], 5)
+                _, normals = grid.C._surface_points(surface, *points.T, False)
+                dot = np.einsum("ij,ij->i", normals[:-1], normals[1:])
+                cross = np.linalg.norm(np.cross(normals[:-1], normals[1:]), axis=1)
+                worst = max(worst, np.degrees(np.arctan2(cross, dot).sum()))
+        return worst
+
+    leaves = {}
+    queue = []
+    serial = count()
+
+    def add(bounds_uv, cell):
+        key = next(serial), bounds_uv
+        leaves[key] = cell
+        turns = [normal_turn(cell, axis) for axis in (0, 1)]
+        axis = int(np.argmax(turns))
+        if turns[axis] > grid.policy[0]:
+            heapq.heappush(queue, (-turns[axis], key, axis))
+
+    for u, w in zip(axes[0], axes[0][1:]):
+        for v, t in zip(axes[1], axes[1][1:]):
+            for cell in get_parts(domain.intersection(box(u, v, w, t))):
+                if cell.area > tolerance:
+                    add((u, v, w, t), cell)
+    while queue and len(leaves) < len(baseline):
+        _, key, axis = heapq.heappop(queue)
+        cell = leaves[key]
+        limits = key[1]
+        mid = midpoint(axis, limits[axis], limits[axis+2])
+        low, high = list(limits), list(limits)
+        low[axis+2] = high[axis] = mid
+        children = [(tuple(region), part) for region in (low, high)
+                    for part in get_parts(cell.intersection(box(*region)))
+                    if part.area > tolerance]
+        if len(children) < 2 or len(leaves) - 1 + len(children) > len(baseline):
+            continue
+        del leaves[key]
+        for region, part in children:
+            add(region, part)
+    # Draw shared dividers once, splitting them at all incident endpoints.
+    cells = [p for p in polygonize(union_all([p.boundary for p in leaves.values()]))
+             if p.area > tolerance and domain.covers(p.representative_point())]
+    assert len(cells) == len(leaves)
+    assert union_all(cells).symmetric_difference(domain).area < 100 * tolerance
+    assert abs(sum(cell.area for cell in cells) - domain.area) < 100 * tolerance
+    print(face, "base axis intervals", coarse, "polygons", len(cells), "cap", len(baseline))
+    return cells
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    run(parser.parse_args().output, round_number=206, cell_builder=local_turn)
