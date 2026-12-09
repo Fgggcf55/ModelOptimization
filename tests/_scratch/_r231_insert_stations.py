@@ -15,14 +15,17 @@ from _r221_sync_curve import CurveSync, curve_chain
 from _r230_root_strips import load_prior, root_stations, strip_lines, export_and_compare
 
 
-def insert_rails(points, rows, owners, count, *, face=10, rails=(11, 7), axis=0, stations=None):
+def insert_rails(points, rows, owners, count, *, face=10, rails=(11, 7), axis=0, stations=None, trace=None):
     group = [r for r,o in zip(rows,owners,strict=True) if o == face - 1]
     surface, bounds, *_ = grid.faces[face - 1]
     xyz = list(points)
     chords, insert, expected = [], {}, {}
     for key in rails:
         edge = TopoDS.Edge_s(grid.edges.FindKey(key))
-        chain, *_ = curve_chain(points, group, edge)
+        if trace is None:
+            chain, *_ = curve_chain(points, group, edge)
+        else:
+            chain, *_ = trace(points, group, key, BRepAdaptor_Curve(edge))
         uv, = grid.C._surface_uv(surface,bounds,[points[chain]])
         before = np.asarray(uv)[:,axis]
         forward = before[0] < before[-1]

@@ -13,7 +13,7 @@ from _r257_cap_stations import span_rows
 from _r266_arc_cap_anchors import arc_stations
 
 
-def run(prior, output, *, face=23, rails=(72,70), round_number=267, station_rule=arc_stations):
+def run(prior, output, *, face=23, rails=(72,70), round_number=267, station_rule=arc_stations, trace=None):
     xyz, rows, owners = load_prior(prior)
     surface, bounds, *_ = grid.faces[face-1]
     own = [r for r,o in zip(rows,owners,strict=True) if o+1 == face]
@@ -23,9 +23,14 @@ def run(prior, output, *, face=23, rails=(72,70), round_number=267, station_rule
     uv = np.asarray(grid.C._surface_uv(surface,bounds,[xyz[ids]])[0])
     ends = []
     for u in bounds[:2]:
-        point, = ids[(abs(uv[:,0]-u)<1e-6) & (abs(uv[:,1]-middle)<1e-6)]
+        at_end = abs(uv[:,0]-u)<1e-6
+        # A collapsed end has a single spatial control for every V.
+        if at_end.sum()==1:
+            point, = ids[at_end]
+        else:
+            point, = ids[at_end & (abs(uv[:,1]-middle)<1e-6)]
         ends.append(point)
-    points,chords,inserts,expected = insert_rails(xyz,rows,owners,len(own),face=face,rails=rails,stations=stops)
+    points,chords,inserts,expected = insert_rails(xyz,rows,owners,len(own),face=face,rails=rails,stations=stops,trace=trace)
     expanded = [[v for a,b in zip(row,np.roll(row,-1)) for v in (a,*inserts.get((a,b),()))] for row in rows]
     print(f"{len(points)-len(xyz)} new CAD rail points, {len(stops)} new ridge points")
     points, rebuilt, labels = span_rows(points,expanded,owners,face,chords,stops,*ends)
@@ -35,7 +40,7 @@ def run(prior, output, *, face=23, rails=(72,70), round_number=267, station_rule
                        (r for r,o in zip(result,updated) if o+1 != face),strict=True):
         np.testing.assert_array_equal(old,[v for v in new if v<len(xyz)])
     export_and_compare(output,prior,round_number,points,result,updated,[xyz[r] for r in rows],owners,expected,
-                       score_faces=(face,27 if face==23 else 23,26,28,24,25),patch_faces=(face,),error_face=face)
+                       score_faces=(face, *(f for f in (23,27,26,28,24,25) if f!=face)),patch_faces=(face,),error_face=face)
     path = output/f"hull4-r{round_number}-ngons.fbx"
     for f in range(1,len(grid.faces)+1):
         original = boundary_incidence(prior,owners,f)

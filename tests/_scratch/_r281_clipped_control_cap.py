@@ -14,8 +14,10 @@ def control_stations(surface,bounds,count):
     base=grid.C._parameters(curve,roots,a,b)
     poles,greville=grid.C._control_net(surface)
     geometry=surface.Surface().Surface()
+    # The tolerant face bounds may extend beyond the B-spline knot domain.
+    u0,u1,v0,v1=geometry.Bounds()
     def turn(lo,hi):
-        angle=grid.C._clipped_net_angle(geometry,lo,hi,*bounds[2:])
+        angle=grid.C._clipped_net_angle(geometry,max(lo,u0),min(hi,u1),max(bounds[2],v0),min(bounds[3],v1))
         if angle is None:
             raise ValueError("Cannot read the clipped CAD control net")
         return angle
