@@ -109,7 +109,7 @@ class CurveSync:
         return IndexRows(np.concatenate(output), np.r_[0,np.cumsum(list(map(len,output)))]), owners
 
 
-def run(folder, prior, *, round_number=221, rebuild_face=None):
+def run(folder, prior, *, round_number=221, rebuild_face=None, order_quad=None):
     sync = CurveSync(7)
     original = {}
 
@@ -131,6 +131,12 @@ def run(folder, prior, *, round_number=221, rebuild_face=None):
                 group, replacement = replacement, []
             packed.extend(group)
             labels.extend([owner] * len(group))
+        if order_quad is not None:
+            original["rings"] = [points[r] for r in packed]
+            original["owners"] = np.asarray(labels)
+            for i, (r, owner) in enumerate(zip(packed, labels, strict=True)):
+                if owner + 1 == face and len(r) == 4:
+                    packed[i] = order_quad(face, r, points)
         return IndexRows(np.concatenate(packed), np.r_[0, np.cumsum(list(map(len, packed)))]), np.asarray(labels)
 
     actual, owners = experiment(folder, round_number=round_number, count_intervals=intersected_intervals,
@@ -147,6 +153,12 @@ def run(folder, prior, *, round_number=221, rebuild_face=None):
         xyz[row] = ring
     verify(rows, xyz, owners, sync.expected)
     prior_rows, = FBX(prior).polygons()
+    if order_quad is not None:
+        for a, b in zip(prior_rows, rows, strict=True):
+            assert len(a) == len(b) and any(np.array_equal(np.roll(a, k), b) for k in range(len(a)))
+        for a, b in zip(old, actual, strict=True):
+            start, = np.flatnonzero(np.linalg.norm(b - a[0], axis=1) < 1e-7)
+            np.testing.assert_allclose(a, np.roll(b, -start, axis=0), atol=1e-7, rtol=0)
     changed = sync.faces if rebuild_face is None else {rebuild_face[0]}
     unchanged_before = [r for o,r in zip(original["owners"],prior_rows,strict=True) if o+1 not in changed]
     unchanged_after = [r for o,r in zip(owners,rows,strict=True) if o+1 not in changed]
@@ -160,6 +172,7 @@ def run(folder, prior, *, round_number=221, rebuild_face=None):
         print(f"Face {face} read-back retained {len(after)} boundary segments, {paired} paired")
     compare((prior,path), (old,actual), (original["owners"],owners), folder/f"hull4-r{round_number}-seam.png",
             faces=(10,2,1,5,7), show_vertices=True)
+    return actual, owners
 
 
 if __name__ == "__main__":

@@ -29,6 +29,15 @@ def tessellation(path, rings):
             return xyz[data["triangles"]], data["owners"]
 
 
+def sample_distances(triangles, probes):
+    edges = triangles[:,1] - triangles[:,0], triangles[:,2] - triangles[:,0]
+    normal = np.cross(*edges)
+    sq = np.einsum("ij,ij->i", normal, normal)
+    ok = sq > 0
+    return [_distance_to_triangles(p, triangles[ok], (edges[0][ok], edges[1][ok]),
+                                        normal[ok], sq[ok]) for p in probes]
+
+
 def compare(files, layouts, labels, output, faces=(10, 1, 5, 7), show_vertices=False):
     meshes = [tessellation(p, rings) for p, rings in zip(files, layouts, strict=True)]
     fig, axes = plt.subplots(len(faces), 2, squeeze=False, figsize=(10, 2.5 * len(faces)), layout="constrained")
@@ -49,12 +58,7 @@ def compare(files, layouts, labels, output, faces=(10, 1, 5, 7), show_vertices=F
             actual = np.split(np.asarray(uv)[inv], np.cumsum(list(map(len,group)))[:-1])
             lines = grid.inner_segments(actual, bounds)
             triangles = tri[owners[poly_ids] == f-1]
-            edges = triangles[:,1] - triangles[:,0], triangles[:,2] - triangles[:,0]
-            normal = np.cross(*edges)
-            sq = np.einsum("ij,ij->i", normal, normal)
-            ok = sq > 0
-            distances = [_distance_to_triangles(p, triangles[ok], (edges[0][ok], edges[1][ok]),
-                                                normal[ok], sq[ok]) for p in probes]
+            distances = sample_distances(triangles, probes)
             print(f"{path.stem} face {f}: MoI {len(ref)}, FBX {len(group)}, "
                   f"MoI->FBX {grid.covered(ref_lines, lines):.4%}, FBX->MoI {grid.covered(lines, ref_lines):.4%}, "
                   f"{len(probes)} CAD samples p95/max {np.percentile(distances,95):.3f}/{max(distances):.3f} mm, "
