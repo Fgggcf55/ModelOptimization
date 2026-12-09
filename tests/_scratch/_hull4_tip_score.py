@@ -20,7 +20,25 @@ def clipped_wires(wires, low_u):
     return np.asarray(result)
 
 
-def score(path, counts):
+def vertical_runs(wires, low_u):
+    """Return contiguous constant-U segments strictly inside the final column."""
+    intervals = {}
+    for a, b in wires:
+        u = (a[0] + b[0]) / 2
+        if u <= low_u + 1e-5 or abs(b[0] - a[0]) > 1e-6:
+            continue
+        intervals.setdefault(round(float(u), 5), []).append(sorted((a[1], b[1])))
+    runs = []
+    for u, segments in sorted(intervals.items()):
+        for start, end in sorted(segments):
+            if runs and u == runs[-1][0] and start <= runs[-1][2] + 1e-6:
+                runs[-1] = (u, runs[-1][1], max(end, runs[-1][2]))
+            else:
+                runs.append((u, start, end))
+    return " ".join(f"{u:.3f}[{v:.3f},{w:.3f}]" for u, v, w in runs)
+
+
+def score(path, counts, *, show_runs=False):
     detail = {}
     rings = read_back(path)
     offset = len(rings) - sum(counts)
@@ -40,6 +58,8 @@ def score(path, counts):
         actual = grid.inner_segments(actual_uv, bounds)
         reference = grid.inner_segments(reference_uv, bounds)
         for label, source, target in (("MoI->FBX", reference, actual), ("FBX->MoI", actual, reference)):
+            if show_runs:
+                print(f"face {face} {label.split('->')[0]} constant-U spans:", vertical_runs(source, low_u))
             tip = clipped_wires(source, low_u)
             dx, dy = np.abs(tip[:, 1] - tip[:, 0]).T
             vertical = dx <= np.tan(np.radians(5)) * dy
@@ -50,12 +70,13 @@ def score(path, counts):
     return detail
 
 
-def plot_tip(path, before, after, labels=("R207", "R208")):
+def plot_tip(path, before, after, labels=("R207", "R208"), window=None):
     from matplotlib import pyplot as plt
     from matplotlib.collections import LineCollection
 
     fig, axes = plt.subplots(2, 2, figsize=(9, 7), layout="constrained", sharex=True, sharey=True)
-    fig.suptitle("Hull4  /  CAD face 24  /  Last coarse U column", fontsize=16)
+    region = "Selected UV region" if window else "Last coarse U column"
+    fig.suptitle(f"Hull4  /  CAD face 24  /  {region}", fontsize=16)
     for row, (label, detail) in enumerate(zip(labels, (before, after), strict=True)):
         low_u, bounds, reference_uv, actual_uv = detail[24]
         origin = np.asarray(bounds)[[0, 2]]
@@ -64,7 +85,8 @@ def plot_tip(path, before, after, labels=("R207", "R208")):
                                             (reference_uv, actual_uv), ("#234e75", "#185c50"), strict=True):
             lines = [(np.vstack([r, r[0]]) - origin) / scale for r in rings]
             ax.add_collection(LineCollection(lines, colors=color, linewidths=1.2))
-            ax.set(xlim=(low_u - 0.008, 1.006), ylim=(-0.015, 1.015), title=title)
+            limits = window or (low_u - 0.008, 1.006, -0.015, 1.015)
+            ax.set(xlim=limits[:2], ylim=limits[2:], title=title)
             ax.spines[["top", "right"]].set_visible(False)
         axes[row, 0].set_ylabel(f"{label}  /  normalized V")
     for ax in axes[-1]:
@@ -83,6 +105,9 @@ if __name__ == "__main__":
     previous.add_argument("--compare", type=Path, help="previous FBX with the same face counts")
     parser.add_argument("--labels", nargs=2, help="before/after round labels with --compare")
     parser.add_argument("--png", type=Path)
+    parser.add_argument("--uv-window", type=float, nargs=4, metavar=("UMIN", "UMAX", "VMIN", "VMAX"),
+                        help="change plot framing only")
+    parser.add_argument("--vertical-runs", action="store_true", help="print U and V endpoints of tip dividers")
     args = parser.parse_args()
     if bool(args.compare) != bool(args.labels):
         parser.error("--compare requires --labels BEFORE AFTER")
@@ -93,8 +118,8 @@ if __name__ == "__main__":
         parser.error("a previous FBX and --png must be supplied together")
     if prior:
         print(labels[0])
-        before = score(prior, args.face_counts)
+        before = score(prior, args.face_counts, show_runs=args.vertical_runs)
         print(labels[1])
-    after = score(args.fbx, args.face_counts)
+    after = score(args.fbx, args.face_counts, show_runs=args.vertical_runs)
     if args.png:
-        plot_tip(args.png, before, after, labels)
+        plot_tip(args.png, before, after, labels, args.uv_window)

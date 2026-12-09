@@ -20,14 +20,14 @@ class NativeTrim(PoleTrim):
                 points[end, axis] += (points[neighbor, axis] - points[end, axis]) * 1e-4
 
 
-def experiment(folder):
+def experiment(folder, *, round_number=210, probe_boundaries=False):
     trims = {face: NativeTrim(face) for face in TARGET}
 
     def build(face):
         return local_turn(face, center_budget=True, direction_weights=pole_weights,
-                          native_trim=trims[face])
+                          native_trim=trims[face], probe_boundaries=probe_boundaries)
 
-    run(folder, round_number=210, cell_builder=build, pole_trims=trims)
+    run(folder, round_number=round_number, cell_builder=build, pole_trims=trims)
 
 
 if __name__ == "__main__":

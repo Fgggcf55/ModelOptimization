@@ -14,7 +14,8 @@ import _r196_trim_grid as grid
 from _r201_seams import run
 
 
-def local_turn(face, *, center_budget=False, direction_weights=None, reclip_domain=None, native_trim=None):
+def local_turn(face, *, center_budget=False, direction_weights=None, reclip_domain=None, native_trim=None,
+               probe_boundaries=False):
     domain, baseline = grid.candidate(face)
     surface, bounds, *_ = grid.faces[face - 1]
     curves = []
@@ -44,7 +45,20 @@ def local_turn(face, *, center_budget=False, direction_weights=None, reclip_doma
         lo = cell.bounds[:2]
         hi = cell.bounds[2:]
         worst = 0.0
-        for fixed in np.linspace(lo[1-axis], hi[1-axis], 5)[1:-1]:
+        stations = np.linspace(lo[1-axis], hi[1-axis], 5)
+        selected = stations if probe_boundaries else stations[1:-1]
+        for fixed in selected:
+            if probe_boundaries and fixed in (stations[0], stations[-1]):
+                # Coincident UV edges can round to opposite sides of the trim
+                # on mirrored faces. Sample the one-sided interior limit.
+                uv = np.empty((5, 2))
+                uv[:, axis] = np.linspace(lo[axis], hi[axis], len(uv))
+                uv[:, 1-axis] = fixed
+                xyz = np.array([surface.Value(*point).Coord() for point in uv])
+                if np.max(np.linalg.norm(xyz - xyz[0], axis=1)) < 1e-6:
+                    continue
+                neighbor = stations[1] if fixed == stations[0] else stations[-2]
+                fixed += (neighbor - fixed) * 1e-4
             line = [(lo[0], fixed), (hi[0], fixed)] if axis == 0 else [(fixed, lo[1]), (fixed, hi[1])]
             for span in get_parts(cell.intersection(LineString(line))):
                 if span.is_empty or span.geom_type != "LineString":
