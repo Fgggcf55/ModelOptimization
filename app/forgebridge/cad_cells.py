@@ -443,6 +443,13 @@ _STRAIGHT_BAND = int(float(os.environ.get("FB_STRAIGHT_BAND", "1") or 0))
 # (round 184).
 _BAND_THIN = int(float(os.environ.get("FB_BAND_THIN", "2") or 0))
 
+# Close a band row through its low corner before walking back down that side (round 188).
+# The low side is walked from t1 back to t0, so the corner belongs before those points;
+# the old order doubled back across the row.  Trim bands have curved sides and lose
+# area that way (21 -8%, 29 -13%), while a straight grid band's old order is already
+# right.  0 = off, 1 = trim bands only, 2 = every band.
+_BAND_CLOSE = int(float(os.environ.get("FB_BAND_CLOSE", "0") or 0))
+
 # A band that breaks the part must not cost the part: the first failed attempt retries
 # the same angular step with these set, before the step is refined (round 168).
 _BANDS_USED = False
@@ -7476,11 +7483,18 @@ def _band_mesh(surf, bounds, reverse, loops, samples, classes, axis, cells, exac
                 # a side where we keep three or four (round 184).  Keep an even spread.
                 picks = np.linspace(0, len(inside) - 1, _BAND_THIN).round().astype(int)
                 inside = [inside[int(k)] for k in sorted(set(picks.tolist()))]
-            if side == low_side:
-                inside = inside[::-1]
-            for i in inside:
-                ring.append(add(*coords[i]))
-            ring.append(add(*corner(side, t1)))
+            if side == low_side and _BAND_CLOSE and (not exact_bounds or _BAND_CLOSE >= 2):
+                # Round the row through the low corner first, then walk down that side
+                # (round 188; the strip path has had the same fix since round 186).
+                ring.append(add(*corner(side, t1)))
+                for i in inside[::-1]:
+                    ring.append(add(*coords[i]))
+            else:
+                if side == low_side:
+                    inside = inside[::-1]
+                for i in inside:
+                    ring.append(add(*coords[i]))
+                ring.append(add(*corner(side, t1)))
         if os.environ.get("FB_DEBUG_STRIP"):
             print("[band] row %d ring %d" % (k, len(ring)), file=__import__("sys").stderr)
         for i in range(1, len(ring) - 1):
