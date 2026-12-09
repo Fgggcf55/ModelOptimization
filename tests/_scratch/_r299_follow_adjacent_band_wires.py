@@ -18,7 +18,7 @@ from _r241_order_controls import curve_stations
 from _r248_face_eight import rim
 
 
-def fit_chain(xyz,rows,key,curve):
+def fit_chain(xyz,rows,key,curve,*,retain_end_controls=False):
     cycle=rim(rows)
     start,end=[int(np.argmin(np.linalg.norm(xyz[cycle]-curve.Value(t).Coord(),axis=1)))
                for t in (curve.FirstParameter(),curve.LastParameter())]
@@ -36,7 +36,7 @@ def fit_chain(xyz,rows,key,curve):
     params=np.asarray(params)
     keep=np.r_[True,(params[1:-1]>params[0]+tol)&(params[1:-1]<params[-1]-tol),True]
     assert np.all(np.diff(params[keep])>0)
-    return np.asarray(chain)[keep].tolist()
+    return chain if retain_end_controls else np.asarray(chain)[keep].tolist()
 
 
 def stations(xyz,rows,owners,face,key):
