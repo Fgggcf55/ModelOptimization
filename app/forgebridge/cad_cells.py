@@ -514,8 +514,6 @@ _STRIP_SIDE = max(1, int(float(os.environ.get("FB_STRIP_SIDE", "0") or 0)))
 # uses and twelve side points land on 1529 triangles against MoI's 1530.  Turning the strip
 # on alone therefore uses that, so enabling it is one switch and not three.
 _STRIP_ROWS_MOI = {1: 9, 2: 9, 3: 5, 6: 5, 8: 13, 9: 13}
-if _STRIP_TRIM and not _STRIP_ROWS_MAP and _STRIP_ROWS <= 0:
-    _STRIP_ROWS_MAP = dict(_STRIP_ROWS_MOI)
 if _STRIP_TRIM and _STRIP_SIDE <= 1:
     # Thirteen, not twelve: with twelve the long sides of faces 1/2 come out 40 against
     # MoI's 43 and faces 8/9 48 against 50; thirteen lands them at 42/42 and 50/50, and
@@ -8307,7 +8305,7 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
     local = []
     smooth = {}
     classes_of = {}
-    if (_STRIP_TRIM and (_STRIP_ROWS > 0 or _STRIP_ROWS_MAP)) or _TRIM_BAND:
+    if _STRIP_TRIM or _TRIM_BAND:
         # The side classes are cheap to recompute and the strip path is off by default,
         # so the flag pays for them rather than threading one more argument through the
         # whole tessellation chain (see round 88).
@@ -8406,7 +8404,15 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
                                      band[1], sag), file=__import__("sys").stderr)
         if _STRIP_TRIM and sides is None and band is None:
             classes = classes_of.get(fi) or {}
-            rows = _STRIP_ROWS_MAP.get(fi + 1, _STRIP_ROWS)
+            if _STRIP_ROWS_MAP or _STRIP_ROWS > 0:
+                rows = _STRIP_ROWS_MAP.get(fi + 1, _STRIP_ROWS)
+            else:
+                # The calibrated rows represent angular subdivisions at 12 degrees.
+                # A coarser step can cover the same turn in fewer intervals. Round
+                # up to retain coverage; keep finer steps on their existing path.
+                reference_rows = _STRIP_ROWS_MOI.get(fi + 1, 0)
+                rows = math.ceil(reference_rows * MOI_DEFAULT_ANGLE /
+                                 max(MOI_DEFAULT_ANGLE, policy[0]))
             if rows > 0 and len([1 for v in classes.values() if v is not None]) == 3:
                 if _strip_fits(surf, bounds, classes, policy[0]):
                     strip_rows = rows
