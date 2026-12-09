@@ -79,7 +79,7 @@ def export_product(folder):
     return actual, np.asarray(owners)
 
 
-def draw_comparison(path, reference, actual, details):
+def draw_comparison(path, reference, actual, details, *, product_label="ForgeBridge FBX"):
     """Draw the same physical camera and UV framing in both columns."""
     fig, axes = plt.subplots(
         3, 2, figsize=(13, 8), layout="constrained",
@@ -96,7 +96,7 @@ def draw_comparison(path, reference, actual, details):
     margin = (hi - lo) * 0.035
     for col, (label, rings, color, fill) in enumerate([
         ("MoI OBJ", reference, "#234e75", "#e7eff7"),
-        ("ForgeBridge FBX", actual, "#185c50", "#e2f0eb"),
+        (product_label, actual, "#185c50", "#e2f0eb"),
     ]):
         ax = axes[0, col]
         polygons = [ring @ camera for ring in rings]

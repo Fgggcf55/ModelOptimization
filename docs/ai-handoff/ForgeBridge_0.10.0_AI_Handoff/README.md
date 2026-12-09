@@ -1,6 +1,6 @@
 # STP转换器 0.10.0 技术交接
 
-> CAD 第 200 轮建立了 [MoI 和实际 FBX 的左右对照](20-cad-handoff-r200.md)。局部断点试验见 [第 199 轮](19-cad-handoff-r199.md)，冻结验收值见 [第 197 轮](17-cad-handoff-r197.md)。
+> CAD 第 201 轮的 [共享边同步与多边面 FBX 回读](21-cad-handoff-r201.md) 已完成实验验证。第 200 轮建立了 [MoI 和实际 FBX 的左右对照](20-cad-handoff-r200.md)。局部断点试验见 [第 199 轮](19-cad-handoff-r199.md)，冻结验收值见 [第 197 轮](17-cad-handoff-r197.md)。
 
 > 产品显示名已改为 **STP转换器**；包名、工作记录后缀 `.forgebridge.json`、数据目录 `%LOCALAPPDATA%\ForgeBridge` 等内部标识保持不变，以免已有记录与缓存失效。
 
