@@ -14,7 +14,7 @@ import _r196_trim_grid as grid
 from _r201_seams import run
 
 
-def local_turn(face, *, center_budget=False, direction_weights=None):
+def local_turn(face, *, center_budget=False, direction_weights=None, reclip_domain=None):
     domain, baseline = grid.candidate(face)
     surface, bounds, *_ = grid.faces[face - 1]
     curves = []
@@ -25,7 +25,6 @@ def local_turn(face, *, center_budget=False, direction_weights=None):
     coarse = min(counts)
     axes = [grid.C._parameters(curve, coarse, lo, hi) for curve, lo, hi in curves]
     weights = direction_weights(surface, bounds) if direction_weights is not None else None
-    tolerance = domain.area * 1e-12
     budget = len(baseline)
     if center_budget:
         fine_axes = [grid.C._parameters(curve, n, lo, hi)
@@ -33,6 +32,7 @@ def local_turn(face, *, center_budget=False, direction_weights=None):
         centers = [(np.asarray(a[:-1]) + a[1:]) / 2 for a in fine_axes]
         budget = sum(domain.covers(Point(u, v)) for u in centers[0] for v in centers[1])
 
+    tolerance = domain.area * 1e-12
 
     @cache
     def midpoint(axis, lo, hi):
@@ -88,6 +88,17 @@ def local_turn(face, *, center_budget=False, direction_weights=None):
         del leaves[key]
         for region, part in children:
             add(region, part)
+    if reclip_domain is not None:
+        # Keep every accepted R208 split. Only reclip leaf rectangles meeting
+        # the changed part of the trim, so fine cells away from the pole agree.
+        changed = domain.symmetric_difference(reclip_domain)
+        for key in leaves:
+            rectangle = box(*key[1])
+            if changed.intersection(rectangle).area > tolerance:
+                piece = reclip_domain.intersection(rectangle)
+                assert piece.geom_type == "Polygon" and not piece.interiors
+                leaves[key] = piece
+        domain = reclip_domain
     # Draw shared dividers once, splitting them at all incident endpoints.
     cells = [p for p in polygonize(union_all([p.boundary for p in leaves.values()]))
              if p.area > tolerance and domain.covers(p.representative_point())]

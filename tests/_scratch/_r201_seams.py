@@ -32,7 +32,7 @@ def locate(point, start, delta):
     return fraction, error
 
 
-def prepare(base, owners, cell_builder=None):
+def prepare(base, owners, cell_builder=None, pole_trims=None):
     users = defaultdict(set)
     for face, (_, _, _, loops, _) in enumerate(trial.faces, 1):
         for loop in loops:
@@ -83,7 +83,10 @@ def prepare(base, owners, cell_builder=None):
         for face in faces:
             if face in TARGET:
                 surf, bounds, *_ = trial.faces[face - 1]
-                line, = trial.C._surface_uv(surf, bounds, [xyz])
+                if pole_trims is None:
+                    line, = trial.C._surface_uv(surf, bounds, [xyz])
+                else:
+                    line = pole_trims[face].edge_uv(key, xyz)
             else:
                 line = anchors
             line = np.asarray(line)
@@ -154,6 +157,9 @@ def prepare(base, owners, cell_builder=None):
     for i, ring in enumerate(rings):
         result.append(np.array([point for j, p in enumerate(ring)
                                 for point in [endpoints.get((i,j),p), *inserts.get((i,j),[])]]))
+    if pole_trims is not None:
+        for face, trim in pole_trims.items():
+            trim.weld(result, labels, expected, face)
     return result, labels, expected
 
 
@@ -243,10 +249,10 @@ def verify(indices, points, owners, expected):
         print(f"Edge {key}: {len(ids)-1} shared segments, {same} with same winding")
 
 
-def run(folder, *, round_number=201, cell_builder=None):
+def run(folder, *, round_number=201, cell_builder=None, pole_trims=None):
     folder.mkdir(parents=True, exist_ok=True)
     base, base_owners = product.export_product(folder)
-    rings, owners, expected = prepare(base, base_owners, cell_builder)
+    rings, owners, expected = prepare(base, base_owners, cell_builder, pole_trims)
     repair_isolated_winding(rings, owners, expected)
     lengths = np.array([len(r) for r in rings])
     points, rows = control_points(rings, owners, expected, base, base_owners, folder / "hull4-def9.fbx")

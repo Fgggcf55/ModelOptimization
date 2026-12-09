@@ -50,13 +50,13 @@ def score(path, counts):
     return detail
 
 
-def plot_tip(path, before, after):
+def plot_tip(path, before, after, labels=("R207", "R208")):
     from matplotlib import pyplot as plt
     from matplotlib.collections import LineCollection
 
     fig, axes = plt.subplots(2, 2, figsize=(9, 7), layout="constrained", sharex=True, sharey=True)
     fig.suptitle("Hull4  /  CAD face 24  /  Last coarse U column", fontsize=16)
-    for row, (label, detail) in enumerate((("R207", before), ("R208", after))):
+    for row, (label, detail) in enumerate(zip(labels, (before, after), strict=True)):
         low_u, bounds, reference_uv, actual_uv = detail[24]
         origin = np.asarray(bounds)[[0, 2]]
         scale = np.asarray(bounds)[[1, 3]] - origin
@@ -77,15 +77,19 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fbx", type=Path)
     parser.add_argument("face_counts", type=int, nargs=2, metavar=("FACE24", "FACE25"))
-    parser.add_argument("--compare-r207", type=Path, help="R207 FBX with the same target face counts")
+    previous = parser.add_mutually_exclusive_group()
+    previous.add_argument("--compare-r207", type=Path, help="compare R207 and R208")
+    previous.add_argument("--compare-r208", type=Path, help="compare R208 and R209")
     parser.add_argument("--png", type=Path)
     args = parser.parse_args()
-    if bool(args.compare_r207) != bool(args.png):
-        parser.error("pass --compare-r207 and --png together")
-    if args.compare_r207:
-        print("R207")
-        before = score(args.compare_r207, args.face_counts)
-        print("R208")
+    prior = args.compare_r207 or args.compare_r208
+    labels = ("R208", "R209") if args.compare_r208 else ("R207", "R208")
+    if bool(prior) != bool(args.png):
+        parser.error("a previous FBX and --png must be supplied together")
+    if prior:
+        print(labels[0])
+        before = score(prior, args.face_counts)
+        print(labels[1])
     after = score(args.fbx, args.face_counts)
     if args.png:
-        plot_tip(args.png, before, after)
+        plot_tip(args.png, before, after, labels)
