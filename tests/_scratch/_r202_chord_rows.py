@@ -11,6 +11,24 @@ import _r196_trim_grid as grid
 from _r201_seams import run
 
 
+def chord_error(surf, domain, columns, low, high):
+    worst = 0.0
+    for u in columns:
+        segment = LineString([(u, low), (u, high)])
+        for part in get_parts(domain.intersection(segment)):
+            if part.geom_type != "LineString" or part.is_empty:
+                continue
+            a, b = part.bounds[1], part.bounds[3]
+            points = np.array([surf.Value(u, v).Coord() for v in np.linspace(a, b, 5)])
+            chord = points[-1] - points[0]
+            offsets = points[1:-1] - points[0]
+            fractions = np.clip(offsets @ chord / max(chord @ chord, 1e-30), 0, 1)
+            distances = np.linalg.norm(offsets - fractions[:, None] * chord, axis=1)
+            worst = max(worst, distances.max())
+    return worst
+
+
+
 def chord_rows(face):
     domain = grid.trim_domain(face)
     surf, bounds, *_ = grid.faces[face - 1]
@@ -21,23 +39,7 @@ def chord_rows(face):
             columns.extend((np.asarray(base[:-1]) + base[1:]) / 2)
             return base
 
-        @cache
-        def error(low, high):
-            worst = 0.0
-            for u in columns:
-                segment = LineString([(u, low), (u, high)])
-                for part in get_parts(domain.intersection(segment)):
-                    if part.geom_type != "LineString" or part.is_empty:
-                        continue
-                    a, b = part.bounds[1], part.bounds[3]
-                    points = np.array([surf.Value(u, v).Coord() for v in np.linspace(a, b, 5)])
-                    chord = points[-1] - points[0]
-                    offsets = points[1:-1] - points[0]
-                    fractions = np.clip(offsets @ chord / max(chord @ chord, 1e-30), 0, 1)
-                    distances = np.linalg.norm(offsets - fractions[:, None] * chord, axis=1)
-                    worst = max(worst, distances.max())
-            return worst
-
+        error = cache(lambda low, high: chord_error(surf, domain, columns, low, high))
         cuts = [limits[2], limits[3]]
         while len(cuts) < len(base):
             index = max(range(len(cuts) - 1), key=lambda i: error(cuts[i], cuts[i+1]))
