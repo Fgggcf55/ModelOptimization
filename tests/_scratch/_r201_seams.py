@@ -32,7 +32,7 @@ def locate(point, start, delta):
     return fraction, error
 
 
-def prepare(base, owners):
+def prepare(base, owners, cell_builder=None):
     users = defaultdict(set)
     for face, (_, _, _, loops, _) in enumerate(trial.faces, 1):
         for loop in loops:
@@ -43,8 +43,11 @@ def prepare(base, owners):
     uv = {}
     for face in TARGET:
         surf, _, reverse, *_ = trial.faces[face - 1]
-        _, cells = trial.candidate(face)
-        assert len(cells) == 87
+        if cell_builder is None:
+            _, cells = trial.candidate(face)
+            assert len(cells) == 87
+        else:
+            cells = cell_builder(face)
         for cell in cells:
             coords = np.asarray(orient(cell, sign=-1 if reverse else 1).exterior.coords)[:-1]
             # GEOS may emit two representations of the same grid/trim intersection.
@@ -240,15 +243,15 @@ def verify(indices, points, owners, expected):
         print(f"Edge {key}: {len(ids)-1} shared segments, {same} with same winding")
 
 
-def run(folder):
+def run(folder, *, round_number=201, cell_builder=None):
     folder.mkdir(parents=True, exist_ok=True)
     base, base_owners = product.export_product(folder)
-    rings, owners, expected = prepare(base, base_owners)
+    rings, owners, expected = prepare(base, base_owners, cell_builder)
     repair_isolated_winding(rings, owners, expected)
     lengths = np.array([len(r) for r in rings])
     points, rows = control_points(rings, owners, expected, base, base_owners, folder / "hull4-def9.fbx")
     verify(rows, points, owners, expected)
-    path = folder / "hull4-r201-ngons.fbx"
+    path = folder / f"hull4-r{round_number}-ngons.fbx"
     scene = Scene(folder / "hull4-def9.glb")
     try:
         # Supply the experiment's polygon layout only; the actual ngons writer,
@@ -277,9 +280,9 @@ def run(folder):
         print("Face",face,"arities",sorted(Counter(lengths[owners==face-1]).items()))
     vertices, polygons = read(product.ORACLE/"hull4_moi.obj")
     reference = [(vertices[poly][:,[0,2,1]]*[1,-1,1]) for poly in polygons]
-    product.draw_comparison(folder/"hull4-r201-comparison.png", reference, actual,
+    product.draw_comparison(folder/f"hull4-r{round_number}-comparison.png", reference, actual,
                             product.measure_faces(actual, owners),
-                            product_label="ForgeBridge R201 FBX (ngons)")
+                            product_label=f"ForgeBridge R{round_number} FBX (ngons)")
 
 
 if __name__ == "__main__":
