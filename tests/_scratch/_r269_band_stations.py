@@ -31,7 +31,7 @@ def angular_stations(surface,bounds):
     return us[stops[1:-1]]
 
 
-def run(prior, output, *, face=21, round_number=269, station_rule=angular_stations):
+def run(prior, output, *, face=21, round_number=269, station_rule=angular_stations, prepare_export=None):
     xyz,rows,owners=load_prior(prior)
     selected=np.flatnonzero(owners==face-1)
     group=[rows[i] for i in selected]
@@ -56,6 +56,8 @@ def run(prior, output, *, face=21, round_number=269, station_rule=angular_statio
     final[selected[0]:selected[0]]=cells
     labels=np.insert(owners[owners!=face-1],selected[0],[face-1]*len(cells))
     print(f"{len(points)-len(xyz)} new points on existing rim segments, no old point moved")
+    if prepare_export is not None:
+        prepare_export(prior,points,final,labels,face)
     export_and_compare(output,prior,round_number,points,final,labels,[xyz[r] for r in rows],owners,{},
                        score_faces=(face,29 if face==21 else 21,10,5,24,25),patch_faces=(face,),error_face=face)
     path=output/f"hull4-r{round_number}-ngons.fbx"
