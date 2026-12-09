@@ -110,7 +110,7 @@ class CurveSync:
 
 
 def run(folder, prior, *, round_number=221, rebuild_face=None, order_quad=None, reposition=None,
-        baseline_positions=None, score_faces=(10, 2, 1, 5, 7)):
+        baseline_positions=None, merge_strips=None, score_faces=(10, 2, 1, 5, 7)):
     sync = CurveSync(7)
     original = {}
 
@@ -140,10 +140,23 @@ def run(folder, prior, *, round_number=221, rebuild_face=None, order_quad=None, 
                     packed[i] = order_quad(face, r, points)
         if baseline_positions is not None:
             baseline_positions(points, packed, np.asarray(labels), sync)
-        if reposition is not None:
+        if reposition is not None or merge_strips is not None:
             original["rings"] = [points[r].copy() for r in packed]
             original["owners"] = np.asarray(labels)
+        if reposition is not None:
             reposition(points, packed, np.asarray(labels), sync)
+        if merge_strips is not None:
+            group = [r for r, o in zip(packed, labels, strict=True) if o + 1 == face]
+            merged = iter(merge_strips(face, group, points))
+            output, groups = [], []
+            for row, owner in zip(packed, labels, strict=True):
+                if owner + 1 == face:
+                    row = next(merged, None)
+                if row is not None:
+                    output.append(row)
+                    groups.append(owner)
+            assert next(merged, None) is None
+            packed, labels = output, groups
         return IndexRows(np.concatenate(packed), np.r_[0, np.cumsum(list(map(len, packed)))]), np.asarray(labels)
 
     actual, owners = experiment(folder, round_number=round_number, count_intervals=intersected_intervals,
@@ -160,7 +173,17 @@ def run(folder, prior, *, round_number=221, rebuild_face=None, order_quad=None, 
         xyz[row] = ring
     verify(rows, xyz, owners, sync.expected)
     prior_rows, = FBX(prior).polygons()
-    if reposition is not None:
+    if merge_strips is not None:
+        previous = {i: p for row, ring in zip(prior_rows, old, strict=True)
+                    for i, p in zip(row, ring, strict=True)}
+        assert set(previous) == set(np.concatenate(rows))
+        for i, point in previous.items():
+            np.testing.assert_allclose(xyz[i], point, atol=1e-7, rtol=0)
+        from _hull4_whole_wire import whole_wire
+        for name, mesh, labels in ((prior, old, original["owners"]), (path, actual, owners)):
+            print(name.stem)
+            whole_wire(mesh, labels)
+    elif reposition is not None:
         assert prior_rows == rows
     elif order_quad is not None:
         for a, b in zip(prior_rows, rows, strict=True):
