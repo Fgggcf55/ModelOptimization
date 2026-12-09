@@ -15,22 +15,27 @@ from _r230_root_strips import export_and_compare, load_prior
 from _r231_insert_stations import insert_rails, split_outer_loop
 
 
-def run(prior, output):
+def run(prior, output, *, face=7, rails=(16, 1), axis=0, stations_from=None, round_number=235,
+        score_faces=(7, 1, 5, 10)):
     points, rows, owners = load_prior(prior)
-    face = 7
     selected = np.flatnonzero(owners == face - 1)
     old = [rows[i] for i in selected]
-    rails = (16, 1)
+    adjacent = set()
     for key in rails:
         edge = TopoDS.Edge_s(grid.edges.FindKey(key))
         chain, *_ = curve_chain(points, old, edge)
-        verify(rows, points, owners, {key: (CurveSync(key).faces, points[chain])})
+        sides = CurveSync(key).faces
+        verify(rows, points, owners, {key: (sides, points[chain])})
+        adjacent.update(sides)
 
-    xyz, chords, inserts, expected = insert_rails(points, rows, owners, 14, face=face, rails=rails)
+    stations = stations_from(points, rows, owners) if stations_from else None
+    count = len(stations) + 1 if stations is not None else 14
+    xyz, chords, inserts, expected = insert_rails(points, rows, owners, count, face=face, rails=rails,
+                                                 axis=axis, stations=stations)
     expanded = [[v for a,b in zip(row, np.roll(row, -1)) for v in (a, *inserts.get((a,b), ()))] for row in rows]
     source = [expanded[i] for i in selected]
     cells = split_outer_loop(source, chords)
-    assert len(cells) == 14
+    assert len(cells) == count
     surface, bounds, *_ = grid.faces[face - 1]
     uv = grid.C._surface_uv(surface, bounds, [xyz[r] for r in cells])
     polygons = [Polygon(coords) for coords in uv]
@@ -38,17 +43,17 @@ def run(prior, output):
     assert abs(sum(p.area for p in polygons) - union_all(polygons).area) < 1e-8
     assert boundary(source) == boundary(cells)
     for coords in grid.C._surface_uv(surface, bounds, [xyz[[a,b]] for a,b in chords]):
-        assert abs(coords[0][0] - coords[1][0]) < 1e-7
-        assert abs(coords[0][1] - coords[1][1]) > .9
+        assert abs(coords[0][axis] - coords[1][axis]) < 1e-7
+        assert abs(coords[0][1-axis] - coords[1][1-axis]) > .9
     np.testing.assert_array_equal(points, xyz[:len(points)])
-    print(f"Face 7: {len(old)} -> {len(cells)} polygons, {len(chords)} constant-U cuts, "
+    print(f"Face {face}: {len(old)} -> {len(cells)} polygons, {len(chords)} isoparametric cuts, "
           f"{len(xyz) - len(points)} new shared boundary points")
 
     after, updated_owners = [], []
     for i, (row, owner) in enumerate(zip(expanded, owners, strict=True)):
         if owner != face - 1:
             assert [v for v in row if v < len(points)] == rows[i]
-            if owner + 1 not in (1, 5):
+            if owner + 1 not in adjacent:
                 assert row == rows[i]
             after.append(row)
             updated_owners.append(owner)
@@ -57,10 +62,10 @@ def run(prior, output):
             updated_owners.extend([owner] * len(cells))
     updated_owners = np.asarray(updated_owners)
     before = [points[row] for row in rows]
-    export_and_compare(output, prior, 235, xyz, after, updated_owners, before, owners, expected,
-                       score_faces=(7, 1, 5, 10), patch_faces=(7, 1, 5), error_face=7)
-    path = output / "hull4-r235-ngons.fbx"
-    for f in (1, 7, 10, 24, 25):
+    export_and_compare(output, prior, round_number, xyz, after, updated_owners, before, owners, expected,
+                       score_faces=score_faces, patch_faces=sorted(adjacent), error_face=face)
+    path = output / f"hull4-r{round_number}-ngons.fbx"
+    for f in sorted(adjacent | {1, 7, 10, 24, 25}):
         original = boundary_incidence(prior, owners, f)
         expanded_boundary = {}
         for (a,b), incidence in original.items():

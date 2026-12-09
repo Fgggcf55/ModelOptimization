@@ -15,7 +15,7 @@ from _r221_sync_curve import CurveSync, curve_chain
 from _r230_root_strips import load_prior, root_stations, strip_lines, export_and_compare
 
 
-def insert_rails(points, rows, owners, count, *, face=10, rails=(11, 7)):
+def insert_rails(points, rows, owners, count, *, face=10, rails=(11, 7), axis=0, stations=None):
     group = [r for r,o in zip(rows,owners,strict=True) if o == face - 1]
     surface, bounds, *_ = grid.faces[face - 1]
     xyz = list(points)
@@ -24,12 +24,13 @@ def insert_rails(points, rows, owners, count, *, face=10, rails=(11, 7)):
         edge = TopoDS.Edge_s(grid.edges.FindKey(key))
         chain, *_ = curve_chain(points, group, edge)
         uv, = grid.C._surface_uv(surface,bounds,[points[chain]])
-        before = np.asarray(uv)[:,0]
+        before = np.asarray(uv)[:,axis]
         forward = before[0] < before[-1]
         if not forward:
             chain, before = chain[::-1], before[::-1]
         assert np.all(np.diff(before) > 0)
-        if key == rails[0]:
+        if stations is None:
+            assert axis == 0
             stations = root_stations(surface,bounds,before[0],before[-1],count)[1:-1]
         curve = BRepAdaptor_Curve(edge)
         added, ends = {}, []
@@ -45,12 +46,12 @@ def insert_rails(points, rows, owners, count, *, face=10, rails=(11, 7)):
                 t = .5 * (lo + hi)
                 value = curve.Value(t).Coord()
                 coords, = grid.C._surface_uv(surface,bounds,[[value]])
-                u = coords[0][0]
-                if (u < station) == forward:
+                value_on_axis = coords[0][axis]
+                if (value_on_axis < station) == forward:
                     lo = t
                 else:
                     hi = t
-            assert abs(u - station) < 1e-7
+            assert abs(value_on_axis - station) < 1e-7
             new = len(xyz)
             xyz.append(value)
             added.setdefault(i,[]).append(new)
