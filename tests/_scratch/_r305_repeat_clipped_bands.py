@@ -16,10 +16,10 @@ from _r298_rectangular_cad_grid import expand
 from _r304_clipped_band_roots import clipped_stations
 
 
-def pave(xyz,rows,owners,face,rails):
-    stops=clipped_stations(xyz,rows,owners,face,rails)
+def pave(xyz,rows,owners,face,rails,*,axis=0,station_rule=clipped_stations):
+    stops=station_rule(xyz,rows,owners,face,rails)
     updated,cuts,inserts,expected=insert_rails(xyz,rows,owners,len(stops)+1,face=face,rails=rails,
-                                              axis=0,stations=stops,trace=monotone_rail)
+                                              axis=axis,stations=stops,trace=monotone_rail)
     expanded=expand(rows,inserts)
     group=[r for r,o in zip(expanded,owners) if o+1==face]
     cells=split_outer_loop(group,cuts)
@@ -36,18 +36,19 @@ def pave(xyz,rows,owners,face,rails):
     return updated,result,labels,expected
 
 
-def run(prior,output,round_number=305):
+def run(prior,output,round_number=305,*,targets=None,axis=0,station_rule=clipped_stations,error_face=7):
     original,old,previous=load_prior(prior)
     xyz,rows,owners=original,old,previous
     expected={}
-    targets={7:(16,1),8:(13,5),9:(14,3)}
+    if targets is None:
+        targets={7:(16,1),8:(13,5),9:(14,3)}
     for face,rails in targets.items():
-        xyz,rows,owners,pairs=pave(xyz,rows,owners,face,rails)
+        xyz,rows,owners,pairs=pave(xyz,rows,owners,face,rails,axis=axis,station_rule=station_rule)
         expected.update(pairs)
     np.testing.assert_array_equal(xyz[:len(original)],original)
     verify(rows,xyz,owners,expected)
     export_and_compare(output,prior,round_number,xyz,rows,owners,[original[r] for r in old],previous,expected,
-                       score_faces=(7,8,9,10,4,5,1,24,25),patch_faces=(1,2,4,5,7,8,9,10),error_face=7)
+                       score_faces=(7,8,9,10,4,5,1,24,25),patch_faces=(1,2,4,5,7,8,9,10),error_face=error_face)
     path=output/f'hull4-r{round_number}-ngons.fbx'
     for f in range(1,len(grid.faces)+1):
         before=boundary_incidence(prior,previous,f)
