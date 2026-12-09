@@ -28,7 +28,7 @@ extra = {}
 counts, _ = C._grid_counts(faces, edges, policy, 232492, extra)
 
 
-def candidate(i):
+def candidate(i, breakpoints=None):
     surf, b, _rev, loops, _ = faces[i - 1]
     chains = []
     for loop in loops:
@@ -48,7 +48,8 @@ def candidate(i):
     for axis in (0, 1):
         n = C._axis_count(surf, b, axis, policy, 232492)
         curve, a, z = C._iso(surf, b, axis, 0.5)
-        axes.append(C._parameters(curve, n, a, z))
+        base = C._parameters(curve, n, a, z)
+        axes.append(base if breakpoints is None else breakpoints(surf, b, axis, base))
     cells = []
     for u, v in zip(axes[0], axes[0][1:]):
         for s, t in zip(axes[1], axes[1][1:]):
