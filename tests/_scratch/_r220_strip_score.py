@@ -44,6 +44,7 @@ def compare(files, layouts, labels, output, faces=(10, 1, 5, 7), show_vertices=F
     fig.suptitle("Hull4 def 9  /  Editable polygon edges  /  Normalized surface coordinates")
     for row, f in enumerate(faces):
         s, bounds, *_ = grid.faces[f-1]
+        s = grid.parametric_surface(f)
         ref = grid.reference(f)
         ref_lines = grid.inner_segments(ref, bounds)
         domain = grid.trim_domain(f)

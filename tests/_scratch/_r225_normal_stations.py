@@ -105,6 +105,7 @@ def redistribute(points, rows, owners, sync, *, build_stations=normal_stations):
 def check_patches(mesh, owners, faces):
     for face in faces:
         surface, bounds, *_ = grid.faces[face - 1]
+        surface = grid.parametric_surface(face)
         rings = [r for r, o in zip(mesh, owners, strict=True) if o + 1 == face]
         patches = [Polygon(uv) for uv in grid.C._surface_uv(surface, bounds, rings)]
         invalid = sum(not patch.is_valid for patch in patches)

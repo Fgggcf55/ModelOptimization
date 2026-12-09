@@ -46,6 +46,7 @@ def compare_reference(face, path, actual, owners, output):
     from _r220_strip_score import tessellation, sample_distances
 
     surf, bounds, *_ = grid.faces[face-1]
+    surf = grid.parametric_surface(face)
     trim = grid.trim_domain(face)
     offset, scale = np.array(bounds[::2]), np.subtract(bounds[1::2], bounds[::2])
     ticks = (np.arange(21) + .5) / 21

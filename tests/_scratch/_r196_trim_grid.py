@@ -28,6 +28,19 @@ extra = {}
 counts, _ = C._grid_counts(faces, edges, policy, 232492, extra)
 
 
+def parametric_surface(i):
+    surface = faces[i - 1][0]
+    if hasattr(surface, "Surface"):
+        return surface
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.TopAbs import TopAbs_FACE
+    from OCP.TopoDS import TopoDS
+
+    shape = XCAFDoc_ShapeTool.GetShape_s(label)
+    ordered = list(C._children(shape, TopAbs_FACE, TopoDS.Face_s))
+    return BRepAdaptor_Surface(ordered[i - 1])
+
+
 def trim_domain(i):
     surf, b, _rev, loops, _ = faces[i - 1]
     chains = []
@@ -41,7 +54,7 @@ def trim_domain(i):
                 points = points[::-1]
             chain.extend(points[bool(chain) :])
         chains.append(np.array(chain))
-    rings = C._surface_uv(surf, b, chains)
+    rings = C._surface_uv(parametric_surface(i), b, chains)
     domain = Polygon(rings[0], rings[1:])
     assert domain.is_valid
     return domain
@@ -93,6 +106,10 @@ def inner_segments(rings, b):
 
 def covered(source, target):
     # Length-weighted midpoint samples, checked for position and direction.
+    if not len(source):
+        return np.nan
+    if not len(target):
+        return 0.0
     start, end = target.transpose(1, 0, 2)
     delta = end - start
     lens = np.linalg.norm(delta, axis=1)
@@ -170,6 +187,7 @@ def reference(i):
         elif line.startswith("f "):
             polys.append([int(k.split("/")[0]) - 1 for k in line.split()[1:]])
     surf, b, *_ = faces[i - 1]
+    surf = parametric_surface(i)
     rings = [p for p, o in zip(polys, owner, strict=True) if o == i - 1]
     uv = {}
     for k in {k for r in rings for k in r}:
