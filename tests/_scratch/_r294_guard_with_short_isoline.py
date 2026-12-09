@@ -17,13 +17,15 @@ from _r230_root_strips import export_and_compare, load_prior
 from _r256_guarded_cap import write_mesh
 
 
-def isoline_pairs(row,uv):
+def isoline_pairs(row,uv,*,allow_oblique=False):
     polygon=Polygon(uv)
     choices=[]
     for a,p in enumerate(uv):
         for b in range(a+2,len(row)):
             q=uv[b]
-            if (a==0 and b==len(row)-1) or abs(p[1]-q[1])>1e-6 or abs(p[0]-q[0])<1e-6:
+            if (a==0 and b==len(row)-1) or abs(p[0]-q[0])<1e-6:
+                continue
+            if not allow_oblique and abs(p[1]-q[1])>1e-6:
                 continue
             first=list(range(a,b+1))
             second=list(range(b,len(row)))+list(range(a+1))
@@ -61,7 +63,7 @@ def options(prior,tmp,xyz,surface,pairs):
     return sorted(trials,key=lambda item:item[0])
 
 
-def run(prior,output,round_number=294):
+def run(prior,output,round_number=294,*,allow_oblique=False):
     xyz,rows,owners=load_prior(prior)
     peaks=locate_peaks(prior,[xyz[r] for r in rows],owners,LIMIT)
     targets=sorted({(i,f) for _,f,i,_,_ in peaks},reverse=True)
@@ -75,7 +77,7 @@ def run(prior,output,round_number=294):
             surface,bounds,*_=grid.faces[face-1]
             row=rows[index]
             uv,=grid.C._surface_uv(surface,bounds,[xyz[row]])
-            pairs=isoline_pairs(row,np.asarray(uv))
+            pairs=isoline_pairs(row,np.asarray(uv),allow_oblique=allow_oblique)
             if not pairs:
                 print(f'Face {face}, polygon {index}: no eligible constant-V chord')
                 continue
@@ -91,12 +93,12 @@ def run(prior,output,round_number=294):
                         raise
                     continue
                 assert boundary(pieces)==boundary([row])
-                print(f'Face {face}, polygon {index}: {len(pairs)} native isolines; prior peak {previous:.5f}, chosen owning-surface peak {worst:.5f} mm')
+                print(f'Face {face}, polygon {index}: {len(pairs)} eligible CAD ring chords; prior peak {previous:.5f}, chosen owning-surface peak {worst:.5f} mm')
                 result=candidate
                 labels.insert(index,face-1)
                 changed.append(face)
                 break
-    print(f'{len(changed)} added local isoline chords, zero new or moved controls')
+    print(f'{len(changed)} added local chords, zero new or moved controls')
     assert changed
     labels=np.asarray(labels)
     export_and_compare(output,prior,round_number,xyz,result,labels,[xyz[r] for r in rows],owners,{},
