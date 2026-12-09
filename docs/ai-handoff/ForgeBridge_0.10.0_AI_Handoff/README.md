@@ -1,6 +1,6 @@
 # STP转换器 0.10.0 技术交接
 
-> CAD 最新实测为[第 211 轮单元边界采样](31-cad-handoff-r211.md)。Hull4 面 24、25 各 79 个多边面（MoI 各 77），双向线位约 91.59% / 90.05%，局部最大采样偏差 13.565 mm。最右主列与[第 210 轮](30-cad-handoff-r210.md)一致。[第 209 轮](29-cad-handoff-r209.md)恢复了在同一三维尖点汇合的 6 条内线，前一对照为[第 208 轮收尖区细分](28-cad-handoff-r208.md)。局部细分预算见[第 207 轮](27-cad-handoff-r207.md)。按时间查阅[第 202 轮弦偏差](22-cad-handoff-r202.md)、[第 203 轮逐列细分](23-cad-handoff-r203.md)、[第 204 轮分割方向](24-cad-handoff-r204.md)、[第 205 轮等弧长主行](25-cad-handoff-r205.md)和[第 206 轮局部转角](26-cad-handoff-r206.md)。
+> CAD 最新实测为[第 212 轮边界采样间距](32-cad-handoff-r212.md)。Hull4 面 24、25 各 79 个多边面（MoI 各 77），双向线位约 92.82% / 90.70%，局部最大采样偏差 13.565 mm。最右主列比[第 211 轮](31-cad-handoff-r211.md)增加一条短纵线。原生裁剪域的细分方法见[第 210 轮](30-cad-handoff-r210.md)。[第 209 轮](29-cad-handoff-r209.md)恢复了在同一三维尖点汇合的 6 条内线，前一对照为[第 208 轮收尖区细分](28-cad-handoff-r208.md)。局部细分预算见[第 207 轮](27-cad-handoff-r207.md)。按时间查阅[第 202 轮弦偏差](22-cad-handoff-r202.md)、[第 203 轮逐列细分](23-cad-handoff-r203.md)、[第 204 轮分割方向](24-cad-handoff-r204.md)、[第 205 轮等弧长主行](25-cad-handoff-r205.md)和[第 206 轮局部转角](26-cad-handoff-r206.md)。
 >
 > CAD 第 201 轮的 [共享边同步与多边面 FBX 回读](21-cad-handoff-r201.md) 已完成实验验证。第 200 轮建立了 [MoI 和实际 FBX 的左右对照](20-cad-handoff-r200.md)。局部断点试验见 [第 199 轮](19-cad-handoff-r199.md)，冻结验收值见 [第 197 轮](17-cad-handoff-r197.md)。
 
