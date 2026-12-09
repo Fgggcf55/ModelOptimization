@@ -42,9 +42,18 @@ DEF = int(sys.argv[1]) if len(sys.argv) > 1 else 9
 ANGLE = float(sys.argv[2]) if len(sys.argv) > 2 else 12.0
 ONLY = [int(x) for x in sys.argv[3].split(",")] if len(sys.argv) > 3 else None
 STORE = Path("tests/runs/hull4/out/USSnathonjames01assem.glb.cad")
-OBJ = Path("D:/moi_capture/_oracle/hull4_moi.obj")
-OWNER = Path("tests/_scratch/_out/moi_owner.json")
-COUNTS = Path("tests/_scratch/_out/moi_face_counts.json")
+def _ref(name):
+    """Reference export wherever this checkout keeps it: repo copy first."""
+    for base in ("tests/_oracle", "D:/moi_capture/_oracle", "tests/_scratch/_out"):
+        path = Path(base) / name
+        if path.exists():
+            return str(path)
+    return str(Path("tests/_oracle") / name)
+
+
+OBJ = Path(_ref("hull4_moi.obj"))
+OWNER = Path(_ref("moi_owner.json"))
+COUNTS = Path(_ref("moi_face_counts.json"))
 OUTDIR = Path("tests/_scratch/_out/uvdiff")
 CELL = 400
 GAP = 10

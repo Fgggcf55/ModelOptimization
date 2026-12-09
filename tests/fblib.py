@@ -14,15 +14,28 @@ import threading
 import time
 from pathlib import Path
 
-APP = Path(
-    r"D:\三库\开发库\Moi工具"
-    r"\ForgeBridge_0.10.0_Windows_x64_Runtime_Source\STP转换器"
-)
-PY = APP / "runtime" / "python.exe"
 HERE = Path(__file__).resolve().parent
+# The repo root is this file's parent, so a clone runs anywhere.  FB_ROOT overrides
+# it when the checkout sits beside the shipped runtime instead of inside it, and
+# FB_PY points at a different interpreter (a venv with OCP, or the shipped one).
+APP = Path(os.environ.get("FB_ROOT") or HERE.parent).resolve()
+PY = Path(os.environ.get("FB_PY") or (APP / "runtime" / "python.exe"))
 FIX = HERE / "fixtures"
 RUNS = HERE / "runs"
 RESULTS = HERE / "results"
+# Reference exports and their face bindings.  FB_ORACLE, then the copy committed in
+# tests/_oracle, then the old capture directory on D:.
+ORACLE = Path(os.environ.get("FB_ORACLE") or (HERE / "_oracle"))
+
+
+def oracle(name):
+    """Path of a reference export / owner binding, wherever this machine keeps it."""
+    for base in (ORACLE, Path("D:/moi_capture/_oracle"), Path("tests/_scratch/_out")):
+        path = base / name
+        if path.exists():
+            return path
+    return ORACLE / name
+
 
 PREFIX = "FORGEBRIDGE:"
 

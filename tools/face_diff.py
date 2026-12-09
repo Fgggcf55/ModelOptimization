@@ -28,13 +28,22 @@ from forgebridge import cad_cells as C, cad_source
 STORES = {9: "USSnathonjames01assem.glb.cad"}
 
 
+def _ref(name):
+    """Reference export wherever this checkout keeps it: repo copy first."""
+    for base in ("tests/_oracle", "D:/moi_capture/_oracle", "tests/_scratch/_out"):
+        path = Path(base) / name
+        if path.exists():
+            return str(path)
+    return str(Path("tests/_oracle") / name)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("definition", nargs="?", type=int, default=9)
     ap.add_argument("angle", nargs="?", type=float, default=12.0)
-    ap.add_argument("--counts", default="tests/_scratch/_out/moi_face_counts.json")
-    ap.add_argument("--obj", default="D:/moi_capture/_oracle/hull4_moi.obj")
-    ap.add_argument("--owner", default="tests/_scratch/_out/moi_owner.json")
+    ap.add_argument("--counts", default=_ref("moi_face_counts.json"))
+    ap.add_argument("--obj", default=_ref("hull4_moi.obj"))
+    ap.add_argument("--owner", default=_ref("moi_owner.json"))
     ap.add_argument("--fallback", action="store_true",
                     help="mesh a face by the trim path when the grid refuses it")
     ap.add_argument("--json")

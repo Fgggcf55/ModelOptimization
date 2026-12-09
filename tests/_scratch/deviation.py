@@ -30,8 +30,17 @@ ANGLE = float(sys.argv[2]) if len(sys.argv) > 2 else 12.0
 # The 12-degree pair is the default so every earlier command still means what it
 # meant.  A second slider stop is graded against its own export, which needs its
 # own owner cache -- polygon i of the 30-degree file is not polygon i of the 12.
-MOI_OBJ = os.environ.get("FB_MOI_OBJ", "D:/moi_capture/_oracle/hull4_moi.obj")
-MOI_OWNER = os.environ.get("FB_MOI_OWNER", "tests/_scratch/_out/moi_owner.json")
+def _ref(name):
+    """Reference export wherever this checkout keeps it: repo copy first."""
+    for base in ("tests/_oracle", "D:/moi_capture/_oracle", "tests/_scratch/_out"):
+        path = Path(base) / name
+        if path.exists():
+            return str(path)
+    return str(Path("tests/_oracle") / name)
+
+
+MOI_OBJ = os.environ.get("FB_MOI_OBJ") or _ref("hull4_moi.obj")
+MOI_OWNER = os.environ.get("FB_MOI_OWNER") or _ref("moi_owner.json")
 STORE = Path("tests/runs/hull4/out/USSnathonjames01assem.glb.cad")
 doc, label = cad_source.read_definition(STORE / ("%d.xbf" % IDENT))
 shape = XCAFDoc_ShapeTool.GetShape_s(label)
