@@ -23,27 +23,29 @@ from forgebridge.topology import IndexRows
 from wire_diff import read
 
 
-def accumulated_turn(surface, bounds, lo, hi):
+def accumulated_turn(surface, bounds, lo, hi, *, axis=0):
     angles = []
     for fraction in (.1, .5, .9):
-        v = bounds[2] + fraction * (bounds[3] - bounds[2])
+        cross = 2 * (1-axis)
+        across = bounds[cross] + fraction * (bounds[cross+1] - bounds[cross])
         normals = []
         for u in np.linspace(lo, hi, 33):
             p, du, dv = gp_Pnt(), gp_Vec(), gp_Vec()
-            surface.D1(u, v, p, du, dv)
+            uv = (u, across) if axis == 0 else (across, u)
+            surface.D1(*uv, p, du, dv)
             normals.append(du.Crossed(dv).Normalized().Coord())
         normals = np.asarray(normals)
         angles.append(np.rad2deg(np.arccos(np.clip((normals[1:] * normals[:-1]).sum(1), -1, 1))).sum())
     return np.asarray(angles)
 
 
-def root_stations(surface, bounds, lo, hi, count):
-    turn = accumulated_turn(surface, bounds, lo, hi)
+def root_stations(surface, bounds, lo, hi, count, *, axis=0):
+    turn = accumulated_turn(surface, bounds, lo, hi, axis=axis)
     roots = min(count, max(1, int(np.ceil(turn.mean() / grid.policy[0]))))
     print(f"Mean integrated CAD turn {turn.mean():.4f} degrees, {roots} regular root intervals")
     stations = list(np.linspace(lo, hi, roots + 1))
     while len(stations) <= count:
-        costs = [max(accumulated_turn(surface, bounds, a, b)) for a, b in zip(stations, stations[1:])]
+        costs = [max(accumulated_turn(surface, bounds, a, b, axis=axis)) for a, b in zip(stations, stations[1:])]
         i = np.argmax(costs)
         stations.insert(i + 1, .5 * (stations[i] + stations[i+1]))
     return np.asarray(stations)
