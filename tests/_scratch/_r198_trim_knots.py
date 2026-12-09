@@ -59,17 +59,23 @@ def knot_breaks(surf, bounds, axis, base, *, tips):
     return result
 
 
-def run(folder=None):
+def notch_rule(face, domain):
+    tips = notch_tips(domain)
+    assert len(tips) == 2, (face, tips)
+    print(face, "CAD notch tips", tips)
+    return partial(knot_breaks, tips=tips)
+
+
+def compare(candidate_label, prepare_rule, *, round_number, folder=None):
+    if folder is not None:
+        folder.mkdir(parents=True, exist_ok=True)
     improved = True
     for face in (24, 25):
         bounds = trial.faces[face - 1][1]
         domain = trial.trim_domain(face)
-        tips = notch_tips(domain)
-        assert len(tips) == 2, (face, tips)
-        print(face, "CAD notch tips", tips)
         candidates = (
             ("R196: equal arc", None, "#805f48"),
-            ("R198: knot spans", partial(knot_breaks, tips=tips), "#087665"),
+            (candidate_label, prepare_rule(face, domain), "#087665"),
         )
         layouts = []
         for name, rule, color in candidates:
@@ -91,13 +97,15 @@ def run(folder=None):
         if folder is not None:
             plot(
                 face, [("MoI OBJ", reference, "#225e8b"), *layouts],
-                bounds, folder, round_number=198,
+                bounds, folder, round_number=round_number,
             )
     print("Wire comparison:", "advance to seam checks" if improved else "reject candidate")
 
 
+def run(folder=None):
+    compare("R198: knot spans", notch_rule, round_number=198, folder=folder)
+
+
 if __name__ == "__main__":
     folder = Path(sys.argv[1]) if len(sys.argv) > 1 else None
-    if folder is not None:
-        folder.mkdir(parents=True, exist_ok=True)
     run(folder)
