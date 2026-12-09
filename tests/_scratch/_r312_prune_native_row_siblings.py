@@ -90,13 +90,13 @@ def prune(xyz, group, face):
     return cells
 
 
-def run(prior, output, round_number=312):
+def run(prior, output, round_number=312, *, merge=prune):
     xyz, rows, owners = load_prior(prior)
     before = [xyz[r] for r in rows]
     labels = owners.copy()
     for face in (24, 25):
         ids = np.flatnonzero(labels == face - 1)
-        cells = prune(xyz, [rows[i] for i in ids], face)
+        cells = merge(xyz, [rows[i] for i in ids], face)
         rows = [r for r, o in zip(rows, labels) if o + 1 != face]
         rows[ids[0]:ids[0]] = cells
         labels = np.insert(labels[labels != face - 1], ids[0], [face - 1] * len(cells))
