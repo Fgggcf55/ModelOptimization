@@ -31,7 +31,7 @@ def angular_stations(surface,bounds):
     return us[stops[1:-1]]
 
 
-def run(prior, output, *, face=21, round_number=269, station_rule=angular_stations, prepare_export=None):
+def run(prior, output, *, face=21, round_number=269, station_rule=angular_stations, prepare_export=None, cut_rule=None):
     xyz,rows,owners=load_prior(prior)
     selected=np.flatnonzero(owners==face-1)
     group=[rows[i] for i in selected]
@@ -44,7 +44,10 @@ def run(prior, output, *, face=21, round_number=269, station_rule=angular_statio
     group=[rows[i] for i in connected]
     surface,bounds,*_=grid.faces[face-1]
     stops=station_rule(surface,bounds)
-    points,inserts,chords=cut_stations(xyz,group,surface,bounds,stops)
+    if cut_rule is None:
+        points,inserts,chords=cut_stations(xyz,group,surface,bounds,stops)
+    else:
+        points,inserts,chords=cut_rule(xyz,group,surface,bounds,stops,[rows[i] for i in isolated])
     expanded=[[v for a,b in zip(row,np.roll(row,-1)) for v in (a,*inserts.get((a,b),()))] for row in rows]
     cells=split_outer_loop([expanded[i] for i in connected],chords)
     assert len(cells)==len(stops)+1
