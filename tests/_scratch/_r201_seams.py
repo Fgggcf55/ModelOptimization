@@ -250,19 +250,8 @@ def verify(indices, points, owners, expected):
         print(f"Edge {key}: {len(ids)-1} shared segments, {same} with same winding")
 
 
-def run(folder, *, round_number=201, cell_builder=None, pole_trims=None, layout_change=None):
-    folder.mkdir(parents=True, exist_ok=True)
-    base, base_owners = product.export_product(folder)
-    rings, owners, expected = prepare(base, base_owners, cell_builder, pole_trims)
-    repair_isolated_winding(rings, owners, expected)
-    points, rows = control_points(rings, owners, expected, base, base_owners, folder / "hull4-def9.fbx")
-    if layout_change is not None:
-        rows, owners = layout_change(points, rows, owners)
-        rings = [points[row] for row in rows]
-    lengths = np.array([len(r) for r in rings])
-    verify(rows, points, owners, expected)
-    path = folder / f"hull4-r{round_number}-ngons.fbx"
-    scene = Scene(folder / "hull4-def9.glb")
+def write_ngons(glb, path, points, rows):
+    scene = Scene(glb)
     try:
         # Supply the experiment's polygon layout only; the actual ngons writer,
         # origin guards, and FBX encoding remain the same as in the product.
@@ -276,6 +265,21 @@ def run(folder, *, round_number=201, cell_builder=None, pole_trims=None, layout_
             build.assert_called_once()
     finally:
         scene.close()
+
+
+def run(folder, *, round_number=201, cell_builder=None, pole_trims=None, layout_change=None):
+    folder.mkdir(parents=True, exist_ok=True)
+    base, base_owners = product.export_product(folder)
+    rings, owners, expected = prepare(base, base_owners, cell_builder, pole_trims)
+    repair_isolated_winding(rings, owners, expected)
+    points, rows = control_points(rings, owners, expected, base, base_owners, folder / "hull4-def9.fbx")
+    if layout_change is not None:
+        rows, owners = layout_change(points, rows, owners)
+        rings = [points[row] for row in rows]
+    lengths = np.array([len(r) for r in rings])
+    verify(rows, points, owners, expected)
+    path = folder / f"hull4-r{round_number}-ngons.fbx"
+    write_ngons(folder / "hull4-def9.glb", path, points, rows)
     actual = product.read_back(path)
     file = FBX(path)
     read_ids, = file.polygons()

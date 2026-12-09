@@ -21,8 +21,8 @@ DEFINITION = Path("tests/runs/hull4/out/USSnathonjames01assem.glb.cad/9.xbf")
 ORACLE = Path("tests/_oracle")
 
 
-def read_back(path):
-    """Recover world coordinates and the original polygon rings from the FBX."""
+def read_control_mesh(path):
+    """Recover all indexed FBX control points in CAD millimetres."""
     file = FBX(path)
     problems = file.validate()
     if problems:
@@ -38,7 +38,12 @@ def read_back(path):
         world = np.asarray(file.model_transform(models[current])) @ world
         current = parents[current]
     metres = (local @ world[:3, :3].T + world[:3, 3]) * file.unit_scale() / 100
-    return [metres[poly] * 1000 for poly in polygons]
+    return metres * 1000, polygons
+
+
+def read_back(path):
+    points, polygons = read_control_mesh(path)
+    return [points[poly] for poly in polygons]
 
 
 def export_product(folder):
