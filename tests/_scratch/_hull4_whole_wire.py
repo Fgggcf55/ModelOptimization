@@ -28,6 +28,7 @@ def whole_wire(actual, owners):
     assert set(owners) == set(ref_owners) == set(range(len(faces)))
     total = np.zeros(2)
     hits = np.zeros(2)
+    missed = np.zeros((len(faces), 2))
     for i, face in enumerate(faces):
         bounds = grid.faces[i][1]
         surface = BRepAdaptor_Surface(face)
@@ -38,7 +39,12 @@ def whole_wire(actual, owners):
             if len(source):
                 length = np.linalg.norm(source[:, 1] - source[:, 0], axis=1).sum()
                 total[k] += length
-                if len(target):
-                    hits[k] += length * grid.covered(source, target)
+                matched = length * grid.covered(source, target) if len(target) else 0.0
+                hits[k] += matched
+                missed[i, k] = length - matched
     print(f"Whole {len(faces)} CAD faces, normalized UV-length weighted MoI -> FBX {hits[0]/total[0]:.4%}, "
           f"FBX -> MoI {hits[1]/total[1]:.4%}")
+    for k, direction in enumerate(("MoI -> FBX", "FBX -> MoI")):
+        order = np.argsort(-missed[:, k], kind="stable")[:5]
+        print(f"Unmatched share of whole {direction} line length: " +
+              ", ".join(f"face {i+1} {missed[i,k]/total[k]:.2%}" for i in order))

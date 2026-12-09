@@ -110,7 +110,7 @@ class CurveSync:
 
 
 def run(folder, prior, *, round_number=221, rebuild_face=None, order_quad=None, reposition=None,
-        baseline_positions=None, merge_strips=None, score_faces=(10, 2, 1, 5, 7)):
+        baseline_positions=None, merge_strips=None, order_new_strip=None, score_faces=(10, 2, 1, 5, 7)):
     sync = CurveSync(7)
     original = {}
 
@@ -157,6 +157,16 @@ def run(folder, prior, *, round_number=221, rebuild_face=None, order_quad=None, 
                     groups.append(owner)
             assert next(merged, None) is None
             packed, labels = output, groups
+            if order_new_strip is not None:
+                original["rings"] = [points[r].copy() for r in packed]
+                original["owners"] = np.asarray(labels)
+                before = set(map(tuple, group))
+                index, = [i for i, (r, owner) in enumerate(zip(packed, labels, strict=True))
+                          if owner + 1 == face and tuple(r) not in before]
+                ordered = order_new_strip(face, index, packed[index], points)
+                assert any(np.array_equal(np.roll(packed[index], shift), ordered)
+                           for shift in range(len(ordered)))
+                packed[index] = ordered
         return IndexRows(np.concatenate(packed), np.r_[0, np.cumsum(list(map(len, packed)))]), np.asarray(labels)
 
     actual, owners = experiment(folder, round_number=round_number, count_intervals=intersected_intervals,

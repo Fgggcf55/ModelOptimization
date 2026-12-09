@@ -19,6 +19,7 @@ sys.path.insert(0, "app")
 
 import numpy as np
 
+from _hull4_triangle_grade import grade, wpct
 from forgebridge import cad_cells as C, cad_source
 from forgebridge.glb import Scene
 from forgebridge.simplification import simplify_glb
@@ -70,47 +71,6 @@ shape = __import__("OCP.XCAFDoc", fromlist=["XCAFDoc_ShapeTool"]).XCAFDoc_ShapeT
 faces, edges = C._faces(shape, tolerant=True)
 
 
-def gap(surf, pts):
-    from OCP.BRepAdaptor import BRepAdaptor_Surface
-    from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
-    from OCP.gp import gp_Pnt
-    out = np.empty(len(pts))
-    for i, p in enumerate(pts):
-        if isinstance(surf, BRepAdaptor_Surface):
-            pr = GeomAPI_ProjectPointOnSurf(gp_Pnt(*p), surf.Surface().Surface())
-            out[i] = pr.LowerDistance() if pr.NbPoints() else 1e9
-        else:
-            out[i] = abs(surf.Distance(gp_Pnt(*p)))
-    return out
-
-
-def wpct(value, weight, q):
-    order = np.argsort(value)
-    v, c = np.asarray(value)[order], np.cumsum(np.asarray(weight)[order])
-    return float(np.interp(q / 100.0 * c[-1], c, v))
-
-
-def grade(name, points, triangles):
-    A = points[triangles] * 1000.0
-    area = 0.5 * np.linalg.norm(np.cross(A[:, 1] - A[:, 0], A[:, 2] - A[:, 0]), axis=1)
-    probes = np.concatenate([A.mean(1, keepdims=True),
-                             (A + np.roll(A, -1, axis=1)) * 0.5], axis=1).reshape(-1, 3)
-    near = np.full(len(probes), np.inf)
-    for surf, _b, _r, _l, _s in faces:
-        near = np.minimum(near, gap(surf, probes))
-    per = near.reshape(len(triangles), 4).max(1)
-    print("%-9s tris %5d  area %6.2f m2" % (name, len(per), area.sum() / 1e6))
-    print("          p50 %.3f  p90 %.3f  p99 %.3f  max %.3f mm"
-          % tuple(np.percentile(per, [50, 90, 99, 100])))
-    print("          by area: p50 %.3f  p90 %.3f  p99 %.3f mm"
-          % tuple(wpct(per, area, q) for q in (50, 90, 99)))
-    for lo in (0.1, 0.5, 1.0, 2.0):
-        m = per > lo
-        print("          over %.1f mm: %4d tris  %5.1f%% of area"
-              % (lo, m.sum(), 100 * area[m].sum() / area.sum()))
-    return per, area
-
-
 # The 12 degree gates, re-based on 2026-12-09 (round 186, decision A: keep MoI's
 # wiring).  Gates 3-6 used to be 0.5/0.5/0.5/0.3 x MoI; matching MoI's one-row
 # bands on faces 26/28 costs exactly that headroom, so they are now read against
@@ -151,6 +111,6 @@ def gates(per, area):
     return all(item[3] for item in row)
 
 
-per, area = grade("result", out, tri)
+per, area = grade("result", out[tri] * 1000.0, faces)
 gates(per, area)
 

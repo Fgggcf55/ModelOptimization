@@ -72,12 +72,12 @@ def merge_pair(face, rows, points):
     return output
 
 
-def compare_merge_patch(prior, candidate, face):
+def compare_merge_patch(prior, candidate, face, *, prior_count=2, resolution=21):
     paths = (prior, candidate)
     rows = [FBX(path).polygons()[0] for path in paths]
     common = set(map(tuple, rows[0])) & set(map(tuple, rows[1]))
     changed = [[i for i, row in enumerate(group) if tuple(row) not in common] for group in rows]
-    assert list(map(len, changed)) == [2, 1]
+    assert list(map(len, changed)) == [prior_count, 1]
     meshes = [read_back(path) for path in paths]
     surface, bounds, *_ = grid.faces[face - 1]
     ring = meshes[1][changed[1][0]]
@@ -85,7 +85,7 @@ def compare_merge_patch(prior, candidate, face):
     footprint = Polygon(uv)
     assert footprint.is_valid
     u0, v0, u1, v1 = footprint.bounds
-    ticks = (np.arange(21) + .5) / 21
+    ticks = (np.arange(resolution) + .5) / resolution
     probes = [surface.Value(u, v).Coord() for u in u0 + ticks * (u1 - u0)
               for v in v0 + ticks * (v1 - v0) if footprint.covers(Point(u, v))]
     ref_triangles, ref_faces = moi_mesh()
