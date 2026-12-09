@@ -22,8 +22,8 @@ S = fb.Suite("t12", "Godot 风格导航")
 
 import numpy as np
 
-from forgebridge.navigation import (LOOK, NONE, ORBIT, PAN, ZOOM, Navigator,
-                                    mode_for_mouse)
+from forgebridge.navigation import (LOOK, NONE, ORBIT, PAN, PROFILE_MAYA, ZOOM,
+                                    Navigator, mode_for_mouse)
 
 
 def unit(v):
@@ -215,13 +215,37 @@ def part_a():
     S.check("projection.state_has_no_mode", "projection" not in probe.state(), probe.state())
     S.near("projection.fov", probe.fov_radians(), math.radians(35.0), 1e-12)
 
-    # mouse mapping: ctrl wins over shift, LMB never navigates
-    S.eq("map.middle", mode_for_mouse(4, middle=4, right=2), ORBIT)
+    # mouse mapping: the default profile is 3ds Max (round 193); Maya is opt-in
+    S.eq("map.middle", mode_for_mouse(4, middle=4, right=2), PAN)
+    S.eq("map.middle_alt", mode_for_mouse(4, alt=True, middle=4, right=2), ORBIT)
     S.eq("map.middle_shift", mode_for_mouse(4, shift=True, middle=4, right=2), PAN)
-    S.eq("map.middle_ctrl", mode_for_mouse(4, ctrl=True, middle=4, right=2), ZOOM)
-    S.eq("map.middle_ctrl_shift", mode_for_mouse(4, ctrl=True, shift=True, middle=4, right=2), ZOOM)
+    S.eq("map.middle_ctrl", mode_for_mouse(4, ctrl=True, middle=4, right=2), PAN)
+    S.eq("map.middle_ctrl_alt", mode_for_mouse(4, ctrl=True, alt=True, middle=4, right=2), ZOOM)
     S.eq("map.right", mode_for_mouse(2, middle=4, right=2), LOOK)
     S.eq("map.left_is_not_navigation", mode_for_mouse(1, middle=4, right=2), NONE)
+    S.eq("map.maya_alt_left", mode_for_mouse(1, alt=True, left=1, profile=PROFILE_MAYA), ORBIT)
+    S.eq("map.maya_alt_middle", mode_for_mouse(4, alt=True, middle=4,
+                                               profile=PROFILE_MAYA), PAN)
+    S.eq("map.maya_plain_middle", mode_for_mouse(4, middle=4, profile=PROFILE_MAYA), NONE)
+
+    # an orbit centre changes nothing at press and keeps the camera rigid afterwards
+    nav = Navigator(up=(0, 0, 1))
+    nav.frame((10.0, 0.0, 0.0), 50.0)
+    eye = nav.eye().copy()
+    distance = nav.distance
+    nav.set_orbit_center((0.0, 0.0, 0.0))
+    S.near("orbit_center.no_jump", float(np.linalg.norm(nav.eye() - eye)), 0.0, 1e-12)
+    S.near("orbit_center.scale_kept", nav.distance, distance, 1e-12)
+    nav.orbit(60.0, 30.0)
+    S.check("orbit_center.camera_moved", float(np.linalg.norm(nav.eye() - eye)) > 1e-6)
+    S.near("orbit_center.scale_still_kept", nav.distance, distance, 1e-9)
+    # the centre is a fixed point of the rigid camera motion: its distance to the
+    # view centre (the pivot) equals |eye - centre| throughout
+    S.near("orbit_center.radius_kept",
+           float(np.linalg.norm(nav.eye() - np.array([0.0, 0.0, 0.0]))),
+           float(np.linalg.norm(eye - np.array([0.0, 0.0, 0.0]))), 1e-9)
+    nav.frame((0.0, 0.0, 0.0), 10.0)
+    S.eq("orbit_center.cleared_by_frame", nav.orbit_center, None)
 
 
 def part_b(app):
@@ -258,7 +282,7 @@ def part_b(app):
 
     # middle drag orbits and keeps the pivot
     start = owner.nav.state()
-    press(Qt.MiddleButton)
+    press(Qt.MiddleButton, Qt.AltModifier)
     S.eq("preview.mmb_mode", owner.nav_mode, ORBIT)
     move((450, 340), Qt.MiddleButton)
     S.check("preview.orbit_changed", owner.nav.state()["yaw_deg"] != start["yaw_deg"])
@@ -276,9 +300,9 @@ def part_b(app):
     S.near("preview.pan_kept_yaw", owner.nav.state()["yaw_deg"], before["yaw_deg"], 1e-9)
     release(Qt.MiddleButton)
 
-    # ctrl+middle changes distance only
+    # ctrl+alt+middle changes distance only (Max's dolly)
     before = owner.nav.state()
-    press(Qt.MiddleButton, Qt.ControlModifier)
+    press(Qt.MiddleButton, Qt.ControlModifier | Qt.AltModifier)
     S.eq("preview.ctrl_mmb_mode", owner.nav_mode, ZOOM)
     move((400, 380), Qt.MiddleButton)
     S.check("preview.zoom_changed_distance", owner.nav.distance > before["distance"],
@@ -557,17 +581,25 @@ def part_d(app):
     direction_before = (cam.Direction().X(), cam.Direction().Y(), cam.Direction().Z())
     center_before = (cam.Center().X(), cam.Center().Y(), cam.Center().Z())
 
-    press(Qt.MiddleButton)
+    press(Qt.MiddleButton, Qt.AltModifier)
     S.eq("window.mmb_orbits", cv.nav_mode, ORBIT)
     move(80, 40, Qt.MiddleButton)
     app.processEvents()
     cam = cv.view.Camera()
     direction_after = (cam.Direction().X(), cam.Direction().Y(), cam.Direction().Z())
+    center_after = (cam.Center().X(), cam.Center().Y(), cam.Center().Z())
     release(Qt.MiddleButton)
     S.check("window.orbit_direction_changed",
             max(abs(a - b) for a, b in zip(direction_before, direction_after)) > 1e-3,
             (direction_before, direction_after))
-    S.near("window.orbit_center_kept", cam.Center().X(), center_before[0], 1e-3)
+    orbit_center = getattr(cv.nav, "orbit_center", None)
+    if orbit_center is None:
+        S.near("window.orbit_center_kept", cam.Center().X(), center_before[0], 1e-3)
+    else:
+        # A rigid orbit about the selection keeps its distance to the view centre.
+        S.near("window.orbit_center_kept",
+               float(np.linalg.norm(np.array(center_after) - orbit_center)),
+               float(np.linalg.norm(np.array(center_before) - orbit_center)), 1e-3)
     S.eq("window.nav_stops_on_release", cv.nav_mode, NONE)
 
     center_before = (cam.Center().X(), cam.Center().Y(), cam.Center().Z())

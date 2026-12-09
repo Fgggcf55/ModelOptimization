@@ -734,23 +734,20 @@ class Preview(QWidget):
             self.update()
 
     def retarget_orbit(self):
-        """Orbit around the selection, like Max; with none, around the whole scene."""
+        """Orbit around the selection, like Max; with none, around the whole scene.
+
+        Only the orbit centre changes -- the camera keeps its position, direction and
+        scale, so pressing the button never moves the picture.
+        """
         bounds = self.selection_bounds()
         if bounds is None and self.geometry is not None:
             b = np.asarray(self.geometry.summary['bounds_m'], float)
             bounds = (b[:3], b[3:])
         if bounds is None:
+            self.nav.set_orbit_center(None)
             return
         center = (np.asarray(bounds[0], float) + np.asarray(bounds[1], float)) * 0.5
-        eye = np.asarray(self.nav.eye(), float)
-        offset = eye - center
-        distance = float(np.linalg.norm(offset))
-        if distance <= 1e-9:
-            return
-        self.nav.pivot = center
-        self.nav.distance = distance
-        self.nav._clamp_distance()
-        self.nav.set_back(offset / distance)
+        self.nav.set_orbit_center(center)
 
     def _frame(self, low, high, *, margin=1.15):
         self.nav.frame_all(low, high, margin=margin)

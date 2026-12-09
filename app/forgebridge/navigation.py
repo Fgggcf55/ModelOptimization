@@ -102,6 +102,11 @@ class Navigator:
         self.pitch = float(pitch)
         self.pivot = np.zeros(3) if pivot is None else np.asarray(pivot, float).copy()
         self.distance = float(distance)
+        # Orbit centre, when it is not the view centre.  Max orbits a selected part
+        # without re-aiming the camera: the camera turns around that point rigidly, so
+        # pressing the button does not move the picture and the part stays put.  None
+        # means the classic look-at orbit around ``pivot``.
+        self.orbit_center = None
 
     # -- construction helpers ---------------------------------------------
     @classmethod
@@ -157,8 +162,10 @@ class Navigator:
         rate = math.radians(self.options["orbit_sensitivity"])
         sx = -1.0 if self.options["invert_x"] else 1.0
         sy = -1.0 if self.options["invert_y"] else 1.0
+        before = self.view_rotation()
         self.pitch = self._clamp_pitch(self.pitch + dy_px * rate * sy)
         self.yaw = self._wrap(self.yaw - dx_px * rate * sx)
+        self._carry_pivot(before)
 
     def look(self, dx_px, dy_px):
         """Free look: moving right turns the view right, moving down looks down.
@@ -170,8 +177,27 @@ class Navigator:
         rate = math.radians(self.options["freelook_sensitivity"])
         sx = -1.0 if self.options["invert_x"] else 1.0
         sy = -1.0 if self.options["invert_y"] else 1.0
+        before = self.view_rotation()
         self.pitch = self._clamp_pitch(self.pitch + dy_px * rate * sy)
         self.yaw = self._wrap(self.yaw - dx_px * rate * sx)
+        self._carry_pivot(before)
+
+    def _carry_pivot(self, before):
+        """Finish an orbit about a scene point that is not the view centre.
+
+        The camera is a rigid body: turning the view and carrying the pivot by the
+        same rotation keeps the orbit centre fixed on screen, the scale unchanged,
+        and -- crucially -- pressing the mouse moves nothing.  Without an orbit
+        centre this is a no-op and the classic look-at orbit applies.
+        """
+        if self.orbit_center is None:
+            return
+        rotation = self.view_rotation().T @ before
+        self.pivot = self.orbit_center + rotation @ (self.pivot - self.orbit_center)
+
+    def set_orbit_center(self, center):
+        """Orbit about a scene point without moving the camera (Max's habit)."""
+        self.orbit_center = None if center is None else np.asarray(center, float)
 
     def _clamp_pitch(self, value):
         limit = self.options["pitch_limit"]
@@ -248,6 +274,9 @@ class Navigator:
     # -- framing -----------------------------------------------------------
     def frame(self, center, radius, *, margin=1.15):
         self.pivot = np.asarray(center, dtype=float).copy()
+        # Framing recentres the view, so the old selection-centred orbit no longer
+        # describes what is on screen.
+        self.orbit_center = None
         radius = max(float(radius), 1e-6)
         half = math.tan(math.radians(self.options["fov_deg"]) / 2.0)
         self.distance = radius / max(half, 1e-6) * margin

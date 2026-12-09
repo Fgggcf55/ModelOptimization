@@ -605,29 +605,21 @@ class CadView(QWidget):
     def _retarget_orbit(self):
         """Orbit around the selection, like Max; with none, around the assembly.
 
-        The camera keeps its position: the offset to the new centre becomes the new
-        orbit radius and its direction, so the first drag starts from exactly the
-        view the user had.  The selected part then stays put while the rest swings,
-        which is the whole point of Max's selection-centred orbit.
+        Nothing moves here: the navigator only remembers the scene point the camera
+        should turn about.  Re-aiming at press is what made the view flash and jump
+        the model to the centre, which is not what Max does.
         """
         box = self._bounds() if self.selection else self._all_bounds()
         if box.IsVoid():
             box = self._all_bounds()
         if box.IsVoid():
+            self.nav.set_orbit_center(None)
             return
         vals = box.Get()
         center = np.array([(vals[0] + vals[3]) * 0.5,
                            (vals[1] + vals[4]) * 0.5,
                            (vals[2] + vals[5]) * 0.5], float)
-        eye = np.asarray(self.nav.eye(), float)
-        offset = eye - center
-        distance = float(np.linalg.norm(offset))
-        if distance <= 1e-9:
-            return
-        self.nav.pivot = center
-        self.nav.distance = distance
-        self.nav._clamp_distance()
-        self.nav.set_back(offset / distance)
+        self.nav.set_orbit_center(center)
 
     def focus_selection(self):
         if not self.view or not self.selection:
