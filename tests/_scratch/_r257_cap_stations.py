@@ -59,6 +59,15 @@ def prepare_rows(xyz, rows, owners, face, station_rule):
     stops = station_rule(surface,bounds,len(set(ridge) | {end})-1)
     points, inserts, chords = cut_stations(xyz,source,surface,bounds,stops)
     expanded = [[v for a,b in zip(row,np.roll(row,-1)) for v in (a,*inserts.get((a,b),()))] for row in rows]
+    rim_count = len(points)-len(xyz)
+    points,output,labels = span_rows(points,expanded,owners,face,chords,stops,start,end)
+    print(f"New rim points {rim_count}, interior ridge points {len(stops)}, old point movement 0")
+    return points, output, labels, inserts
+
+
+def span_rows(points, expanded, owners, face, chords, stops, start, end):
+    surface,bounds,*_ = grid.faces[face-1]
+    middle = (bounds[2]+bounds[3])/2
     strips = split_outer_loop([r for r,o in zip(expanded,owners,strict=True) if o+1 == face],chords)
     spine = {int(start),int(end)}
     divider = {}
@@ -79,8 +88,8 @@ def prepare_rows(xyz, rows, owners, face, station_rule):
     output[target:target] = pairs
     labels = np.insert(owners[owners!=face-1],target,[face-1]*len(pairs))
     assert boundary(pairs) == boundary(strips)
-    print(f"New rim points {len(points)-len(extra)-len(xyz)}, interior ridge points {len(extra)}, old point movement 0")
-    return points, output, labels, inserts
+    return points,output,labels
+
 
 
 def run(prior, output, *, face=26, round_number=257, station_rule=native_stations):
