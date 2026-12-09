@@ -11,7 +11,7 @@ from _r208_pole_spacing import pole_weights
 from _r210_native_refinement import NativeTrim
 
 
-def edge_densities(face, trim, *, count_intervals=None):
+def edge_densities(face, trim, *, count_intervals=None, interpolate_spacing=False):
     surface, bounds, _, loops, _ = grid.faces[face - 1]
     limits = (bounds[:2], bounds[2:])
     coarse = min(grid.C._axis_count(surface, bounds, axis, grid.policy, 232492)
@@ -70,19 +70,26 @@ def edge_densities(face, trim, *, count_intervals=None):
                     spans.append(count_intervals(samples, low, high))
             cross = 1 - axis
             station = (box[cross] + box[cross + 2]) / 2
-            density = np.interp(station, limits[cross], spans)
+            if interpolate_spacing:
+                # Each side spans the same parameter width. Its relative pitch
+                # is that width divided by its interval count. The common
+                # width cancels when converting the blended pitch back to count.
+                density = 1.0 / np.interp(station, limits[cross], 1.0 / np.asarray(spans))
+            else:
+                density = np.interp(station, limits[cross], spans)
             result[axis] *= max(1.0, density)
         return result
 
     return weights
 
 
-def experiment(folder, *, round_number=212, count_intervals=None):
+def experiment(folder, *, round_number=212, count_intervals=None, interpolate_spacing=False):
     trims = {face: NativeTrim(face) for face in TARGET}
 
     def build(face):
         trim = trims[face]
-        density = edge_densities(face, trim, count_intervals=count_intervals)
+        density = edge_densities(face, trim, count_intervals=count_intervals,
+                                 interpolate_spacing=interpolate_spacing)
         return local_turn(face, center_budget=True, direction_weights=lambda surface, bounds: density,
                           native_trim=trim, probe_boundaries=True)
 
