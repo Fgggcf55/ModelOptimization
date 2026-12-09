@@ -8,8 +8,9 @@ import _r196_trim_grid as grid
 from _r267_exact_cap_stations import run
 
 
-def control_stations(surface,bounds,count):
-    roots=grid.C._axis_count(surface,bounds,0,grid.policy,128)
+def control_stations(surface,bounds,count,*,roots=None):
+    if roots is None:
+        roots=grid.C._axis_count(surface,bounds,0,grid.policy,128)
     curve,a,b=grid.C._iso(surface,bounds,0,.5)
     base=grid.C._parameters(curve,roots,a,b)
     poles,greville=grid.C._control_net(surface)
