@@ -7,14 +7,14 @@ from pathlib import Path
 
 import numpy as np
 from shapely import get_parts, union_all
-from shapely.geometry import LineString, box
+from shapely.geometry import LineString, Point, box
 from shapely.ops import polygonize
 
 import _r196_trim_grid as grid
 from _r201_seams import run
 
 
-def local_turn(face):
+def local_turn(face, *, center_budget=False):
     domain, baseline = grid.candidate(face)
     surface, bounds, *_ = grid.faces[face - 1]
     curves = []
@@ -25,6 +25,13 @@ def local_turn(face):
     coarse = min(counts)
     axes = [grid.C._parameters(curve, coarse, lo, hi) for curve, lo, hi in curves]
     tolerance = domain.area * 1e-12
+    budget = len(baseline)
+    if center_budget:
+        fine_axes = [grid.C._parameters(curve, n, lo, hi)
+                     for (curve, lo, hi), n in zip(curves, counts)]
+        centers = [(np.asarray(a[:-1]) + a[1:]) / 2 for a in fine_axes]
+        budget = sum(domain.covers(Point(u, v)) for u in centers[0] for v in centers[1])
+
 
     @cache
     def midpoint(axis, lo, hi):
@@ -55,7 +62,7 @@ def local_turn(face):
         leaves[key] = cell
         turns = [normal_turn(cell, axis) for axis in (0, 1)]
         axis = int(np.argmax(turns))
-        if turns[axis] > grid.policy[0]:
+        if turns[axis] > grid.policy[0] or (center_budget and turns[axis] > 0):
             heapq.heappush(queue, (-turns[axis], key, axis))
 
     for u, w in zip(axes[0], axes[0][1:]):
@@ -63,7 +70,7 @@ def local_turn(face):
             for cell in get_parts(domain.intersection(box(u, v, w, t))):
                 if cell.area > tolerance:
                     add((u, v, w, t), cell)
-    while queue and len(leaves) < len(baseline):
+    while queue and len(leaves) < budget:
         _, key, axis = heapq.heappop(queue)
         cell = leaves[key]
         limits = key[1]
@@ -73,7 +80,7 @@ def local_turn(face):
         children = [(tuple(region), part) for region in (low, high)
                     for part in get_parts(cell.intersection(box(*region)))
                     if part.area > tolerance]
-        if len(children) < 2 or len(leaves) - 1 + len(children) > len(baseline):
+        if len(children) < 2 or len(leaves) - 1 + len(children) > budget:
             continue
         del leaves[key]
         for region, part in children:
@@ -84,7 +91,7 @@ def local_turn(face):
     assert len(cells) == len(leaves)
     assert union_all(cells).symmetric_difference(domain).area < 100 * tolerance
     assert abs(sum(cell.area for cell in cells) - domain.area) < 100 * tolerance
-    print(face, "base axis intervals", coarse, "polygons", len(cells), "cap", len(baseline))
+    print(face, "base axis intervals", coarse, "polygons", len(cells), "cap", budget)
     return cells
 
 

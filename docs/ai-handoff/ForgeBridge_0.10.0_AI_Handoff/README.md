@@ -1,5 +1,7 @@
 # STP转换器 0.10.0 技术交接
 
+> CAD 最新实测为[第 207 轮](27-cad-handoff-r207.md)。Hull4 面 24、25 各 79 个多边面（MoI 各 77），双向线位约 71.38% / 75.06%。按时间查阅[第 202 轮弦偏差](22-cad-handoff-r202.md)、[第 203 轮逐列细分](23-cad-handoff-r203.md)、[第 204 轮分割方向](24-cad-handoff-r204.md)、[第 205 轮等弧长主行](25-cad-handoff-r205.md)和[第 206 轮局部转角](26-cad-handoff-r206.md)。
+>
 > CAD 第 201 轮的 [共享边同步与多边面 FBX 回读](21-cad-handoff-r201.md) 已完成实验验证。第 200 轮建立了 [MoI 和实际 FBX 的左右对照](20-cad-handoff-r200.md)。局部断点试验见 [第 199 轮](19-cad-handoff-r199.md)，冻结验收值见 [第 197 轮](17-cad-handoff-r197.md)。
 
 > 产品显示名已改为 **STP转换器**；包名、工作记录后缀 `.forgebridge.json`、数据目录 `%LOCALAPPDATA%\ForgeBridge` 等内部标识保持不变，以免已有记录与缓存失效。
