@@ -473,6 +473,14 @@ _BAND_BY_CHAINS = int(float(os.environ.get("FB_BAND_BY_CHAINS", "1") or 0))
 # 61.37 (gate 2 +0.03%) instead of 61.63 (+0.46%).
 _BAND_SAG_MM = float(os.environ.get("FB_BAND_SAG_MM", "10.0") or 0.0)
 
+# A trim band's one-cell span may not sag more than this at 12 degrees.  The grid bands
+# use ``_BAND_SAG_MM``; the trim bands have always been coarser (faces 21/29 measure
+# 10.876 mm at 12 degrees, where the ``_trim_mesh`` they replace reads 1.969), so they
+# get their own looser bar.  There is no angle scaling: at 30 degrees `_axis_count`
+# gives those faces five cells, the same measure reads 108.28 mm, and the product's
+# 56 mm max follows (round 191) -- a band that sags 108 mm is refused, not scaled.
+_TRIM_BAND_SAG_MM = float(os.environ.get("FB_TRIM_BAND_SAG_MM", "12.0") or 0.0)
+
 
 def _parse_row_counts(text):
     """``"1:9,3:5"`` -> {1: 9, 3: 5}; anything else parses to nothing."""
@@ -8376,11 +8384,26 @@ def _tessellate_once(shape, faces, edges, source, triangles, ratio, settings, tr
                 if min(across_u, across_v) == 1 and max(across_u, across_v) > 1:
                     # One cell across one direction means the face is a band: the rows
                     # cross the direction that has the cells.
-                    band = (0 if across_v == 1 else 1, int(max(across_u, across_v)))
-                    if os.environ.get("FB_DEBUG_STRIP"):
-                        print("[band] face %d %s cells %d"
-                              % (fi + 1, "rows across u" if band[0] == 0 else "rows across v",
-                                 band[1]), file=__import__("sys").stderr)
+                    axis = 0 if across_v == 1 else 1
+                    cells = int(max(across_u, across_v))
+                    # A band cell that sags more than its bar is not a paving.  At 12
+                    # degrees faces 21/29 sit at 10.876 mm and keep their band; at 30
+                    # degrees `_axis_count` hands them five cells and the same measure
+                    # blows up to 108.28 mm -- that is where the product's 56 mm max
+                    # came from (round 191), so they fall back to `_trim_mesh`.
+                    sag = _band_cell_sag(surf, bounds, axis, cells)
+                    if sag > _TRIM_BAND_SAG_MM:
+                        if os.environ.get("FB_DEBUG_STRIP"):
+                            print("[band] face %d refused: cell sag %.1f > %.1f mm"
+                                  % (fi + 1, sag, _TRIM_BAND_SAG_MM),
+                                  file=__import__("sys").stderr)
+                    else:
+                        band = (axis, cells)
+                        if os.environ.get("FB_DEBUG_STRIP"):
+                            print("[band] face %d %s cells %d sag %.1f"
+                                  % (fi + 1,
+                                     "rows across u" if band[0] == 0 else "rows across v",
+                                     band[1], sag), file=__import__("sys").stderr)
         if _STRIP_TRIM and sides is None and band is None:
             classes = classes_of.get(fi) or {}
             rows = _STRIP_ROWS_MAP.get(fi + 1, _STRIP_ROWS)
