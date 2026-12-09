@@ -11,18 +11,18 @@ from _r221_sync_curve import curve_chain
 from _r235_transfer_strips import run
 
 
-def inherited_stations(points, rows, owners):
-    strips = [row for row,o in zip(rows,owners,strict=True) if o==6]
-    edge = TopoDS.Edge_s(grid.edges.FindKey(16))
+def inherited_stations(points, rows, owners, *, source_face=7, key=16, target_face=5, axis=1):
+    strips = [row for row,o in zip(rows,owners,strict=True) if o+1==source_face]
+    edge = TopoDS.Edge_s(grid.edges.FindKey(key))
     chain, *_ = curve_chain(points, strips, edge)
     rail = set(chain)
     uses = edge_uses(strips)
     endpoints = sorted({a for (a,b) in uses if a in rail and b not in rail and uses[b,a]})
     assert len(endpoints) + 1 == len(strips)
-    uv, = grid.C._surface_uv(*grid.faces[4][:2], [points[endpoints]])
-    stations = np.sort(np.asarray(uv)[:,1])
+    uv, = grid.C._surface_uv(*grid.faces[target_face-1][:2], [points[endpoints]])
+    stations = np.sort(np.asarray(uv)[:,axis])
     assert np.all(np.diff(stations)>0)
-    print("Native V from face 7 cut endpoints",stations.round(6))
+    print(f"Native stations from face {source_face} cut endpoints",stations.round(6))
     return stations
 
 
