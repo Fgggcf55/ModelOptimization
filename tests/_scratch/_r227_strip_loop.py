@@ -34,7 +34,7 @@ def trial_triangles(path, index, output):
     np.savez(output, ids=ids, triangles=samples)
 
 
-def choose_start(face, index, row, points, *, prior):
+def choose_start(face, index, row, points, *, prior, accepts=None):
     from shapely.geometry import Point, Polygon
     import _r196_trim_grid as grid
     from _r220_strip_score import sample_distances
@@ -58,7 +58,8 @@ def choose_start(face, index, row, points, *, prior):
     for shift, local in enumerate(triangles):
         distances = sample_distances(ring[local], probes)
         scores.append((max(distances), np.percentile(distances,95), shift))
-    peak, p95, best = min(scores)
+    peak, p95, best = next(entry for entry in sorted(scores)
+                           if accepts is None or accepts(np.roll(row, -entry[2])))
     print(f"Face {face} polygon {index}: CAD-only {len(probes)} probes, {len(scores)} loop starts; "
           f"selected {best}, local peak {scores[0][0]:.4f} -> {peak:.4f} mm, p95 {p95:.4f} mm")
     return np.roll(row, -best)

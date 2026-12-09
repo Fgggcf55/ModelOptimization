@@ -21,7 +21,7 @@ def write_mesh(path, glb, xyz, rows):
     write_ngons(glb, path, xyz, packed)
 
 
-def guarded_layout(prior, xyz, rows, owners, face):
+def guarded_layout(prior, xyz, rows, owners, face, *, check_rotations=False):
     source = [r for r,o in zip(rows, owners, strict=True) if o+1 == face]
     cells = join_rows(xyz, source, face)
     at = int(np.flatnonzero(owners == face-1)[0])
@@ -33,7 +33,20 @@ def guarded_layout(prior, xyz, rows, owners, face):
         glb = prior.parent / "hull4-def9.glb"
         write_mesh(path, glb, xyz, after)
         for i in range(at, at+len(cells)):
-            after[i] = choose_start(face, i, after[i], xyz, prior=path)
+            def accepts(row):
+                trial = after.copy()
+                trial[i] = row
+                try:
+                    write_mesh(Path(tmp) / "guard.fbx", glb, xyz, trial)
+                except ValueError as exc:
+                    if "float32 精度检查失败" not in str(exc):
+                        raise
+                    print(f"Polygon {i}: skipped loop start rejected by FBX float32 guard")
+                    return False
+                return True
+
+            after[i] = choose_start(face, i, after[i], xyz, prior=path,
+                                    accepts=accepts if check_rotations else None)
         write_mesh(path, glb, xyz, after)
         peaks = locate_peaks(path, [xyz[r] for r in after], labels, LIMIT)
     guarded = {entry[2] for entry in peaks if entry[1] == face}

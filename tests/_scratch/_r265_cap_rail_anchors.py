@@ -60,7 +60,7 @@ def inherited_pairs(xyz, rows, owners, face, neighbor, rails):
 
 
 def run(prior, output, *, face=23, neighbor=25, rails=(72,70), round_number=265,
-        pair_rule=inherited_pairs):
+        pair_rule=inherited_pairs, check_rotations=False):
     xyz,rows,owners=load_prior(prior)
     surface,bounds,*_=grid.faces[face-1]
     own=[r for r,o in zip(rows,owners,strict=True) if o+1==face]
@@ -73,7 +73,7 @@ def run(prior, output, *, face=23, neighbor=25, rails=(72,70), round_number=265,
         ends.append(point)
     chords,stations=pair_rule(xyz,rows,owners,face,neighbor,rails)
     points,source,labels=span_rows(xyz,rows,owners,face,chords,stations,*ends)
-    final,updated=guarded_layout(prior,points,source,labels,face)
+    final,updated=guarded_layout(prior,points,source,labels,face,check_rotations=check_rotations)
     print(f"0 new rim points, {len(stations)} new interior ridge points; no previous point moved")
     export_and_compare(output,prior,round_number,points,final,updated,[xyz[r] for r in rows],owners,{},
                        score_faces=(face,27 if face==23 else 23,26,28,24,25),patch_faces=(face,),error_face=face)
