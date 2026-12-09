@@ -22,15 +22,26 @@ def wpct(value, weight, q):
     return float(np.interp(q / 100.0 * c[-1], c, v))
 
 
-def grade(name, triangles_mm, faces):
+def grade(name, triangles_mm, faces, *, previous=None):
     A = triangles_mm
     area = 0.5 * np.linalg.norm(np.cross(A[:, 1] - A[:, 0], A[:, 2] - A[:, 0]), axis=1)
     probes = np.concatenate([A.mean(1, keepdims=True),
                              (A + np.roll(A, -1, axis=1)) * 0.5], axis=1).reshape(-1, 3)
     unique, inverse = np.unique(probes, axis=0, return_inverse=True)
     near = np.full(len(unique), np.inf)
-    for surf, _b, _r, _l, _s in faces:
-        near = np.minimum(near, gap(surf, unique))
+    if previous is not None:
+        near = np.array([previous.get(tuple(p), np.inf) for p in unique])
+    missing = ~np.isfinite(near)
+    if missing.any():
+        pending = unique[missing]
+        minimum = np.full(len(pending), np.inf)
+        for surf, _b, _r, _l, _s in faces:
+            minimum = np.minimum(minimum, gap(surf, pending))
+        near[missing] = minimum
+        if previous is not None:
+            previous.update(zip(map(tuple, pending), minimum, strict=True))
+    if previous is not None:
+        print(f"Exact CAD distances reused {len(unique)-missing.sum()} of {len(unique)} probes")
     per = near[inverse].reshape(len(A), 4).max(1)
     print("%-9s tris %5d  area %6.2f m2" % (name, len(per), area.sum() / 1e6))
     print("          p50 %.3f  p90 %.3f  p99 %.3f  max %.3f mm"

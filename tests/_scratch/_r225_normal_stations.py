@@ -39,7 +39,7 @@ def normal_stations(surface, bounds, lo, hi, count):
     return np.interp(np.linspace(0, cumulative[-1], count + 1), cumulative, stations)
 
 
-def redistribute(points, rows, owners, sync):
+def redistribute(points, rows, owners, sync, *, build_stations=normal_stations):
     surface, bounds, *_ = grid.faces[9]
     group = [r for r, o in zip(rows, owners, strict=True) if o == 9]
 
@@ -59,8 +59,13 @@ def redistribute(points, rows, owners, sync):
             chain, before = chain[::-1], before[::-1]
         assert np.all(np.diff(before) > 0)
         if key == 11:
-            source = before.copy()
-            target = normal_stations(surface, bounds, source[0], source[-1], len(group))
+            from _r220_boundary_strips import edge_uses
+            uses = edge_uses(group)
+            rail = set(chain)
+            anchors = {a for a, b in uses if a in rail and b not in rail and (b, a) in uses}
+            source = np.array([u for i, u in zip(chain, before, strict=True)
+                               if i in anchors or i in (chain[0], chain[-1])])
+            target = build_stations(surface, bounds, source[0], source[-1], len(group))
             assert len(source) == len(target)
         else:
             # The caps of a trimmed face need not be exact iso-lines. The
