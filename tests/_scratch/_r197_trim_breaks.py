@@ -37,7 +37,7 @@ def angular_breaks(surf, bounds, axis, base):
     return result
 
 
-def plot(face, layouts, bounds, folder):
+def plot(face, layouts, bounds, folder, *, round_number=197):
     import matplotlib.pyplot as plt
     from matplotlib.collections import LineCollection
 
@@ -53,7 +53,7 @@ def plot(face, layouts, bounds, folder):
         ax.set_axis_off()
         ax.set_title(f"{name}  |  {len(rings)} polygons", loc="left", fontsize=12)
     fig.suptitle(f"Hull4   /   Face {face}   /   12 degrees", fontsize=17)
-    fig.savefig(folder / f"hull4-face-{face}-r197.png", dpi=140)
+    fig.savefig(folder / f"hull4-face-{face}-r{round_number}.png", dpi=140)
     plt.close(fig)
 
 

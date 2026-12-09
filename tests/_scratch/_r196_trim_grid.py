@@ -28,7 +28,7 @@ extra = {}
 counts, _ = C._grid_counts(faces, edges, policy, 232492, extra)
 
 
-def candidate(i, breakpoints=None):
+def trim_domain(i):
     surf, b, _rev, loops, _ = faces[i - 1]
     chains = []
     for loop in loops:
@@ -44,6 +44,13 @@ def candidate(i, breakpoints=None):
     rings = C._surface_uv(surf, b, chains)
     domain = Polygon(rings[0], rings[1:])
     assert domain.is_valid
+    return domain
+
+
+def candidate(i, breakpoints=None, *, domain=None):
+    surf, b, *_ = faces[i - 1]
+    if domain is None:
+        domain = trim_domain(i)
     axes = []
     for axis in (0, 1):
         n = C._axis_count(surf, b, axis, policy, 232492)

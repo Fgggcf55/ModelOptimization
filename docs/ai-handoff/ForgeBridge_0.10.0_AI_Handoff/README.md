@@ -1,6 +1,6 @@
 # STP转换器 0.10.0 技术交接
 
-> CAD 第 197 轮已结案。接手请读 [交接文件与提示词](17-cad-handoff-r197.md)。
+> CAD 第 198 轮已结案。接手请读 [第 198 轮实测与复跑](18-cad-handoff-r198.md) 和 [第 197 轮交接](17-cad-handoff-r197.md)。
 
 > 产品显示名已改为 **STP转换器**；包名、工作记录后缀 `.forgebridge.json`、数据目录 `%LOCALAPPDATA%\ForgeBridge` 等内部标识保持不变，以免已有记录与缓存失效。
 
